@@ -24,6 +24,8 @@ from refresh_support import (
 from seeding import add_game, utc
 
 from hockey_model.sources.errors import SourceError
+from hockey_model.sources.espn_events import EVENTS_PARSER
+from hockey_model.sources.espn_summary import SUMMARY_PARSER
 from hockey_model.sources.moneypuck import MONEYPUCK_CREDIT, TEAM_GAMES_URL, goalie_games_url
 from hockey_model.sources.nhl import BOXSCORE_PARSER, score_day_url
 from hockey_model.sources.nhl_events import PBP_PARSER
@@ -69,6 +71,7 @@ def test_a_refresh_names_the_parser_of_every_source_it_reads(conn: sqlite3.Conne
         "nhl_scores": {"nhl_score:2"},
         "nhl_pbp": {PBP_PARSER},
         "nhl_shifts": {SHIFTS_PARSER},
+        "espn_summary": {EVENTS_PARSER, SUMMARY_PARSER},
     }
 
 
@@ -302,7 +305,7 @@ def test_an_evening_refresh_reads_the_eastern_game_day(conn: sqlite3.Connection)
     evening = datetime(2026, 1, 11, 1, 0, tzinfo=UTC)  # 8 pm Eastern on January 10
     client = FakeClient()
     refresh(conn, client, now=evening, backfill_from=date(2026, 1, 10))
-    espn_days = sorted(u[-8:] for u in client.urls if "scoreboard?dates=" in u)
+    espn_days = sorted({u[-8:] for u in client.urls if "scoreboard?dates=" in u})
     assert espn_days == ["20260110", "20260111"]
     assert f"{SCORE_URL}2026-01-12" in client.urls
     assert f"{SCORE_URL}2026-01-13" not in client.urls
