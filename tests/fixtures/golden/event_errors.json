@@ -59,7 +59,6 @@
     "SourceParseError: read espn_summary data: summary 401803060 header must be an object, got list",
     "SourceParseError: read espn_summary data: summary 401803060 header must be an object, got str",
     "SourceParseError: read espn_summary data: summary 401803060 lists a skater twice",
-    "SourceParseError: read espn_summary data: summary 401803060 lists no skater",
     "SourceParseError: read espn_summary data: summary 401803060 must list skaters of two teams",
     "SourceParseError: read espn_summary data: summary 401803060 names event -1",
     "SourceParseError: read espn_summary data: summary 401803060 names event 9223372036854775808",
@@ -117,6 +116,7 @@
     "SourceParseError: read nhl_pbp data: espn_summary Quinton Byfield timeOnIce clock must be MM:SS, got 9223372036854775808",
     "SourceParseError: read nhl_pbp data: espn_summary Quinton Byfield timeOnIce clock must be MM:SS, got None",
     "SourceParseError: read nhl_pbp data: espn_summary Quinton Byfield timeOnIce clock must be MM:SS, got []",
+    "SourcePendingError: read espn_summary data: summary 401803060 lists no skater; the box score may not exist yet",
     "SourceShapeError: map espn team code 'x': unknown code; add it to sources/teams.py"
   ],
   "pbp": [

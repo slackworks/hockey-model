@@ -20,7 +20,7 @@ from hockey_model.sources.payload import (
     get_json,
     str_field,
 )
-from hockey_model.sources.shape_errors import SourceParseError
+from hockey_model.sources.shape_errors import SourceParseError, SourcePendingError
 from hockey_model.sources.teams import from_espn
 
 SOURCE = "espn_summary"
@@ -154,7 +154,9 @@ def parse_summary(payload: object, event_id: str) -> EspnSummary:
     sides = as_list(SOURCE, field(SOURCE, box, "players", where), f"{where} boxscore players")
     skaters = [s for side in sides for s in _team_skaters(side, where)]
     if not skaters:
-        raise SourceParseError(SOURCE, f"{where} lists no skater")
+        raise SourcePendingError(
+            SOURCE, f"{where} lists no skater; the box score may not exist yet"
+        )
     if len({s.team for s in skaters}) != 2:
         raise SourceParseError(SOURCE, f"{where} must list skaters of two teams")
     ids = [s.espn_id for s in skaters]

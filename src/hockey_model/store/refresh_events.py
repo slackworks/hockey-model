@@ -18,9 +18,9 @@ from hockey_model.sources.http import HttpClient
 from hockey_model.sources.nhl_events import PBP_PARSER, fetch_pbp, pbp_url
 from hockey_model.sources.nhl_shifts import SHIFTS_PARSER, fetch_shifts, shifts_url
 from hockey_model.store.boxscore_revisit import REVISIT_AFTER_DAYS
-from hockey_model.store.event_unit import Writer, event_unit
+from hockey_model.store.event_unit import Writer, event_unit, must_stop
 from hockey_model.store.event_writes import write_pbp, write_shifts
-from hockey_model.store.refresh_context import MAX_UNIT_FAILURES, RefreshRun
+from hockey_model.store.refresh_context import RefreshRun
 from hockey_model.store.refresh_nhl import RETRY_FAILED_AFTER
 from hockey_model.store.refresh_revisit import revisit_source
 from hockey_model.store.source_reads import NHL_PBP, NHL_SHIFTS, failed_since
@@ -83,13 +83,7 @@ def read_events(run: RefreshRun, source: str, game_ids: Sequence[int]) -> None:
     failures = 0
     gapped = waiting = 0
     for index, game_id in enumerate(game_ids):
-        left = len(game_ids) - index
-        if failures >= MAX_UNIT_FAILURES:
-            run.stop(f"{source}: stopped after {failures} failed reads; {left} not tried")
-            return
-        if run.out_of_time():
-            run.stop(f"{source}: stopped, because the time ran out; {left} not tried")
-            run.timed_out = True
+        if must_stop(run, source, failures, len(game_ids) - index):
             return
         url = url_of(game_id)
         if url in gaps:
