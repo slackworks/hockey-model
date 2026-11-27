@@ -211,4 +211,12 @@ Delivery step 3a shipped the refresh units of the play-by-play and the shift cha
 - The reconcile code runs under a savepoint. A fault that is not a store error rolls back its writes, removes the status of the game, and goes to the notes, so the boxscore read, which the model uses, commits whatever the reconcile code does. The next refresh reconciles the game again.
 - A refresh reconciles at most `MAX_PENDING_RECONCILES` games with events and no status, and it stops when the time budget is spent.
 - A failure of an event source, and a reconcile error, are notes of the report and not its errors. The model reads no event, so an outage of the shift chart host must not exit the refresh with 1 and stop the daily prepare before its backtest.
-- The ESPN summary unit has the same hook in delivery step 3b.
+
+Delivery step 3b shipped the ESPN summary unit:
+
+- A step `espn_summaries` follows the `events` step. It reads the summary of each final game of the last `FIRST_READ_DAYS` days that has no good read of the source `espn_summary`. The summary is read once, because the time on ice of a finished game does not change. A revisit is not planned until a reconciliation shows a need.
+- The ESPN event id of a game comes from the ESPN scoreboard of its game day (`espn_events.py`). One read of that scoreboard serves every game of the day, and it is a unit of the source `espn_summary` with its own parser. The match of a game to an event uses the team and start rule of the starter code (`START_TOLERANCE`) in `espn_match.py`. A reversed pair is another game, and two fitting events are an error that names them.
+- A game that the scoreboard of its day does not list is no failure. One note names the games (five ids, then a count), and the next refresh looks again, inside `FIRST_READ_DAYS`.
+- The summary unit is the unit of the play-by-play and the shift chart (`event_unit.py`). It writes the rows under the NHL game id, as the key of the observation, and it reconciles the game in the same transaction. An ESPN summary with no skater is a feed that is not published yet (`SourcePendingError`).
+- A failed or refused summary reconciles the game in the transaction that writes the failed observation (`Reading.on_failure`), so check 6 reads the refusal at once. This closes #367.
+- The sample of 150 regular season games for each season, `random.Random(season).sample(sorted(game_ids), 150)`, is the work of the backfill (#369), because it reads games of past seasons. The function lands with that read.
