@@ -18,6 +18,7 @@ from hockey_model.experiments.check import check_all, run_experiment
 from hockey_model.experiments.cohort import (
     cutoff_instant,
     floor_notes,
+    minimum_games,
     plan_for,
     require_scored_cohort,
 )
@@ -237,6 +238,25 @@ def test_a_cutoff_in_another_iso_form_is_refused(text: str):
     record = dataclasses.replace(make_record(), data_cutoff=text)
     with pytest.raises(HockeyModelError, match="YYYY-MM-DD"):
         cutoff_instant(record)
+
+
+def test_a_cutoff_date_that_does_not_exist_is_refused():
+    # The shape check passes, and the day then fails to parse. The message names the field.
+    record = dataclasses.replace(make_record(), data_cutoff="2026-02-30")
+    with pytest.raises(HockeyModelError, match="data_cutoff '2026-02-30'"):
+        cutoff_instant(record)
+
+
+def test_a_confirmation_record_with_no_look_number_names_the_field():
+    record = dataclasses.replace(make_record(), look_number=None)
+    with pytest.raises(HockeyModelError, match="needs a look_number"):
+        plan_for(record)
+
+
+def test_a_confirmation_record_with_no_min_games_names_the_field():
+    record = dataclasses.replace(make_record(), min_games=None)
+    with pytest.raises(HockeyModelError, match="needs a min_games"):
+        minimum_games(record)
 
 
 @given(_DAYS)

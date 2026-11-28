@@ -24,6 +24,7 @@ from hockey_model.experiments.models import (
     VALID_STATUSES,
     ExperimentRecord,
     HockeyModelError,
+    confirmation_result,
     record_from_text,
     validate_against_schema,
 )
@@ -88,7 +89,7 @@ class TestRecordSerialization:
         loaded = ExperimentRecord.load(path)
         assert loaded.id == record.id
         assert loaded.hypothesis == record.hypothesis
-        assert loaded.baseline.commit == record.baseline.commit
+        assert loaded.baseline == record.baseline
         assert loaded.candidate_features == ("xg_form",)
 
     def test_from_dict_rejects_an_unknown_key(self):
@@ -113,9 +114,10 @@ class TestRecordSerialization:
         path = tmp_path / "0001-test.json"
         record.save(path)
         loaded = ExperimentRecord.load(path)
-        assert loaded.result is not None
-        assert loaded.result.games == 100
-        assert list(loaded.result.interval) == [-0.010, -0.001]
+        result = confirmation_result(loaded.result)
+        assert result is not None
+        assert result.games == 100
+        assert list(result.interval) == [-0.010, -0.001]
 
     def test_immutable_fields_name_real_record_fields(self):
         """Every immutable field is a field of the record, so the comparison cannot miss one."""
@@ -319,8 +321,15 @@ class TestSchemaValidation:
     )
     def test_a_registry_pattern_refuses_a_trailing_newline(self, field: str, good: str):
         properties = EXPERIMENT_SCHEMA["properties"]
-        sub = properties["result"]["properties"] if field == "csv_hash" else properties
-        schema = _object(**{field: sub[field]})
+        if field == "csv_hash":
+            # ``result`` holds one branch per result shape, so pick the branch with this field.
+            branches = properties["result"]["oneOf"]
+            sub = next(
+                branch["properties"] for branch in branches if field in branch.get("properties", {})
+            )
+            schema = _object(csv_hash=sub[field])
+        else:
+            schema = _object(**{field: properties[field]})
         validate_against_schema({field: good}, schema)
         with pytest.raises(HockeyModelError, match=rf"\$\.{field} in test schema"):
             validate_against_schema({field: good + "\n"}, schema, "test schema")

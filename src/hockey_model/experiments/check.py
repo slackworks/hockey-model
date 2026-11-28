@@ -26,12 +26,14 @@ from hockey_model.experiments.cohort import (
     plan_for,
     require_cohort_size,
     require_scored_cohort,
+    require_spent_games,
 )
 from hockey_model.experiments.history import (
     check_immutable_fields,
     check_one_shot,
     registration_commit,
 )
+from hockey_model.experiments.kind import CONSUMER, validate_kind
 from hockey_model.experiments.looks import CONFIRMATION, look_problem
 from hockey_model.experiments.models import (
     STATUS_PROMOTED,
@@ -39,6 +41,7 @@ from hockey_model.experiments.models import (
     STATUS_REJECTED,
     STATUS_WITHDRAWN,
     ExperimentRecord,
+    confirmation_result,
     validate_against_schema,
 )
 from hockey_model.experiments.registry import (
@@ -50,7 +53,8 @@ from hockey_model.experiments.registry import (
     results_dir,
 )
 from hockey_model.experiments.registry_checks import registry_errors, registry_notes
-from hockey_model.experiments.schemas import CHECK_OUTPUT_SCHEMA, EXPERIMENT_SCHEMA
+from hockey_model.experiments.schemas import CHECK_OUTPUT_SCHEMA
+from hockey_model.experiments.spend import spent_floor
 from hockey_model.experiments.status import (
     confirmation_status,
     inconclusive_notes,
@@ -162,11 +166,17 @@ def run_experiment(
     """
     root = repo_root or Path.cwd()
     record = get_record(record_id, root)
-    validate_against_schema(record, EXPERIMENT_SCHEMA, "EXPERIMENT_SCHEMA")
+    validate_kind(record)
     if record.status == STATUS_WITHDRAWN:
         raise HockeyModelError(
             f"experiment {record.id!r}: status is 'withdrawn'; a withdrawn record never runs, "
             "so register a new record"
+        )
+    if record.cohort == CONSUMER:
+        raise HockeyModelError(
+            f"experiment {record.id!r}: a consumer look runs in another repository; hockey-model "
+            "registers the games and the protocol it reads, and never runs it. Run a "
+            "confirmation record, or read the record as the frozen protocol"
         )
 
     cohort_games = 0
@@ -174,8 +184,10 @@ def run_experiment(
     if record.cohort == CONFIRMATION:
         _check_confirmation_can_run(record)
         _check_look(record, root)
-        plan = plan_for(record)
+        floor = spent_floor(_all_records(root), record.id)
+        plan = plan_for(record, floor[0] if floor else None)
         plan_notes = floor_notes(record, plan)
+        require_spent_games(conn, record, floor[0] if floor else None)
         cohort_games = require_cohort_size(conn, record, plan)
     else:
         plan = exploration_plan()
@@ -215,6 +227,11 @@ def run_experiment(
     return payload, [_export_entry(record) for record in game_records]
 
 
+def _all_records(repo_root: Path) -> list[ExperimentRecord]:
+    """Return every record of the registry that loads, so the spend rule sees the whole set."""
+    return [get_record(record_id, repo_root) for record_id in list_records(repo_root)]
+
+
 def _check_one(record_id: str, repo_root: Path) -> CheckEntry:
     """Validate one record, then check its status, immutability, and result."""
     record = get_record(record_id, repo_root)
@@ -223,7 +240,7 @@ def _check_one(record_id: str, repo_root: Path) -> CheckEntry:
             f"the file is named {record_id!r} but the record id is {record.id!r}; "
             "rename the file or restore the id"
         )
-    validate_against_schema(record, EXPERIMENT_SCHEMA, "EXPERIMENT_SCHEMA")
+    validate_kind(record)
     _check_look(record, repo_root)
     _check_features_known(record)
     _check_status_matches_result(record)
@@ -259,7 +276,9 @@ def _check_status_matches_result(record: ExperimentRecord) -> None:
     """Raise when the status and the result disagree.
 
     A registered or withdrawn record holds no result. A promoted or rejected record holds one.
-    An inconclusive record may lack one, because a run without an interval writes none.
+    An inconclusive record may lack one, because a run without an interval writes none. These
+    rules hold for every cohort: a consumer record states its result beside ``promoted`` or
+    ``rejected``, because the other repository answers yes or no about the forecast.
     """
     has_result = record.result is not None
     if record.status in {STATUS_REGISTERED, STATUS_WITHDRAWN} and has_result:
@@ -276,8 +295,9 @@ def _verify_result_hash(record: ExperimentRecord, repo_root: Path) -> None:
     """Check that the per-game CSV named by the result still matches its recorded hash.
 
     The path is relative to the repository root and must stay inside the results directory.
+    A consumer record has no CSV here, because the other repository writes its own report.
     """
-    result = record.result
+    result = confirmation_result(record.result)
     if result is None:
         return
     path = (repo_root / result.csv_path).resolve()
