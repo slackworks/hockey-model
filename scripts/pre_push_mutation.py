@@ -48,8 +48,9 @@ from typing import NamedTuple
 
 PYPROJECT = "pyproject.toml"
 MUTANTS_DIR = "mutants"
-# A changed-code run that passes this many seconds fails with an actionable message.
-MUTMUT_TIMEOUT_S = 900
+# A changed-code run that passes this many seconds fails with an actionable message. A run
+# holds one clean run of the tests, and then each mutant of a changed function.
+MUTMUT_TIMEOUT_S = 5400
 MUTMUT_COMMAND = ("uv", "run", "mutmut")
 # The full output of a failed run. A push that fails names this file, and git ignores it.
 MUTATION_LOG = Path(".tmp") / "mutation-changed.log"
