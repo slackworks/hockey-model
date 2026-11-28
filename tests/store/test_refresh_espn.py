@@ -448,3 +448,21 @@ def test_the_games_of_a_day_with_a_failed_scoreboard_are_counted_in_a_note(
         "espn_summary: 2 game(s) wait for the scoreboard of their day, which failed in this read"
     )
     assert expected in run.notes
+
+
+def test_a_corrupt_stored_scoreboard_costs_one_request_and_stops_nothing(
+    conn: sqlite3.Connection,
+) -> None:
+    reconciled_game(conn)
+    _read(conn, _served(conn) | {summary_url(EVENT): SourceError("espn", "u", "HTTP 503")})
+    conn.execute("DELETE FROM observations WHERE source = ?", (ESPN_SUMMARY,))
+    conn.execute(
+        "UPDATE payloads SET body = x'00' WHERE sha256 IN"
+        " (SELECT sha256 FROM observations WHERE source = ?)",
+        (ESPN_EVENTS,),
+    )
+    client = FakeClient(_served(conn))
+    run = RefreshRun(conn, client, LATER + timedelta(hours=2))
+    read_espn(run, [_game(conn)])
+    assert run.errors == []
+    assert client.urls == [_day_url(conn)]

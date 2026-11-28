@@ -41,11 +41,24 @@ def test_a_game_with_no_summary_read_has_no_prior_event(conn: sqlite3.Connection
     assert prior_event_id(conn, 7) is None
 
 
-def test_the_newest_summary_read_names_the_event_whatever_its_status(
-    conn: sqlite3.Connection,
+@pytest.mark.parametrize("status", [OK, "http_error", "store_error"])
+def test_the_newest_summary_read_names_the_event_when_it_was_not_refused(
+    conn: sqlite3.Connection, status: str
 ) -> None:
     _summary_read(conn, f"{SUMMARY}111", NOW)
+    _summary_read(conn, f"{SUMMARY}222", NOW + timedelta(hours=1), status)
+    assert prior_event_id(conn, 7) == "222"
+
+
+def test_a_refused_summary_read_does_not_pin_its_event(conn: sqlite3.Connection) -> None:
+    _summary_read(conn, f"{SUMMARY}111", NOW)
     _summary_read(conn, f"{SUMMARY}222", NOW + timedelta(hours=1), SHAPE_ERROR)
+    assert prior_event_id(conn, 7) is None
+
+
+def test_a_good_read_after_a_refused_one_names_its_event_again(conn: sqlite3.Connection) -> None:
+    _summary_read(conn, f"{SUMMARY}111", NOW, SHAPE_ERROR)
+    _summary_read(conn, f"{SUMMARY}222", NOW + timedelta(hours=1))
     assert prior_event_id(conn, 7) == "222"
 
 
@@ -84,6 +97,22 @@ def test_the_newest_good_scoreboard_read_wins(conn: sqlite3.Connection) -> None:
     _board_read(conn, fixture("espn/scoreboard_20261103.json"), NOW)
     _board_read(conn, empty, NOW + timedelta(hours=1))
     assert stored_board(conn, DAY_URL, NOW - timedelta(hours=1)) == []
+
+
+def test_a_stored_body_that_the_archive_cannot_return_gives_none(
+    conn: sqlite3.Connection,
+) -> None:
+    _board_read(conn, fixture("espn/scoreboard_20261103.json"))
+    conn.execute("UPDATE payloads SET body = x'00'")
+    assert stored_board(conn, DAY_URL, NOW - timedelta(hours=1)) is None
+
+
+def test_a_stored_read_whose_payload_row_is_gone_gives_none(conn: sqlite3.Connection) -> None:
+    _board_read(conn, fixture("espn/scoreboard_20261103.json"))
+    conn.commit()  # the pragma has no effect inside a transaction
+    conn.execute("PRAGMA foreign_keys = OFF")  # a store file damaged outside this code
+    conn.execute("DELETE FROM payloads")
+    assert stored_board(conn, DAY_URL, NOW - timedelta(hours=1)) is None
 
 
 @pytest.mark.parametrize("body", [b"{}", b"not json", None])
