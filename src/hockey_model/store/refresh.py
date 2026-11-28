@@ -13,15 +13,17 @@ from hockey_model.store.refresh_events import events
 from hockey_model.store.refresh_nhl import score_days
 from hockey_model.store.refresh_other import daily_faceoff, espn_injuries, espn_starters, moneypuck
 
+# The event backfill runs last. It reads data that no model feature uses, so it takes the time that
+# the model inputs leave, and a fault in it cannot stop a model input.
 _STEPS = (
     nhl,
     events,
     espn_summaries,
-    event_backfill,
     moneypuck,
     espn_starters,
     espn_injuries,
     daily_faceoff,
+    event_backfill,
 )
 # The sources that change between the hourly full refresh and puck drop: game times and states,
 # probable and confirmed goalies, and injuries. The boxscores and MoneyPuck files do not.

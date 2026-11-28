@@ -366,3 +366,17 @@ def test_the_sample_is_a_stable_subset_of_the_regular_season_games_of_the_season
     assert len(first) == min(module.SAMPLE_SIZE, count)
     assert set(first) <= set(mine)
     assert first == sorted(random.Random(season).sample(sorted(mine), len(first)))
+
+
+def test_a_fault_of_the_event_backfill_does_not_stop_the_live_feeds(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(*_args: object) -> list[int]:
+        raise RuntimeError("probe")
+
+    monkeypatch.setattr(module, "unread_before_window", fail)
+    client = FakeClient()
+    with pytest.raises(RuntimeError, match="probe"):
+        refresh(conn, client, now=NOW, backfill_from=FIRST_DAY)
+    assert any("dailyfaceoff" in url for url in client.urls)
+    assert any(url.endswith("/injuries") for url in client.urls)
