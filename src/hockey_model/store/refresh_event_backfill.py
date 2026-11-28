@@ -21,7 +21,6 @@ import sqlite3
 from datetime import date, timedelta
 
 from hockey_model.game_day import game_day_of, game_day_window
-from hockey_model.game_model.seasons import SEASON_START_MONTH
 from hockey_model.sources.nhl import GameRow
 from hockey_model.store.reads import game_row
 from hockey_model.store.refresh_context import MAX_UNIT_FAILURES, RefreshRun
@@ -32,7 +31,7 @@ from hockey_model.store.refresh_events import (
     read_events,
 )
 from hockey_model.store.source_reads import ESPN_SUMMARY, NHL_PBP, NHL_SHIFTS
-from hockey_model.store.timestamps import iso_utc
+from hockey_model.store.timestamps import iso_utc, parse_iso_utc
 
 # The games of a season whose ESPN summary the backfill reads.
 SAMPLE_SIZE = 150
@@ -40,6 +39,10 @@ REGULAR_SEASON = 2
 # The regular season ends in April, so no regular season game of a season changes once its end
 # year reaches this month.
 SEASON_OVER_MONTH = 7
+# Every regular season from 2014-15 opens in October, so a season that starts on the first day
+# of October or later is whole. `SEASON_START_MONTH` belongs to the cohorts and does not set this
+# bound: it assigns a date to a season, and September is inside the season it starts (#369).
+REGULAR_SEASON_OPENS = (10, 1)
 
 
 def _window_start(run: RefreshRun) -> str:
@@ -87,37 +90,72 @@ def espn_sample(conn: sqlite3.Connection, season: int) -> list[int]:
     return sorted(ids, key=lambda game_id: _rank(season, game_id))[:SAMPLE_SIZE]
 
 
-def _season_starts_by(season: int) -> date:
-    """Return the first day that the regular season of ``season`` can start.
+def _season_opens_by(season: int) -> date:
+    """Return the first day of October of the season's first year.
 
     The store cannot say whether it holds a season from its start. A backfill that begins in
     the middle of a season stores its first game at the first day, so the earliest stored game
     cannot answer the question (#369).
     """
-    return date(season // 10_000, SEASON_START_MONTH, 1)
+    return date(season // 10_000, *REGULAR_SEASON_OPENS)
 
 
-def past_seasons(conn: sqlite3.Connection, first_day: date, today: date) -> list[int]:
+def _early_openers(conn: sqlite3.Connection) -> dict[int, date]:
+    """Return the game day of the first regular season game of each season that opens early.
+
+    A season opens in October from 2014-15 onward, but a world tour can open it in September,
+    as the 2007-08 London games did. A season with such a game is left out of the sample,
+    because the store may hold it from the middle.
+    """
+    rows = conn.execute(
+        "SELECT season, MIN(start_utc) FROM latest_final_games"
+        " WHERE season IS NOT NULL AND game_type = ? GROUP BY season",
+        (REGULAR_SEASON,),
+    )
+    early: dict[int, date] = {}
+    for season, start in rows:
+        opened = game_day_of(parse_iso_utc(start))
+        if opened < _season_opens_by(int(season)):
+            early[int(season)] = opened
+    return early
+
+
+def _opened_early_notes(codes: list[int], early: dict[int, date]) -> list[str]:
+    """Return one note for each season in ``codes`` whose regular season opened early."""
+    return [
+        f"{ESPN_SUMMARY}: season {code} left out of the sample, because its regular season"
+        f" opened on {early[code]}, before {_season_opens_by(code)}"
+        for code in codes
+        if code in early
+    ]
+
+
+def past_seasons(
+    conn: sqlite3.Connection, first_day: date, today: date, notes: list[str] | None = None
+) -> list[int]:
     """Return the complete seasons that are over on ``today``, newest first.
 
     A season value is the two years joined, as in ``20142015``. A season that is not over gets
     a new regular season game each week, so its sample would change from one run to the next.
-    A season is complete only when ``first_day`` is on or before 1 September of its first year
-    (``SEASON_START_MONTH``). The day 2014-09-01 makes 2014-15 whole, and 2014-10-01 does not,
-    because a season that the first day cuts in half may be stored from the middle. A preseason
-    game of September cannot move the sample, because the sample takes regular season games
-    only.
+    A season is complete only when ``first_day`` is on or before the day its regular season
+    opens, which is 1 October of its first year (`REGULAR_SEASON_OPENS`), because a season that
+    the first day cuts in half may be stored from the middle. A season whose regular season
+    opened before that day goes in ``notes``, so the run says which season it left out.
     """
     rows = conn.execute(
         "SELECT season FROM latest_final_games"
         " WHERE season IS NOT NULL GROUP BY season ORDER BY season DESC"
     )
-    return [
+    codes = [
         int(season)
         for (season,) in rows
-        if first_day <= _season_starts_by(int(season))
-        and date(int(season) // 10_000 + 1, SEASON_OVER_MONTH, 1) <= today
+        if date(int(season) // 10_000 + 1, SEASON_OVER_MONTH, 1) <= today
+        and first_day <= _season_opens_by(int(season))
     ]
+    early = _early_openers(conn)
+    if notes is not None:
+        notes.extend(_opened_early_notes(codes, early))
+    return [code for code in codes if code not in early]
 
 
 def _unread_summaries(run: RefreshRun, sample: list[int]) -> list[int]:
@@ -181,7 +219,7 @@ def _read_samples(run: RefreshRun, first_day: date) -> None:
             " every window; the next run reads it again"
         )
         return
-    seasons = past_seasons(run.conn, first_day, game_day_of(run.now))
+    seasons = past_seasons(run.conn, first_day, game_day_of(run.now), run.notes)
     state = espn_read(run, settled=True)
     _sample_seasons(run, seasons, state)
     state.finish()

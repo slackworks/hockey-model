@@ -1,7 +1,7 @@
 """Properties of the worklists of the event backfill (#35, #369)."""
 
 import tempfile
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 
 from hypothesis import given, settings
@@ -10,13 +10,13 @@ from refresh_support import FakeClient
 from seeding import add_game
 
 from hockey_model.game_day import game_day_window
-from hockey_model.game_model.seasons import SEASON_START_MONTH
 from hockey_model.sources.nhl_events import pbp_url
 from hockey_model.store.archive import OK, Fetch, record_observation
 from hockey_model.store.db import connect
 from hockey_model.store.refresh_context import RefreshRun
 from hockey_model.store.refresh_event_backfill import (
     FIRST_READ_DAYS,
+    REGULAR_SEASON_OPENS,
     event_backfill,
     past_seasons,
     unread_before_window,
@@ -108,6 +108,12 @@ SEPTEMBER = st.builds(
     st.integers(2008, 2028),
     st.integers(-70, 70),
 )
+# A season year, with the number of days of the month before it opens.
+EARLY = st.tuples(st.integers(2005, 2030), st.integers(1, 35))
+
+
+def _opens_by(code: int) -> date:
+    return date(code // 10_000, *REGULAR_SEASON_OPENS)
 
 
 @settings(max_examples=150, deadline=None)
@@ -131,7 +137,28 @@ def test_a_past_season_is_whole_from_the_first_day_and_is_over(
     wanted = {
         code
         for code in stored
-        if first_day <= date(code // 10_000, SEASON_START_MONTH, 1)
-        and date(code // 10_000 + 1, 7, 1) <= today
+        if first_day <= _opens_by(code) and date(code // 10_000 + 1, 7, 1) <= today
     }
     assert found == sorted(wanted, reverse=True)
+
+
+@settings(max_examples=100, deadline=None)
+@given(season=EARLY)
+def test_a_regular_season_game_before_the_bound_always_drops_its_season(
+    season: tuple[int, int],
+) -> None:
+    year, days = season
+    code = year * 10_000 + year + 1
+    opened_at = _opens_by(code) - timedelta(days=days)
+    # Noon UTC is the same Eastern game day, so the guard compares the day that the test wrote.
+    start = datetime.combine(opened_at, time(12), UTC).isoformat()
+    with tempfile.TemporaryDirectory() as tmp:
+        conn = connect(Path(tmp) / "store.db")
+        add_game(conn, year * 1_000_000 + 20_001, start, season=code)
+        conn.commit()
+        notes: list[str] = []
+        found = past_seasons(conn, _opens_by(code), date(2100, 1, 1), notes)
+        conn.close()
+    assert found == []
+    assert len(notes) == 1
+    assert str(opened_at) in notes[0] and str(_opens_by(code)) in notes[0]
