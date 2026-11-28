@@ -441,3 +441,16 @@ def test_the_store_command_exits_with_1_when_a_game_stays_in_the_source(tmp_path
     assert code == 1
     assert isinstance(payload, dict)
     assert payload["skipped_games"] == ("2025020710: the source holds no fetch marker",)
+
+
+def test_the_rows_of_an_import_name_the_parser_of_the_import_and_native_rows_do_not(
+    conn: sqlite3.Connection,
+) -> None:
+    reconciled_game(conn)
+    import_games(
+        conn,
+        [_game(saved_plays(5), datetime(2026, 1, 12, tzinfo=UTC), "2025020710")],
+        IMPORTED,
+    )
+    found = dict(conn.execute("SELECT game_id, MIN(parser) FROM pbp_events GROUP BY game_id"))
+    assert found == {int(GAME): PBP_PARSER, 2025020710: IMPORT_PARSER}

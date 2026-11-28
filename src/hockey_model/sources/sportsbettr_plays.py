@@ -30,4 +30,4 @@ def parse_plays(payload: object, game_id: int) -> PbpRows:
         raise SourceParseError(SOURCE, f"{where} lists no play")
     events = tuple(parse_event(raw, None, None) for raw in plays)
     check_unique(events, where)
-    return PbpRows(game_id, None, None, UNKNOWN_STATE, (), events)
+    return PbpRows(game_id, None, None, UNKNOWN_STATE, (), events, IMPORT_PARSER)

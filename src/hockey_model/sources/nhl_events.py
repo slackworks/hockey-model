@@ -93,6 +93,7 @@ class PbpRows:
     game_state: str
     roster: tuple[RosterSpot, ...]
     events: tuple[EventRow, ...]
+    parser: str = PBP_PARSER
 
 
 def clock_seconds(value: object, where: str, *, limit: int = PERIOD_SECONDS) -> int:

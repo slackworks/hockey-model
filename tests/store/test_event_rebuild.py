@@ -14,7 +14,7 @@ from hockey_model.sources.espn_summary import SUMMARY_PARSER
 from hockey_model.sources.nhl_events import PBP_PARSER, pbp_url
 from hockey_model.sources.nhl_shifts import SHIFTS_PARSER, shifts_url
 from hockey_model.sources.shape_errors import SourceParseError
-from hockey_model.store import event_rebuild, event_writes
+from hockey_model.store import event_rebuild
 from hockey_model.store.archive import OK, SHAPE_ERROR, Fetch, record_observation
 from hockey_model.store.db import StoreError, connect
 from hockey_model.store.rebuild import rebuild_source
@@ -95,7 +95,12 @@ def test_a_new_parser_rewrites_the_rows_with_its_name(
     assert conn.execute("SELECT DISTINCT parser FROM pbp_events").fetchall() == [(PBP_PARSER,)]
     kind = event_rebuild.KINDS[NHL_PBP]
     monkeypatch.setitem(event_rebuild.KINDS, NHL_PBP, replace(kind, parser="nhl_pbp:99"))
-    monkeypatch.setattr(event_writes, "PBP_PARSER", "nhl_pbp:99")
+    parse = event_rebuild.parse_pbp
+    monkeypatch.setattr(
+        event_rebuild,
+        "parse_pbp",
+        lambda payload, game: replace(parse(payload, game), parser="nhl_pbp:99"),
+    )
     rebuild_source(conn, NHL_PBP, "nhl_pbp:99")
     assert conn.execute("SELECT DISTINCT parser FROM pbp_events").fetchall() == [("nhl_pbp:99",)]
     assert conn.execute("SELECT COUNT(obs_id) FROM pbp_events").fetchone() == (325,)
