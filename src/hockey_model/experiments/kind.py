@@ -8,13 +8,15 @@ and every run apply these rules.
 
 from __future__ import annotations
 
-from hockey_model.experiments.models import ExperimentRecord, validate_against_schema
+from hockey_model.experiments.models import (
+    CONSUMER,
+    ExperimentRecord,
+    validate_against_schema,
+)
 from hockey_model.experiments.schemas import CONFIRMATION_FIELDS, EXPERIMENT_SCHEMA
 from hockey_model.experiments.spend import consumer_problems
 from hockey_model.types import HockeyModelError
 
-# The cohort kind of a look that another repository runs on the confirmation cohort.
-CONSUMER = "consumer"
 # The fields that a consumer record must carry and a hockey-model record must not.
 CONSUMER_ONLY_FIELDS = ("consumer", "model_version")
 # The fields that only a hockey-model record reads. A confirmation record scores a candidate

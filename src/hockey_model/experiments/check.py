@@ -33,9 +33,10 @@ from hockey_model.experiments.history import (
     check_one_shot,
     registration_commit,
 )
-from hockey_model.experiments.kind import CONSUMER, validate_kind
+from hockey_model.experiments.kind import validate_kind
 from hockey_model.experiments.looks import CONFIRMATION, look_problem
 from hockey_model.experiments.models import (
+    CONSUMER,
     STATUS_PROMOTED,
     STATUS_REGISTERED,
     STATUS_REJECTED,
