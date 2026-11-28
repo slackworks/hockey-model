@@ -3,6 +3,7 @@
 import argparse
 import sqlite3
 from collections.abc import Callable
+from contextlib import closing
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
@@ -11,7 +12,8 @@ from hockey_model.live_gaps import live_gap_report
 from hockey_model.store.db import StoreError, connect
 from hockey_model.store.rebuild import rebuild_source
 from hockey_model.store.reconcile_game import reconcile_games
-from hockey_model.store.sportsbettr_import import import_games, read_source
+from hockey_model.store.sportsbettr_import import import_games
+from hockey_model.store.sportsbettr_source import read_source
 from hockey_model.store.upgrade import upgrade_store
 
 
@@ -139,10 +141,11 @@ def _import_sportsbettr(args: argparse.Namespace, db_path: Path) -> tuple[object
     source = Path(args.source_path)
     conn: sqlite3.Connection = connect(db_path)
     try:
-        report = import_games(conn, read_source(source), datetime.now(UTC), str(source))
+        with closing(read_source(source)) as games:
+            report = import_games(conn, games, datetime.now(UTC), str(source))
     finally:
         conn.close()
-    return asdict(report), 0
+    return asdict(report), 1 if report.refused or report.skipped else 0
 
 
 def run_store_group(args: argparse.Namespace, db_path: Path) -> tuple[object, int]:
