@@ -137,6 +137,19 @@ def _team_skaters(side: object, where: str) -> list[EspnSkaterToi]:
     return skaters
 
 
+def _has_stat_groups(sides: list[object], where: str) -> bool:
+    """Return True when any team entry lists a stat group.
+
+    An empty statistics list is a box score that ESPN has not filled yet. Stat groups with no
+    skater group are a changed format, and that must count as a failure.
+    """
+    for side in sides:
+        entry = as_mapping(SOURCE, side, f"{where} team entry")
+        if as_list(SOURCE, field(SOURCE, entry, "statistics", where), f"{where} statistics"):
+            return True
+    return False
+
+
 def parse_summary(payload: object, event_id: str) -> EspnSummary:
     """Return the skater time on ice of the ESPN summary of event ``event_id``.
 
@@ -154,9 +167,11 @@ def parse_summary(payload: object, event_id: str) -> EspnSummary:
     sides = as_list(SOURCE, field(SOURCE, box, "players", where), f"{where} boxscore players")
     skaters = [s for side in sides for s in _team_skaters(side, where)]
     if not skaters:
-        raise SourcePendingError(
-            SOURCE, f"{where} lists no skater; the box score may not exist yet"
-        )
+        if not _has_stat_groups(sides, where):
+            raise SourcePendingError(
+                SOURCE, f"{where} lists no skater; the box score may not exist yet"
+            )
+        raise SourceParseError(SOURCE, f"{where} lists no skater")
     if len({s.team for s in skaters}) != 2:
         raise SourceParseError(SOURCE, f"{where} must list skaters of two teams")
     ids = [s.espn_id for s in skaters]
