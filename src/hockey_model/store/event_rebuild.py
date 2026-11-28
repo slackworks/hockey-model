@@ -16,6 +16,7 @@ from hockey_model.sources.nhl_events import PBP_PARSER, parse_pbp
 from hockey_model.sources.nhl_shifts import SHIFTS_PARSER, parse_shifts
 from hockey_model.sources.payload import get_json_text
 from hockey_model.sources.shape_errors import SourceParseError, SourceShapeError
+from hockey_model.sources.sportsbettr_plays import IMPORT_PARSER, parse_plays
 from hockey_model.store.archive import (
     OK,
     SHAPE_ERROR,
@@ -53,7 +54,9 @@ def _game_of(obs: Observation) -> int:
 
 
 def _apply_pbp(conn: sqlite3.Connection, obs: Observation, payload: object) -> None:
-    write_pbp(conn, obs.obs_id, parse_pbp(payload, _game_of(obs)))
+    """Write the rows of a play-by-play. An imported observation has its own parser."""
+    parse = parse_plays if obs.parser == IMPORT_PARSER else parse_pbp
+    write_pbp(conn, obs.obs_id, parse(payload, _game_of(obs)))
 
 
 def _apply_shifts(conn: sqlite3.Connection, obs: Observation, payload: object) -> None:

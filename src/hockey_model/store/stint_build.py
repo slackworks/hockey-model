@@ -93,6 +93,9 @@ def missing_inputs(conn: sqlite3.Connection, game_id: int) -> str:
             return f"no {label} observation"
     if not conn.execute("SELECT 1 FROM shifts WHERE obs_id = ?", (found[NHL_SHIFTS],)).fetchone():
         return "the newest shift chart has no rows"
+    events = conn.execute("SELECT 1 FROM pbp_events WHERE obs_id = ?", (found[NHL_PBP],))
+    if events.fetchone():
+        return "the newest play-by-play has no roster"
     return "the newest play-by-play has no rows"
 
 
