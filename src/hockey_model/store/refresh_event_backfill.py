@@ -10,12 +10,12 @@ read again by itself would cost one request for each gapped game on every run. T
 the games that stay without a read, so a game that stays out of the dataset is seen.
 
 The backfill also reads the ESPN summary of a sample of the regular season games of each season
-that is over. The sample is ``random.Random(season).sample(sorted(game_ids), SAMPLE_SIZE)``, so a
-second run chooses the same games.
+that is over. The sample is the games with the lowest SHA-256 of the season and the game id, so
+a second run chooses the same games.
 Design: docs/design/pbp-shift-dataset.md
 """
 
-import random
+import hashlib
 import sqlite3
 from datetime import date, timedelta
 
@@ -60,6 +60,10 @@ def unread_before_window(run: RefreshRun, source: str, first_day: date | None) -
     return [int(game_id) for (game_id,) in rows]
 
 
+def _rank(season: int, game_id: int) -> bytes:
+    return hashlib.sha256(f"{season}:{game_id}".encode()).digest()
+
+
 def _season_games(conn: sqlite3.Connection, season: int) -> list[int]:
     rows = conn.execute(
         "SELECT game_id FROM latest_final_games WHERE season = ? AND game_type = ?"
@@ -70,13 +74,14 @@ def _season_games(conn: sqlite3.Connection, season: int) -> list[int]:
 
 
 def espn_sample(conn: sqlite3.Connection, season: int) -> list[int]:
-    """Return the games of ``season`` whose ESPN summary the backfill reads, oldest id first.
+    """Return the games of ``season`` whose ESPN summary the backfill reads.
 
-    The sample holds ``SAMPLE_SIZE`` regular season games, or all of them when the season has
-    fewer. The same games give the same sample.
+    The sample holds the ``SAMPLE_SIZE`` regular season games with the lowest SHA-256 of the season
+    and the game id, or all of them when the season has fewer. A game that joins the season
+    changes the sample by one game at most, and no Python version changes it.
     """
     ids = _season_games(conn, season)
-    return sorted(random.Random(season).sample(ids, min(SAMPLE_SIZE, len(ids))))
+    return sorted(ids, key=lambda game_id: _rank(season, game_id))[:SAMPLE_SIZE]
 
 
 def past_seasons(conn: sqlite3.Connection, first_day: date, today: date) -> list[int]:
@@ -108,7 +113,14 @@ def _unread_summaries(run: RefreshRun, sample: list[int]) -> list[int]:
 
 
 def _read_samples(run: RefreshRun, first_day: date) -> None:
-    """Read the sample of each past season. A stop of one season stops the later seasons too."""
+    """Read the sample of each past season. A stop of one season stops the later seasons too.
+
+    A backfill that stopped before it stored every game of its window has partial seasons, so
+    their samples would change on the next run. The sample waits for the complete schedule.
+    """
+    if run.backfill_complete is False:
+        run.notes.append(f"{ESPN_SUMMARY}: sample skipped, because the schedule backfill stopped")
+        return
     seasons = past_seasons(run.conn, first_day, game_day_of(run.now))
     for index, season in enumerate(seasons):
         left = len(seasons) - index

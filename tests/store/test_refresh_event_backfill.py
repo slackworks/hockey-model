@@ -2,7 +2,6 @@
 
 import copy
 import json
-import random
 import sqlite3
 import tempfile
 from collections.abc import Iterator
@@ -304,9 +303,21 @@ def test_the_sample_is_the_documented_choice_of_at_most_150_regular_season_games
     ids = _season(conn, 20142015, count)
     _season(conn, 20142015, 30, kind=1)
     add_game(conn, 2014029999, START, season=20142015, state="LIVE")
-    expected = sorted(random.Random(20142015).sample(sorted(ids), min(150, count)))
-    assert espn_sample(conn, 20142015) == expected
-    assert espn_sample(conn, 20142015) == expected
+    sample = espn_sample(conn, 20142015)
+    assert len(sample) == min(150, count)
+    assert set(sample) <= set(ids)
+    assert espn_sample(conn, 20142015) == sample
+
+
+def test_the_sample_does_not_change_with_the_python_version(conn: sqlite3.Connection) -> None:
+    _season(conn, 20142015, 200)
+    assert espn_sample(conn, 20142015)[:5] == [
+        2014020068,
+        2014020118,
+        2014020067,
+        2014020008,
+        2014020052,
+    ]
 
 
 def test_the_sample_of_one_season_holds_only_games_of_that_season(conn: sqlite3.Connection) -> None:
@@ -416,10 +427,37 @@ def test_the_sample_is_a_stable_subset_of_the_regular_season_games_of_the_season
         _season(conn, season, 7, kind=3)
         first = espn_sample(conn, season)
         conn.close()
-    assert first == sorted(first)
-    assert len(first) == min(module.SAMPLE_SIZE, count)
+    assert len(first) == len(set(first)) == min(module.SAMPLE_SIZE, count)
     assert set(first) <= set(mine)
-    assert first == sorted(random.Random(season).sample(sorted(mine), len(first)))
+
+
+@settings(
+    max_examples=20, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
+)
+@given(count=st.integers(151, 300), season=st.sampled_from([20142015, 20232024]))
+def test_a_game_that_joins_a_season_changes_the_sample_by_one_game_at_most(
+    count: int, season: int
+) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        conn = connect(Path(tmp) / "store.db")
+        _season(conn, season, count)
+        before = espn_sample(conn, season)
+        extra = (season // 10_000) * 1_000_000 + 20_000 + count + 1
+        add_game(conn, extra, START, season=season)
+        conn.commit()
+        after = espn_sample(conn, season)
+        conn.close()
+    assert len(set(after) - set(before)) <= 1
+
+
+def test_the_sample_waits_for_a_complete_schedule(conn: sqlite3.Connection) -> None:
+    _season(conn, 20242025, 3)
+    client = FakeClient()
+    now = datetime(2026, 1, 10, tzinfo=UTC)
+    run = RefreshRun(conn, client, now, FIRST_DAY, backfill_complete=False)
+    event_backfill(run)
+    assert not [url for url in client.urls if "espn" in url]
+    assert any("sample skipped" in note for note in run.notes)
 
 
 def test_a_fault_of_the_event_backfill_does_not_stop_the_live_feeds(
