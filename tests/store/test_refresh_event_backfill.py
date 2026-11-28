@@ -254,11 +254,18 @@ def test_the_report_counts_the_older_games_that_stay_without_a_read(
         pbp_url(2024020501): SourceError("nhl", "u", "HTTP 503")
     }
     run = _run(conn, FakeClient(served))
-    assert run.events_unread[NHL_PBP] == 1
-    expected = (
-        f"backfill: 1 final game(s) older than {FIRST_READ_DAYS} days have no good read of nhl_pbp"
-    )
-    assert expected in run.notes
+    assert run.events_unread == {NHL_PBP: 1, NHL_SHIFTS: 0}
+
+
+def test_the_first_day_is_an_eastern_game_day(conn: sqlite3.Connection) -> None:
+    # 22:00 on 30 September and 21:00 on 1 October in Eastern time.
+    _game(conn, 2014020001, datetime(2014, 10, 1, 2, 0, tzinfo=UTC), season=20142015)
+    _game(conn, 2014020002, datetime(2014, 10, 2, 1, 0, tzinfo=UTC), season=20142015)
+    client = FakeClient()
+    run = _run(conn, client)
+    asked = [url for url in client.urls if "play-by-play" in url]
+    assert asked == [pbp_url(2014020002)]
+    assert run.events_unread == {NHL_PBP: 1, NHL_SHIFTS: 1}
 
 
 def test_a_plain_refresh_counts_and_does_not_add_a_note(conn: sqlite3.Connection) -> None:

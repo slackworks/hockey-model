@@ -17,9 +17,9 @@ Design: docs/design/pbp-shift-dataset.md
 
 import random
 import sqlite3
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import date, timedelta
 
-from hockey_model.game_day import game_day_of
+from hockey_model.game_day import game_day_of, game_day_window
 from hockey_model.game_model.seasons import season_start_year
 from hockey_model.store.reads import game_row
 from hockey_model.store.refresh_context import RefreshRun
@@ -45,31 +45,19 @@ def _window_start(run: RefreshRun) -> str:
     return iso_utc(run.now - timedelta(days=FIRST_READ_DAYS))
 
 
-def unread_before_window(run: RefreshRun, source: str, first_day: date) -> list[int]:
+def unread_before_window(run: RefreshRun, source: str, first_day: date | None) -> list[int]:
     """Return the older final games with no good read of ``source``, newest first.
 
-    A game is older when it started on ``first_day`` or later and before the window of a plain
-    refresh.
+    A game is older when it started before the window of a plain refresh, and on the Eastern game
+    day ``first_day`` or later. ``first_day`` None sets no lower bound.
     """
-    first = iso_utc(datetime.combine(first_day, time.min, tzinfo=UTC))
+    first = "" if first_day is None else iso_utc(game_day_window(first_day)[0])
     rows = run.conn.execute(
         "SELECT g.game_id FROM latest_final_games g WHERE g.start_utc >= ? AND g.start_utc < ?"
         f" AND {NO_GOOD_READ} ORDER BY g.start_utc DESC",
         (first, _window_start(run), source),
     )
     return [int(game_id) for (game_id,) in rows]
-
-
-def count_unread(run: RefreshRun) -> dict[str, int]:
-    """Return the count of final games older than the window that have no read, by source."""
-    counts: dict[str, int] = {}
-    for source in (NHL_PBP, NHL_SHIFTS):
-        row = run.conn.execute(
-            f"SELECT COUNT(*) FROM latest_final_games g WHERE g.start_utc < ? AND {NO_GOOD_READ}",
-            (_window_start(run), source),
-        ).fetchone()
-        counts[source] = int(row[0])
-    return counts
 
 
 def _season_games(conn: sqlite3.Connection, season: int) -> list[int]:
@@ -153,10 +141,6 @@ def event_backfill(run: RefreshRun) -> None:
             with run.step(source, "backfill", len(waiting)):
                 read_events(run, source, waiting, settled=True)
         _read_samples(run, first_day)
-    run.events_unread = count_unread(run)
-    if first_day is not None:
-        for source, left in run.events_unread.items():
-            run.notes.append(
-                f"backfill: {left} final game(s) older than {FIRST_READ_DAYS} days have no good "
-                f"read of {source}"
-            )
+    run.events_unread = {
+        source: len(unread_before_window(run, source, None)) for source in (NHL_PBP, NHL_SHIFTS)
+    }
