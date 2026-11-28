@@ -22,7 +22,7 @@ from hockey_model.store.reads import game_row
 from hockey_model.store.rebuild import rebuild_source
 from hockey_model.store.refresh import refresh
 from hockey_model.store.refresh_context import RefreshRun
-from hockey_model.store.refresh_espn import read_espn
+from hockey_model.store.refresh_espn import read_espn, unmatch_url
 from hockey_model.store.source_reads import ESPN_EVENTS, ESPN_SUMMARY, abandoned_urls
 
 EVENT = "401803060"
@@ -174,7 +174,7 @@ def test_a_summary_with_no_skater_yet_is_never_a_known_gap(conn: sqlite3.Connect
         read_espn(run, [game])
         assert run.errors == []
         assert any("may not" in note for note in run.notes)
-    assert summary_url(EVENT) not in abandoned_urls(conn, ESPN_SUMMARY)
+    assert summary_url(EVENT) not in set(abandoned_urls(conn, ESPN_SUMMARY))
 
 
 def test_a_refresh_reads_the_summary_of_the_game_that_the_scoreboard_lists(
@@ -401,6 +401,45 @@ def test_a_summary_that_is_a_known_gap_costs_no_scoreboard_request(
     read_espn(run, [_game(conn)])
     assert client.urls == []
     assert "espn_summary: 1 game(s) skipped, because every read failed" in run.notes
+
+
+def test_an_old_game_that_the_scoreboard_does_not_list_becomes_a_known_gap(
+    conn: sqlite3.Connection,
+) -> None:
+    reconciled_game(conn)
+    other: dict[str, bytes | Exception] = {_day_url(conn): _board(home="TOR", away="MTL")}
+    for days in (0, 2):
+        client = FakeClient(other)
+        run = RefreshRun(conn, client, LATER + timedelta(days=days))
+        read_espn(run, [_game(conn)], settled=True)
+        assert _scoreboard_requests(client) == 1
+    assert unmatch_url(GAME) in set(abandoned_urls(conn, ESPN_SUMMARY))
+    client = FakeClient(other)
+    run = RefreshRun(conn, client, LATER + timedelta(days=4))
+    read_espn(run, [_game(conn)], settled=True)
+    assert client.urls == []
+    assert "espn_summary: 1 game(s) skipped, because every read failed" in run.notes
+
+
+def test_a_miss_of_a_game_in_the_plain_window_never_makes_a_known_gap(
+    conn: sqlite3.Connection,
+) -> None:
+    reconciled_game(conn)
+    other: dict[str, bytes | Exception] = {_day_url(conn): _board(home="TOR", away="MTL")}
+    for days in (0, 2, 4):
+        read_espn(RefreshRun(conn, FakeClient(other), LATER + timedelta(days=days)), [_game(conn)])
+    assert not abandoned_urls(conn, ESPN_SUMMARY)
+
+
+def test_two_runs_of_one_day_do_not_close_the_gap_of_an_unmatched_game(
+    conn: sqlite3.Connection,
+) -> None:
+    reconciled_game(conn)
+    other: dict[str, bytes | Exception] = {_day_url(conn): _board(home="TOR", away="MTL")}
+    for hours in (0, 2):
+        when = LATER + timedelta(hours=hours)
+        read_espn(RefreshRun(conn, FakeClient(other), when), [_game(conn)], settled=True)
+    assert not abandoned_urls(conn, ESPN_SUMMARY)
 
 
 def test_a_game_that_the_scoreboard_does_not_list_asks_for_it_once_a_day(
