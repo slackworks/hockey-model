@@ -81,7 +81,8 @@ def parse_scoreboard_events(payload: object, notes: list[str] | None = None) -> 
             events.append(_event(raw))
         except SourceShapeError as exc:
             if notes is not None:
-                notes.append(f"{SOURCE} scoreboard: skipped an event: {exc}")
+                named = raw.get("id", "?") if isinstance(raw, dict) else "?"
+                notes.append(f"{SOURCE} scoreboard: skipped event {named}: {exc}")
     ids = [event.event_id for event in events]
     if len(set(ids)) != len(ids):
         raise SourceParseError(SOURCE, "the scoreboard lists an event twice")
@@ -96,5 +97,12 @@ def scoreboard_url(day: date) -> str:
 def fetch_scoreboard_events(
     client: HttpClient, day: date, notes: list[str] | None = None
 ) -> list[EspnEvent]:
-    """Fetch and parse the ESPN scoreboard of one day. ``notes`` collects the skipped events."""
-    return parse_scoreboard_events(get_json(client, SOURCE, scoreboard_url(day)), notes)
+    """Fetch and parse the ESPN scoreboard of one day. ``notes`` collects the skipped events.
+
+    Each note starts with the day, so a note in a report says which scoreboard it came from.
+    """
+    found: list[str] = []
+    events = parse_scoreboard_events(get_json(client, SOURCE, scoreboard_url(day)), found)
+    if notes is not None:
+        notes.extend(f"{day.isoformat()}: {note}" for note in found)
+    return events

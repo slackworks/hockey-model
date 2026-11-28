@@ -102,6 +102,7 @@ def test_an_event_with_an_unknown_team_is_skipped_and_named() -> None:
     events = parse_scoreboard_events(board, notes)
     assert [event.event_id for event in events] == kept
     assert len(notes) == 1 and "ASG" in notes[0]
+    assert "event 999" in notes[0]
 
 
 TEAMS = st.sampled_from(["TOR", "MTL", "BOS", "NYR", "LA", "TB", "EDM", "VGK"])
