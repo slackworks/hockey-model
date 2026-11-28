@@ -22,9 +22,10 @@ from datetime import date, timedelta
 
 from hockey_model.game_day import game_day_of, game_day_window
 from hockey_model.game_model.seasons import season_start_year
+from hockey_model.sources.nhl import GameRow
 from hockey_model.store.reads import game_row
-from hockey_model.store.refresh_context import RefreshRun
-from hockey_model.store.refresh_espn import read_espn
+from hockey_model.store.refresh_context import MAX_UNIT_FAILURES, RefreshRun
+from hockey_model.store.refresh_espn import EspnRead, espn_read, read_games
 from hockey_model.store.refresh_events import (
     FIRST_READ_DAYS,
     NO_GOOD_READ,
@@ -114,32 +115,56 @@ def _unread_summaries(run: RefreshRun, sample: list[int]) -> list[int]:
     return [int(game_id) for (game_id,) in rows]
 
 
-def _read_samples(run: RefreshRun, first_day: date) -> None:
-    """Read the sample of each past season. A stop of one season stops the later seasons too.
+def _sample_games(run: RefreshRun, season: int) -> list[GameRow]:
+    """Return the unread summary games of the sample of ``season``, newest first."""
+    sample = espn_sample(run.conn, season)
+    if not sample:
+        return []
+    games = [game_row(run.conn, game_id) for game_id in _unread_summaries(run, sample)]
+    return [game for game in games if game is not None]
 
-    A backfill that stopped before it stored every game of its window has partial seasons, so
-    their samples would change on the next run. The sample waits for the complete schedule.
-    """
-    if run.backfill_complete is False:
-        run.notes.append(f"{ESPN_SUMMARY}: sample skipped, because the schedule backfill stopped")
-        return
-    seasons = past_seasons(run.conn, first_day, game_day_of(run.now))
+
+def _sample_seasons(run: RefreshRun, seasons: list[int], state: EspnRead) -> None:
+    """Read the sample of each season through one state, newest season first."""
     for index, season in enumerate(seasons):
         left = len(seasons) - index
+        if state.failures >= MAX_UNIT_FAILURES:
+            run.stop(
+                f"{ESPN_SUMMARY}: stopped after {state.failures} failed reads; "
+                f"{left} season(s) not tried"
+            )
+            return
         if run.out_of_time():
             run.stop(
                 f"{ESPN_SUMMARY}: stopped, because the time ran out; {left} season(s) not tried"
             )
             run.timed_out = True
             return
-        sample = espn_sample(run.conn, season)
-        games = [game_row(run.conn, g) for g in _unread_summaries(run, sample)] if sample else []
-        found = [game for game in games if game is not None]
+        found = _sample_games(run, season)
         with run.step(ESPN_SUMMARY, f"season-{season}", len(found)):
-            stopped = read_espn(run, found, settled=True)
+            stopped = read_games(run, state, found)
         if stopped:
-            run.notes.append(f"{ESPN_SUMMARY}: {left - 1} later season(s) not tried")
+            run.notes.append(f"{ESPN_SUMMARY}: {max(0, left - 1)} later season(s) not tried")
             return
+
+
+def _read_samples(run: RefreshRun, first_day: date) -> None:
+    """Read the sample of each past season. A stop of one season stops the later seasons too.
+
+    A backfill that stopped before it stored every game of its window has partial seasons, so
+    their samples would change on the next run. The sample waits for the complete schedule.
+    One read state serves every season, so a refusing host stops the sample after
+    ``MAX_UNIT_FAILURES`` requests in total, and not once for each season (#369).
+    """
+    if run.backfill_complete is False:
+        run.notes.append(
+            f"{ESPN_SUMMARY}: sample skipped, because the schedule backfill is not complete"
+        )
+        return
+    seasons = past_seasons(run.conn, first_day, game_day_of(run.now))
+    state = espn_read(run, settled=True)
+    _sample_seasons(run, seasons, state)
+    state.finish()
 
 
 def event_backfill(run: RefreshRun) -> None:

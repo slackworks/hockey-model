@@ -526,6 +526,18 @@ def test_a_refusing_scoreboard_host_stops_the_sample_for_every_season(
     assert any("1 later season(s) not tried" in note for note in run.notes)
 
 
+def test_a_few_unread_games_in_each_season_do_not_reset_the_stop(conn: sqlite3.Connection) -> None:
+    # After a first run most of a sample is read, so each season has a few games left. The count
+    # of failed reads must carry from one season to the next (#369).
+    for season in (20222023, 20232024, 20242025):
+        _season(conn, season, 3)
+    served = _refuse_every_scoreboard(conn)
+    client = FakeClient(served)
+    run = _run(conn, client, datetime(2026, 1, 10, tzinfo=UTC))
+    assert len([url for url in client.urls if url in served]) == 3
+    assert any("stopped after 3 failed reads; 2 season(s) not tried" in note for note in run.notes)
+
+
 def test_a_spent_budget_names_the_seasons_of_the_sample_that_it_did_not_try(
     conn: sqlite3.Connection,
 ) -> None:

@@ -51,7 +51,7 @@ def _fetch(event_id: str, game_id: int, client: HttpClient) -> Writer:
     return lambda conn, obs_id: write_espn(conn, obs_id, game_id, rows)
 
 
-class _EspnRead:
+class EspnRead:
     """The state of one read of ESPN summaries: the scoreboards read so far and the failures."""
 
     def __init__(self, run: RefreshRun, *, settled: bool = False) -> None:
@@ -159,7 +159,29 @@ def read_espn(run: RefreshRun, games: Sequence[GameRow], *, settled: bool = Fals
     ``settled`` is True for games that ended long ago, so an empty summary counts toward a gap.
     Return True when the read stopped before the last game.
     """
-    state = _EspnRead(run, settled=settled)
+    state = espn_read(run, settled=settled)
+    stopped = read_games(run, state, games)
+    state.finish()
+    return stopped
+
+
+def espn_read(run: RefreshRun, *, settled: bool = False) -> EspnRead:
+    """Return the state of one read of ESPN summaries. A caller that reads in parts keeps it.
+
+    One state counts the failures of every part, so a refusing host stops the read after
+    ``MAX_UNIT_FAILURES`` requests in total, and not once for each part.
+    """
+    return EspnRead(run, settled=settled)
+
+
+def read_games(run: RefreshRun, state: EspnRead, games: Sequence[GameRow]) -> bool:
+    """Read ``games`` through ``state``. Return True when the read stopped before the last game.
+
+    The state keeps its failure count across calls, so a caller that reads one set of games per
+    season shares one state and a stop of one season stops the later seasons too. The stop is
+    checked before the set and before each game of it, so a set that starts with the count
+    already spent reads nothing.
+    """
     stopped = False
     for index, game in enumerate(games):
         if must_stop(run, ESPN_SUMMARY, state.failures, len(games) - index):
@@ -167,7 +189,6 @@ def read_espn(run: RefreshRun, games: Sequence[GameRow], *, settled: bool = Fals
             break
         state.read(game)
         progress_log.advance()
-    state.finish()
     return stopped
 
 
