@@ -472,14 +472,17 @@ def test_a_boxscore_revision_with_a_bad_time_fails_only_its_game(
     assert _status(conn) == []
 
 
+@pytest.mark.parametrize(
+    ("source", "parser"), [(NHL_PBP, "nhl_pbp:1"), (NHL_SHIFTS, "nhl_shifts:1")]
+)
 def test_a_newer_refused_pair_removes_the_rows_of_the_older_pair(
-    conn: sqlite3.Connection,
+    conn: sqlite3.Connection, source: str, parser: str
 ) -> None:
     _boxscore(conn)
     _store(conn, LATE)
     assert reconcile_game(conn, GAME, LATE) is not None
     later = LATE + timedelta(days=1)
-    record_observation(conn, Fetch(NHL_PBP, "u", later, SHAPE_ERROR, "nhl_pbp:1", str(GAME), b"{}"))
+    record_observation(conn, Fetch(source, "u", later, SHAPE_ERROR, parser, str(GAME), b"{}"))
     assert reconcile_game(conn, GAME, later) is None
     assert _status(conn) == []
     assert conn.execute("SELECT COUNT(*) FROM stints").fetchone() == (0,)
