@@ -25,6 +25,7 @@ from hockey_model.store.db import SCHEMA_VERSION, connect
 from hockey_model.store.event_writes import write_espn, write_pbp, write_shifts
 from hockey_model.store.recording import key_of
 from hockey_model.store.source_reads import (
+    ESPN_EVENTS,
     ESPN_SUMMARY,
     EVENT_SOURCES,
     KNOWN_SOURCES,
@@ -72,11 +73,12 @@ def _count(conn: sqlite3.Connection, table: str, obs_id: int) -> int:
 
 
 def test_the_event_sources_are_archived_and_stay_out_of_the_known_sources() -> None:
-    assert EVENT_SOURCES == {NHL_PBP, NHL_SHIFTS, ESPN_SUMMARY}
+    assert EVENT_SOURCES == {NHL_PBP, NHL_SHIFTS, ESPN_SUMMARY, ESPN_EVENTS}
     assert EVENT_SOURCES.isdisjoint(KNOWN_SOURCES)
     assert not is_market_source(NHL_PBP)
     assert not is_market_source(NHL_SHIFTS)
     assert is_market_source(ESPN_SUMMARY)
+    assert is_market_source(ESPN_EVENTS)
 
 
 def test_each_parser_uses_the_source_name_of_the_store() -> None:

@@ -71,7 +71,8 @@ def test_a_refresh_names_the_parser_of_every_source_it_reads(conn: sqlite3.Conne
         "nhl_scores": {"nhl_score:2"},
         "nhl_pbp": {PBP_PARSER},
         "nhl_shifts": {SHIFTS_PARSER},
-        "espn_summary": {EVENTS_PARSER, SUMMARY_PARSER},
+        "espn_summary": {SUMMARY_PARSER},
+        "espn_events": {EVENTS_PARSER},
     }
 
 

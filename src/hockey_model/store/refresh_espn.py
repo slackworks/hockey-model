@@ -30,7 +30,7 @@ from hockey_model.store.recording import Reading
 from hockey_model.store.refresh_context import RefreshRun
 from hockey_model.store.refresh_events import games_missing_events
 from hockey_model.store.refresh_nhl import RETRY_FAILED_AFTER
-from hockey_model.store.source_reads import ESPN_SUMMARY, failed_since
+from hockey_model.store.source_reads import ESPN_EVENTS, ESPN_SUMMARY, failed_since
 
 MAX_NAMED = 5
 
@@ -51,7 +51,7 @@ def _scoreboard(run: RefreshRun, day: date, gaps: frozenset[str]) -> list[EspnEv
         found.extend(fetch_scoreboard_events(run.client, day))
         return 1
 
-    return found if run.attempt(ESPN_SUMMARY, url, unit, Reading(EVENTS_PARSER)) else None
+    return found if run.attempt(ESPN_EVENTS, url, unit, Reading(EVENTS_PARSER)) else None
 
 
 class _EspnRead:
@@ -59,7 +59,7 @@ class _EspnRead:
 
     def __init__(self, run: RefreshRun) -> None:
         self.run = run
-        self.gaps = run.skipped(ESPN_SUMMARY)
+        self.gaps = run.skipped(ESPN_SUMMARY) | run.skipped(ESPN_EVENTS)
         self.boards: dict[date, list[EspnEvent] | None] = {}
         self.unmatched: list[int] = []
         self.failures = 0

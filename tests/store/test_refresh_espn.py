@@ -14,14 +14,15 @@ from refresh_support import NOW, FakeClient, fixture
 from hockey_model.game_day import game_day_of
 from hockey_model.sources.errors import SourceError
 from hockey_model.sources.espn_events import scoreboard_url
-from hockey_model.sources.espn_summary import summary_url
+from hockey_model.sources.espn_summary import SUMMARY_PARSER, summary_url
 from hockey_model.sources.nhl import GameRow
 from hockey_model.store.db import connect
 from hockey_model.store.reads import game_row
+from hockey_model.store.rebuild import rebuild_source
 from hockey_model.store.refresh import refresh
 from hockey_model.store.refresh_context import RefreshRun
 from hockey_model.store.refresh_espn import read_espn
-from hockey_model.store.source_reads import ESPN_SUMMARY, abandoned_urls
+from hockey_model.store.source_reads import ESPN_EVENTS, ESPN_SUMMARY, abandoned_urls
 
 EVENT = "401803060"
 LATER = NOW + timedelta(days=21)
@@ -88,7 +89,10 @@ def test_the_summary_of_a_game_is_stored_under_the_game_and_checks_its_teams(
     ).fetchone() == (1,)
     assert conn.execute(
         "SELECT key, status FROM observations WHERE source = ?", (ESPN_SUMMARY,)
-    ).fetchall() == [(None, "ok"), (str(GAME), "ok")]
+    ).fetchall() == [(str(GAME), "ok")]
+    assert conn.execute(
+        "SELECT key, status FROM observations WHERE source = ?", (ESPN_EVENTS,)
+    ).fetchall() == [(None, "ok")]
     assert not _check(conn, "espn_teams")["detail"].get("skipped")
     assert [row[0] for row in status_rows(conn)] == ["reconciled"]
 
@@ -227,3 +231,14 @@ def test_a_spent_time_budget_stops_the_read(conn: sqlite3.Connection) -> None:
     assert any(
         "espn_summary: stopped, because the time ran out; 1 not tried" in n for n in run.notes
     )
+
+
+def test_a_rebuild_of_the_summaries_does_not_meet_the_scoreboard(conn: sqlite3.Connection) -> None:
+    reconciled_game(conn)
+    run = _read(conn, _served(conn))
+    assert run.errors == []
+    report = rebuild_source(conn, ESPN_SUMMARY, SUMMARY_PARSER)
+    assert (report.games, report.derived, report.rejected) == (1, 1, 0)
+    assert conn.execute(
+        "SELECT source FROM observations WHERE url = ?", (_day_url(conn),)
+    ).fetchall() == [(ESPN_EVENTS,)]
