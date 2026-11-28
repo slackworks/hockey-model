@@ -358,27 +358,78 @@ def test_the_sample_of_one_season_holds_only_games_of_that_season(conn: sqlite3.
 
 
 def test_a_season_is_sampled_only_when_it_is_over(conn: sqlite3.Connection) -> None:
+    # The first day of 1 October is after 1 September, so the calendar keeps 2014-15 out (#369).
     for season in (20132014, 20142015, 20242025, 20252026):
         _season(conn, season, 2)
     today = date(2026, 1, 10)
-    assert past_seasons(conn, FIRST_DAY, today) == [20242025, 20142015]
-    assert past_seasons(conn, FIRST_DAY, date(2026, 6, 30)) == [20242025, 20142015]
-    assert past_seasons(conn, FIRST_DAY, date(2026, 7, 1)) == [20252026, 20242025, 20142015]
+    assert past_seasons(conn, FIRST_DAY, today) == [20242025]
+    assert past_seasons(conn, FIRST_DAY, date(2026, 6, 30)) == [20242025]
+    assert past_seasons(conn, FIRST_DAY, date(2026, 7, 1)) == [20252026, 20242025]
 
 
-def test_a_season_that_the_store_holds_from_the_middle_is_not_sampled(
-    conn: sqlite3.Connection,
-) -> None:
-    # A first day in the middle of a season gives a partial sample, and a later run with an
-    # earlier first day changes it (#369). The games of the store start at the first day.
-    _season(conn, 20242025, 2)
-    for number, day in enumerate((date(2015, 1, 9), date(2015, 1, 10)), start=1):
+def _from_middle_of_2014_15(conn: sqlite3.Connection) -> None:
+    """Store the games that a fresh backfill from 2015-01-10 writes, and nothing earlier."""
+    for number, day in enumerate((date(2015, 1, 10), date(2015, 1, 11)), start=1):
         start = datetime(day.year, day.month, day.day, 23, tzinfo=UTC)
         add_game(conn, 2014020000 + number, start.isoformat(), "EDM", "LAK", season=20142015)
     conn.commit()
+
+
+def test_a_fresh_store_from_the_middle_of_a_season_does_not_sample_it(
+    conn: sqlite3.Connection,
+) -> None:
+    # A fresh backfill stores its first game at the first day, so the earliest stored game of a
+    # season that the first day cuts in half is that day. The bound is the calendar, not the
+    # store: 2014-15 can start on 1 September, which is before 10 January.
+    _from_middle_of_2014_15(conn)
     today = date(2026, 1, 10)
-    assert past_seasons(conn, date(2014, 10, 1), today) == [20242025, 20142015]
-    assert past_seasons(conn, date(2015, 1, 10), today) == [20242025]
+    assert past_seasons(conn, date(2014, 10, 1), today) == []
+    assert past_seasons(conn, date(2015, 1, 10), today) == []
+    # The sample of a season is a function of its games, so a caller that names the season
+    # gets the games that the store holds. `past_seasons` is the gate, and it stays shut.
+    assert len(espn_sample(conn, 20142015)) == 2
+
+
+def test_a_backfill_from_the_middle_of_a_season_asks_espn_for_no_summary(
+    conn: sqlite3.Connection,
+) -> None:
+    _from_middle_of_2014_15(conn)
+    client = FakeClient()
+    run = RefreshRun(conn, client, datetime(2026, 1, 10, tzinfo=UTC), date(2015, 1, 10))
+    event_backfill(run)
+    assert not [url for url in client.urls if "espn" in url]
+
+
+def test_a_season_that_a_prior_run_stored_before_the_first_day_is_sampled(
+    conn: sqlite3.Connection,
+) -> None:
+    # A run from September stores a game of 2014-15 from before 1 October. The day its regular
+    # season can start is still the 1 September bound, so the season is whole for a first day of
+    # 1 September, and a first day of 1 October leaves it open. The store's earliest game does
+    # not decide it.
+    add_game(
+        conn,
+        2014010001,
+        datetime(2014, 9, 20, 23, tzinfo=UTC).isoformat(),
+        "EDM",
+        "LAK",
+        season=20142015,
+        game_type=1,
+    )
+    _season(conn, 20142015, 3)
+    today = date(2026, 1, 10)
+    assert past_seasons(conn, date(2014, 9, 1), today) == [20142015]
+    assert past_seasons(conn, date(2014, 10, 1), today) == []
+
+
+def test_the_sample_starts_with_the_oldest_season_that_the_first_day_covers(
+    conn: sqlite3.Connection,
+) -> None:
+    for season in (20132014, 20142015, 20152016, 20162017):
+        _season(conn, season, 2)
+    today = date(2026, 1, 10)
+    assert past_seasons(conn, date(2014, 10, 1), today) == [20162017, 20152016]
+    assert past_seasons(conn, date(2014, 9, 1), today) == [20162017, 20152016, 20142015]
 
 
 def _board(game_start: datetime, event_id: str) -> bytes:
@@ -505,7 +556,7 @@ def test_the_sample_waits_for_a_complete_schedule(conn: sqlite3.Connection) -> N
     assert not [url for url in client.urls if "espn" in url]
     assert any("sample skipped" in note for note in run.notes)
     # The schedule step does not set backfill_complete, and a source failure can set it too, so
-    # the note names the condition and not the schedule step (Vince, #376).
+    # the note names the condition and not the schedule step.
     assert any("every window" in note for note in run.notes)
 
 

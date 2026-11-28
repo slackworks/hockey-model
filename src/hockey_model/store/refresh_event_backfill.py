@@ -21,6 +21,7 @@ import sqlite3
 from datetime import date, timedelta
 
 from hockey_model.game_day import game_day_of, game_day_window
+from hockey_model.game_model.seasons import SEASON_START_MONTH
 from hockey_model.sources.nhl import GameRow
 from hockey_model.store.reads import game_row
 from hockey_model.store.refresh_context import MAX_UNIT_FAILURES, RefreshRun
@@ -31,7 +32,7 @@ from hockey_model.store.refresh_events import (
     read_events,
 )
 from hockey_model.store.source_reads import ESPN_SUMMARY, NHL_PBP, NHL_SHIFTS
-from hockey_model.store.timestamps import iso_utc, parse_iso_utc
+from hockey_model.store.timestamps import iso_utc
 
 # The games of a season whose ESPN summary the backfill reads.
 SAMPLE_SIZE = 150
@@ -86,25 +87,35 @@ def espn_sample(conn: sqlite3.Connection, season: int) -> list[int]:
     return sorted(ids, key=lambda game_id: _rank(season, game_id))[:SAMPLE_SIZE]
 
 
+def _season_starts_by(season: int) -> date:
+    """Return the first day that the regular season of ``season`` can start.
+
+    The store cannot say whether it holds a season from its start. A backfill that begins in
+    the middle of a season stores its first game at the first day, so the earliest stored game
+    cannot answer the question (#369).
+    """
+    return date(season // 10_000, SEASON_START_MONTH, 1)
+
+
 def past_seasons(conn: sqlite3.Connection, first_day: date, today: date) -> list[int]:
     """Return the complete seasons that are over on ``today``, newest first.
 
     A season value is the two years joined, as in ``20142015``. A season that is not over gets
     a new regular season game each week, so its sample would change from one run to the next.
-    A season is complete only when its first game is on the Eastern game day ``first_day`` or
-    later: a season that the store holds from the middle would change its sample when a later
-    run reads the earlier part, so the backfill waits until the season is whole. The first day
-    of the store's schedule is ``--backfill-from``, which is no later than opening night in a
-    normal run, so the rule costs a season only when that day is moved forward (#369).
+    A season is complete only when ``first_day`` is on or before 1 September of its first year
+    (``SEASON_START_MONTH``). The day 2014-09-01 makes 2014-15 whole, and 2014-10-01 does not,
+    because a season that the first day cuts in half may be stored from the middle. A preseason
+    game of September cannot move the sample, because the sample takes regular season games
+    only.
     """
     rows = conn.execute(
-        "SELECT season, MIN(start_utc) FROM latest_final_games"
+        "SELECT season FROM latest_final_games"
         " WHERE season IS NOT NULL GROUP BY season ORDER BY season DESC"
     )
     return [
         int(season)
-        for season, start in rows
-        if game_day_of(parse_iso_utc(start)) >= first_day
+        for (season,) in rows
+        if first_day <= _season_starts_by(int(season))
         and date(int(season) // 10_000 + 1, SEASON_OVER_MONTH, 1) <= today
     ]
 
