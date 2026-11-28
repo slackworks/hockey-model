@@ -79,7 +79,9 @@ class RefreshReport:
     # caller does not blame the budget for a source failure that stopped the run first.
     timed_out: bool = False
     # For each event source, the count of final games older than the window of a plain refresh
-    # that have no good read after this run (#369). An empty dict means that the count was not made.
+    # that have no good read after this run (#369). An empty dict means that the count was not
+    # made. The count sets no first day, so it holds a final game before --backfill-from, which
+    # the backfill never reads: the count reaches zero only when those games gain a read.
     events_unread: Mapping[str, int] = field(default_factory=dict)
 
 
