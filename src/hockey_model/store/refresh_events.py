@@ -98,6 +98,7 @@ def read_events(
     gapped = waiting = 0
     for index, game_id in enumerate(game_ids):
         if must_stop(run, source, failures, len(game_ids) - index):
+            note_skips(run, source, gapped, waiting)
             return
         url = url_of(game_id)
         if url in gaps:

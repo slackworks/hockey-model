@@ -228,6 +228,24 @@ def test_a_known_gap_stays_a_gap_for_the_backfill_unless_it_retries_skipped(
     assert _count(conn, "pbp_events") > 0
 
 
+def test_a_stopped_read_still_names_the_gaps_that_it_passed(conn: sqlite3.Connection) -> None:
+    _game(conn, 2024020500, OLD)
+    _gap(conn)
+    _game(conn, 2024020400, OLDER)
+    later = NOW + timedelta(days=10)
+    run = RefreshRun(
+        conn,
+        FakeClient(),
+        later,
+        FIRST_DAY,
+        clock=minute_clock(later),
+        deadline=later + timedelta(minutes=1),
+    )
+    event_backfill(run)
+    assert f"{NHL_PBP}: 1 game(s) skipped, because every read failed" in run.notes
+    assert any("time ran out" in note for note in run.notes)
+
+
 def test_an_imported_game_is_read_natively_by_the_backfill(conn: sqlite3.Connection) -> None:
     _game(conn, 2024020500, OLD)
     plays = json.loads(fixture("nhl/pbp_2025020709.json"))["plays"][:5]
