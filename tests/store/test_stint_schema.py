@@ -47,8 +47,8 @@ def _status(conn: sqlite3.Connection, pbp: int, shift: int, status: str = "provi
     )
 
 
-def test_the_schema_is_version_twelve() -> None:
-    assert SCHEMA_VERSION == 12
+def test_the_schema_has_the_stint_tables_since_version_twelve() -> None:
+    assert SCHEMA_VERSION >= 12
 
 
 def test_the_upgrade_from_version_eleven_adds_empty_tables_and_keeps_every_row(

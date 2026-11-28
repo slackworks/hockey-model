@@ -257,6 +257,13 @@ _STINTS_V12 = (
     "checked_at TEXT NOT NULL, notes TEXT NOT NULL, PRIMARY KEY (game_id, pbp_obs, shift_obs))",
 )
 
+# The observations that an import wrote (#35). A store from version 12 holds none, so the
+# table starts empty. The time that the source gave stays in ``observations.fetched_at``.
+_IMPORTS_V13 = (
+    "CREATE TABLE observation_imports (obs_id INTEGER PRIMARY KEY REFERENCES observations "
+    "(obs_id), imported_at TEXT NOT NULL, origin TEXT NOT NULL, source_time TEXT NOT NULL)",
+)
+
 MIGRATIONS: dict[int, tuple[str, ...]] = {
     1: (
         _MP_TEAM_GAMES_V2,
@@ -352,6 +359,7 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
     9: _REVISIONS_V10,
     10: _EVENTS_V11,
     11: _STINTS_V12,
+    12: _IMPORTS_V13,
 }
 # d05eb1a added NOT NULL to these two columns. A row that an earlier store wrote can hold a
 # NULL there, and the rebuild cannot invent a value, so the step stops before it copies one.
