@@ -1,0 +1,368 @@
+"""The backfill reads the older final games that have no good read of an event source (#369)."""
+
+import copy
+import json
+import random
+import sqlite3
+import tempfile
+from collections.abc import Iterator
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+
+import pytest
+from events_support import START
+from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
+from refresh_support import NOW, FakeClient, fixture, minute_clock
+from seeding import add_game
+
+from hockey_model.game_day import game_day_of
+from hockey_model.sources.errors import SourceError
+from hockey_model.sources.espn_events import scoreboard_url
+from hockey_model.sources.nhl_events import pbp_url
+from hockey_model.sources.nhl_shifts import shifts_url
+from hockey_model.sources.sportsbettr_plays import IMPORT_PARSER
+from hockey_model.store import refresh_event_backfill as module
+from hockey_model.store.db import connect
+from hockey_model.store.refresh import refresh
+from hockey_model.store.refresh_context import RefreshRun
+from hockey_model.store.refresh_event_backfill import (
+    FIRST_READ_DAYS,
+    espn_sample,
+    event_backfill,
+    past_seasons,
+    season_start_year,
+)
+from hockey_model.store.refresh_events import events
+from hockey_model.store.source_reads import ESPN_SUMMARY, NHL_PBP, NHL_SHIFTS
+from hockey_model.store.sportsbettr_import import import_games
+from hockey_model.store.sportsbettr_source import SourceGame
+from hockey_model.store_cli_refresh import _report_json
+
+FIRST_DAY = date(2014, 10, 1)
+OLD = NOW - timedelta(days=FIRST_READ_DAYS + 30)
+OLDER = OLD - timedelta(days=60)
+OLD_SEASON = 20252026
+
+
+@pytest.fixture
+def conn(tmp_path: Path) -> Iterator[sqlite3.Connection]:
+    connection = connect(tmp_path / "store.db")
+    yield connection
+    connection.close()
+
+
+def _game(
+    conn: sqlite3.Connection, game_id: int, start: datetime, *, season: int = OLD_SEASON
+) -> None:
+    add_game(conn, game_id, start.isoformat(), home="EDM", away="LAK", season=season)
+    conn.commit()
+
+
+def _run(
+    conn: sqlite3.Connection,
+    client: FakeClient,
+    now: datetime = NOW,
+    *,
+    backfill: bool = True,
+    retry: bool = False,
+) -> RefreshRun:
+    run = RefreshRun(conn, client, now, FIRST_DAY if backfill else None, retry_skipped=retry)
+    event_backfill(run)
+    return run
+
+
+def _count(conn: sqlite3.Connection, table: str) -> int:
+    return conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]  # noqa: S608
+
+
+def test_a_game_older_than_the_window_is_read_by_the_backfill_and_not_by_a_plain_refresh(
+    conn: sqlite3.Connection,
+) -> None:
+    _game(conn, 2024020500, OLD)
+    plain = FakeClient()
+    events(RefreshRun(conn, plain, NOW))
+    assert pbp_url(2024020500) not in plain.urls
+    assert _count(conn, "observations") == 0
+    client = FakeClient()
+    run = _run(conn, client)
+    assert run.errors == []
+    assert {pbp_url(2024020500), shifts_url(2024020500)} <= set(client.urls)
+    assert conn.execute("SELECT source, status FROM observations ORDER BY source").fetchall() == [
+        (NHL_PBP, "ok"),
+        (NHL_SHIFTS, "ok"),
+    ]
+
+
+def test_a_plain_refresh_does_not_read_the_older_games_even_with_the_step_for_it(
+    conn: sqlite3.Connection,
+) -> None:
+    _game(conn, 2024020500, OLD)
+    client = FakeClient()
+    _run(conn, client, backfill=False)
+    assert client.urls == []
+
+
+def test_a_game_of_2014_15_is_read_in_its_older_feed_shape(conn: sqlite3.Connection) -> None:
+    start = datetime(2014, 10, 8, 23, 0, tzinfo=UTC)
+    add_game(conn, 2014020001, start.isoformat(), home="TOR", away="MTL", season=20142015)
+    conn.commit()
+    served: dict[str, bytes | Exception] = {
+        pbp_url(2014020001): fixture("nhl/pbp_2014020001.json"),
+        shifts_url(2014020001): fixture("nhl/shifts_2014020001.json"),
+    }
+    run = _run(conn, FakeClient(served))
+    assert run.errors == []
+    assert _count(conn, "pbp_events") == 339
+    assert _count(conn, "shifts") == 821
+    assert _count(conn, "pbp_roster") == 40
+
+
+def test_the_newest_games_are_read_first(conn: sqlite3.Connection) -> None:
+    _game(conn, 2024020400, OLDER)
+    _game(conn, 2024020500, OLD)
+    client = FakeClient()
+    _run(conn, client)
+    asked = [url for url in client.urls if "play-by-play" in url]
+    assert asked == [pbp_url(2024020500), pbp_url(2024020400)]
+
+
+def test_a_game_from_before_the_first_day_is_left_alone(conn: sqlite3.Connection) -> None:
+    _game(conn, 2013020001, datetime(2013, 10, 1, tzinfo=UTC), season=20132014)
+    client = FakeClient()
+    run = _run(conn, client)
+    assert client.urls == []
+    assert run.events_unread == {NHL_PBP: 1, NHL_SHIFTS: 1}
+
+
+def test_a_game_with_an_empty_feed_is_read_again_by_each_backfill(conn: sqlite3.Connection) -> None:
+    _game(conn, 2024020500, OLD)
+    empty = json.loads(fixture("nhl/pbp_2025020709.json"))
+    empty["id"], empty["plays"] = 2024020500, []
+    served: dict[str, bytes | Exception] = {pbp_url(2024020500): json.dumps(empty).encode()}
+    first, second = FakeClient(served), FakeClient(served)
+    _run(conn, first)
+    run = _run(conn, second, NOW + timedelta(hours=1))
+    assert first.urls.count(pbp_url(2024020500)) == 1
+    assert second.urls.count(pbp_url(2024020500)) == 1
+    assert run.errors == []
+    assert run.events_unread[NHL_PBP] == 1
+
+
+def _gap(conn: sqlite3.Connection) -> None:
+    """Two failed reads of both feeds, a day apart, make a known gap."""
+    failing: dict[str, bytes | Exception] = {
+        url: SourceError("nhl", url, "HTTP 503")
+        for url in (pbp_url(2024020500), shifts_url(2024020500))
+    }
+    for days in (1, 3):
+        _run(conn, FakeClient(failing), NOW + timedelta(days=days))
+
+
+def test_a_known_gap_stays_a_gap_for_the_backfill_unless_it_retries_skipped(
+    conn: sqlite3.Connection,
+) -> None:
+    _game(conn, 2024020500, OLD)
+    _gap(conn)
+    later = NOW + timedelta(days=10)
+    plain = FakeClient()
+    run = _run(conn, plain, later)
+    assert plain.urls == []
+    assert run.events_unread == {NHL_PBP: 1, NHL_SHIFTS: 1}
+    retry = FakeClient()
+    _run(conn, retry, later + timedelta(hours=1), retry=True)
+    assert {pbp_url(2024020500), shifts_url(2024020500)} <= set(retry.urls)
+    assert _count(conn, "pbp_events") > 0
+
+
+def test_an_imported_game_is_read_natively_by_the_backfill(conn: sqlite3.Connection) -> None:
+    _game(conn, 2024020500, OLD)
+    plays = json.loads(fixture("nhl/pbp_2025020709.json"))["plays"][:5]
+    imported = SourceGame("2024020500", OLD, "x", 5, tuple(plays))
+    import_games(conn, [imported], NOW)
+    client = FakeClient()
+    run = _run(conn, client)
+    assert pbp_url(2024020500) in client.urls
+    native = conn.execute(
+        "SELECT COUNT(*) FROM observations WHERE source = ? AND parser != ?",
+        (NHL_PBP, IMPORT_PARSER),
+    ).fetchone()
+    assert native == (1,)
+    assert run.events_unread[NHL_PBP] == 0
+
+
+def test_the_report_counts_the_older_games_that_stay_without_a_read(
+    conn: sqlite3.Connection,
+) -> None:
+    _game(conn, 2024020500, OLD)
+    _game(conn, 2024020501, OLD - timedelta(days=1))
+    served: dict[str, bytes | Exception] = {
+        pbp_url(2024020501): SourceError("nhl", "u", "HTTP 503")
+    }
+    run = _run(conn, FakeClient(served))
+    assert run.events_unread[NHL_PBP] == 1
+    expected = (
+        f"backfill: 1 final game(s) older than {FIRST_READ_DAYS} days have no good read of nhl_pbp"
+    )
+    assert expected in run.notes
+
+
+def test_a_plain_refresh_counts_and_does_not_add_a_note(conn: sqlite3.Connection) -> None:
+    _game(conn, 2024020500, OLD)
+    run = _run(conn, FakeClient(), backfill=False)
+    assert run.events_unread == {NHL_PBP: 1, NHL_SHIFTS: 1}
+    assert not any("backfill" in note for note in run.notes)
+
+
+def test_a_feed_that_is_empty_for_good_does_not_make_the_backfill_incomplete(
+    conn: sqlite3.Connection,
+) -> None:
+    _game(conn, 2024020500, OLD)
+    run = _run(conn, FakeClient({pbp_url(2024020500): b'{"id": 2024020500, "plays": []}'}))
+    assert run.backfill_complete is None
+
+
+# The sample of ESPN summaries.
+
+
+def _season(conn: sqlite3.Connection, season: int, count: int, *, kind: int = 2) -> list[int]:
+    ids = []
+    for number in range(1, count + 1):
+        game_id = (season // 10_000) * 1_000_000 + kind * 10_000 + number
+        start = datetime(season // 10_000, 10, 1, tzinfo=UTC) + timedelta(days=number)
+        add_game(conn, game_id, start.isoformat(), "EDM", "LAK", season=season, game_type=kind)
+        ids.append(game_id)
+    conn.commit()
+    return ids
+
+
+@pytest.mark.parametrize("count", [0, 1, 149, 150, 151, 200])
+def test_the_sample_is_the_documented_choice_of_at_most_150_regular_season_games(
+    conn: sqlite3.Connection, count: int
+) -> None:
+    ids = _season(conn, 20142015, count)
+    _season(conn, 20142015, 30, kind=1)
+    add_game(conn, 2014029999, START, season=20142015, state="LIVE")
+    expected = sorted(random.Random(20142015).sample(sorted(ids), min(150, count)))
+    assert espn_sample(conn, 20142015) == expected
+    assert espn_sample(conn, 20142015) == expected
+
+
+def test_the_sample_of_one_season_holds_only_games_of_that_season(conn: sqlite3.Connection) -> None:
+    mine = _season(conn, 20142015, 10)
+    _season(conn, 20152016, 10)
+    assert set(espn_sample(conn, 20142015)) == set(mine)
+
+
+def test_a_season_is_sampled_only_when_it_is_over(conn: sqlite3.Connection) -> None:
+    for season in (20132014, 20142015, 20242025, 20252026):
+        _season(conn, season, 2)
+    today = date(2026, 1, 10)
+    assert past_seasons(conn, FIRST_DAY, today) == [20242025, 20142015]
+    assert past_seasons(conn, FIRST_DAY, date(2026, 9, 1)) == [20252026, 20242025, 20142015]
+
+
+@pytest.mark.parametrize(
+    ("day", "year"),
+    [(date(2026, 8, 31), 2025), (date(2026, 9, 1), 2026), (date(2026, 12, 31), 2026)],
+)
+def test_the_season_starts_in_september(day: date, year: int) -> None:
+    assert season_start_year(day) == year
+
+
+def _board(game_start: datetime, event_id: str) -> bytes:
+    payload = json.loads(fixture("espn/scoreboard_20261103.json"))
+    event = copy.deepcopy(payload["events"][0])
+    event["id"] = event_id
+    event["date"] = game_start.strftime("%Y-%m-%dT%H:%MZ")
+    for competitor in event["competitions"][0]["competitors"]:
+        competitor["team"]["abbreviation"] = "EDM" if competitor["homeAway"] == "home" else "LA"
+    payload["events"] = [event]
+    return json.dumps(payload).encode()
+
+
+def test_the_backfill_reads_the_summaries_of_the_sample_of_a_past_season_only(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(module, "SAMPLE_SIZE", 2)
+    past = _season(conn, 20242025, 4)
+    current = _season(conn, 20252026, 3)
+    served: dict[str, bytes | Exception] = {}
+    for number, game_id in enumerate(past + current, start=1):
+        row = conn.execute("SELECT start_utc FROM games WHERE game_id = ?", (game_id,)).fetchone()
+        start = datetime.fromisoformat(row[0])
+        day = game_day_of(start)
+        served[scoreboard_url(day)] = _board(start, f"4018{number:05d}")
+    run = _run(conn, FakeClient(served), datetime(2026, 1, 10, tzinfo=UTC))
+    read = {
+        row[0]
+        for row in conn.execute(
+            "SELECT key FROM observations WHERE source = ? AND status = 'ok'", (ESPN_SUMMARY,)
+        )
+    }
+    sample = espn_sample(conn, 20242025)
+    assert len(sample) == 2
+    assert read == {str(game_id) for game_id in sample}
+    assert not read & {str(game_id) for game_id in current}
+    assert run.errors == []
+
+
+def test_the_time_budget_stops_the_backfill_and_the_newest_game_is_read_first(
+    conn: sqlite3.Connection,
+) -> None:
+    _game(conn, 2024020400, OLDER)
+    _game(conn, 2024020500, OLD)
+    client = FakeClient()
+    run = RefreshRun(
+        conn,
+        client,
+        NOW,
+        FIRST_DAY,
+        clock=minute_clock(),
+        deadline=NOW + timedelta(minutes=1),
+    )
+    event_backfill(run)
+    asked = [url for url in client.urls if "play-by-play" in url]
+    assert asked == [pbp_url(2024020500)]
+    assert any("time ran out" in note for note in run.notes)
+    assert run.events_unread[NHL_PBP] == 1
+
+
+def test_a_refresh_with_a_backfill_reads_the_old_games_and_reports_the_count(
+    conn: sqlite3.Connection,
+) -> None:
+    _game(conn, 2024020500, OLD)
+    report = refresh(conn, FakeClient(), now=NOW, backfill_from=FIRST_DAY)
+    assert report.events_unread == {NHL_PBP: 0, NHL_SHIFTS: 0}
+    assert _count(conn, "pbp_events") > 0
+    assert _report_json(report)["events_unread"] == {NHL_PBP: 0, NHL_SHIFTS: 0}
+
+
+def test_a_refresh_without_a_backfill_reports_the_count_and_reads_nothing_old(
+    conn: sqlite3.Connection,
+) -> None:
+    _game(conn, 2024020500, OLD)
+    client = FakeClient()
+    report = refresh(conn, client, now=NOW)
+    assert report.events_unread == {NHL_PBP: 1, NHL_SHIFTS: 1}
+    assert pbp_url(2024020500) not in client.urls
+
+
+@settings(
+    max_examples=30, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
+)
+@given(count=st.integers(0, 260), season=st.sampled_from([20142015, 20182019, 20232024]))
+def test_the_sample_is_a_stable_subset_of_the_regular_season_games_of_the_season(
+    count: int, season: int
+) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        conn = connect(Path(tmp) / "store.db")
+        mine = _season(conn, season, count)
+        _season(conn, season + 10_001, 5)
+        _season(conn, season, 7, kind=3)
+        first = espn_sample(conn, season)
+        conn.close()
+    assert first == sorted(first)
+    assert len(first) == min(module.SAMPLE_SIZE, count)
+    assert set(first) <= set(mine)
+    assert first == sorted(random.Random(season).sample(sorted(mine), len(first)))

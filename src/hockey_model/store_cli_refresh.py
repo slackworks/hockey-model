@@ -22,6 +22,7 @@ def _report_json(report: RefreshReport) -> dict[str, object]:
         "credits": list(report.credits),
         "backfill_complete": report.backfill_complete,
         "timed_out": report.timed_out,
+        "events_unread": dict(report.events_unread),
     }
 
 

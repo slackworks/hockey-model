@@ -33,6 +33,14 @@ FIRST_READ_DAYS = max(REVISIT_AFTER_DAYS)
 # A refresh reconciles at most this many games that have events and no status.
 MAX_PENDING_RECONCILES = 100
 
+# The test that a final game ``g`` has no good read of a source (one placeholder: the source). An
+# import is no good read: it holds no roster, so a native read must still follow it.
+NO_GOOD_READ = (
+    "NOT EXISTS (SELECT 1 FROM observations o WHERE o.source = ?"
+    " AND o.key = CAST(g.game_id AS TEXT) AND o.status = 'ok'"
+    " AND o.obs_id NOT IN (SELECT obs_id FROM observation_imports))"
+)
+
 
 @dataclass(frozen=True, slots=True)
 class _Kind:
@@ -66,10 +74,7 @@ def games_missing_events(run: RefreshRun, source: str) -> list[int]:
     """
     since = iso_utc(run.now - timedelta(days=FIRST_READ_DAYS))
     rows = run.conn.execute(
-        "SELECT g.game_id FROM latest_final_games g WHERE g.start_utc >= ?"
-        " AND NOT EXISTS (SELECT 1 FROM observations o WHERE o.source = ?"
-        " AND o.key = CAST(g.game_id AS TEXT) AND o.status = 'ok'"
-        " AND o.obs_id NOT IN (SELECT obs_id FROM observation_imports))"
+        f"SELECT g.game_id FROM latest_final_games g WHERE g.start_utc >= ? AND {NO_GOOD_READ}"
         " ORDER BY g.start_utc",
         (since, source),
     )

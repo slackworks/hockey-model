@@ -2,7 +2,7 @@
 
 import sqlite3
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
@@ -78,6 +78,9 @@ class RefreshReport:
     # True when the time budget stopped a step. It says why the backfill is not complete, so a
     # caller does not blame the budget for a source failure that stopped the run first.
     timed_out: bool = False
+    # For each event source, the count of final games older than the window of a plain refresh
+    # that have no good read after this run (#369). An empty dict means that the count was not made.
+    events_unread: Mapping[str, int] = field(default_factory=dict)
 
 
 @dataclass
@@ -109,6 +112,8 @@ class RefreshRun:
     boxscores_read: set[int] = field(default_factory=set)
     # The time of the newest read of the clock, for the progress lines.
     last_stamp: datetime | None = None
+    # See ``RefreshReport.events_unread``.
+    events_unread: dict[str, int] = field(default_factory=dict)
 
     def stamp(self) -> datetime:
         """Return the time to store with a read: the clock when one is set, else ``now``."""
@@ -262,4 +267,5 @@ class RefreshRun:
             tuple(self.credits),
             self.backfill_complete,
             self.timed_out,
+            dict(self.events_unread),
         )
