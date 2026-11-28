@@ -16,7 +16,6 @@ from hockey_model.store.reads import LATEST_GAME, final_games_before
 from hockey_model.types import HockeyModelError
 
 __all__ = [
-    "cutoff_instant",
     "floor_notes",
     "minimum_games",
     "plan_for",

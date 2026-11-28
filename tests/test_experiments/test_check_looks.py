@@ -16,7 +16,6 @@ from hockey_model.backtest.runner import ScoredRun
 from hockey_model.experiments import check
 from hockey_model.experiments.check import check_all, run_experiment
 from hockey_model.experiments.cohort import (
-    cutoff_instant,
     floor_notes,
     minimum_games,
     plan_for,
@@ -24,6 +23,7 @@ from hockey_model.experiments.cohort import (
 )
 from hockey_model.experiments.looks import BASE_TAIL, MAX_LOOKS
 from hockey_model.experiments.models import ExperimentRecord, HockeyModelError
+from hockey_model.experiments.spend import cutoff_instant
 from hockey_model.experiments.status import confirmation_status
 from hockey_model.game_day import game_day_window
 from hockey_model.game_model.seasons import season_of
