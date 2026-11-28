@@ -41,7 +41,9 @@ JOIN (SELECT nhl_id, MAX(fetched_at) AS latest FROM players GROUP BY nhl_id) n
 -- that the parser refused is the newest one, and its game has no rows. A fetch that failed to
 -- answer does not count. A revisit adds an observation. A rebuild rewrites the rows of an
 -- observation in place. The fetch time orders the observations, because an import can insert an
--- old fetch after a new one.
+-- old fetch after a new one. An import holds no roster, so a native read of the same game beats
+-- an import whatever their fetch times, and an import is the newest only when the game has no
+-- native read.
 DROP VIEW IF EXISTS latest_event_observations;
 CREATE VIEW latest_event_observations AS
 SELECT o.obs_id FROM observations o
@@ -52,7 +54,17 @@ WHERE o.source IN ('nhl_pbp', 'nhl_shifts')
     SELECT 1 FROM observations n
     WHERE n.source = o.source AND n.key = o.key
       AND n.status IN ('ok', 'shape_error')
-      AND (n.fetched_at > o.fetched_at OR (n.fetched_at = o.fetched_at AND n.obs_id > o.obs_id))
+      AND (
+        (
+          EXISTS (SELECT 1 FROM observation_imports i WHERE i.obs_id = n.obs_id)
+          = EXISTS (SELECT 1 FROM observation_imports i WHERE i.obs_id = o.obs_id)
+          AND (n.fetched_at > o.fetched_at OR (n.fetched_at = o.fetched_at AND n.obs_id > o.obs_id))
+        )
+        OR (
+          EXISTS (SELECT 1 FROM observation_imports i WHERE i.obs_id = o.obs_id)
+          AND NOT EXISTS (SELECT 1 FROM observation_imports i WHERE i.obs_id = n.obs_id)
+        )
+      )
   );
 
 DROP VIEW IF EXISTS latest_pbp_events;

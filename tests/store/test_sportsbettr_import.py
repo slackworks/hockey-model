@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 from events_support import GAME as GAME_ID
-from events_support import START
+from events_support import START, reconciled_game
 from refresh_support import NOW, FakeClient, fixture
 from seeding import add_game
 
@@ -322,3 +322,34 @@ def test_a_game_with_imported_plays_gets_no_stints_and_a_note_that_names_the_ros
     assert report.skipped == (f"game {GAME}: the newest play-by-play has no roster",)
     assert conn.execute("SELECT COUNT(*) FROM stints").fetchone() == (0,)
     assert conn.execute("SELECT COUNT(*) FROM event_status").fetchone() == (0,)
+
+
+def test_an_import_with_a_newer_time_does_not_hide_a_native_read(
+    conn: sqlite3.Connection,
+) -> None:
+    """A native read holds the roster, so the stints of its game must survive a later import."""
+    reconciled_game(conn)
+    native = conn.execute(
+        "SELECT obs_id FROM observations WHERE source = ? AND key = ?", (NHL_PBP, GAME)
+    ).fetchone()[0]
+    assert reconcile_games(conn, IMPORTED, [GAME_ID]).reconciled == 1
+    later = datetime(2026, 6, 1, tzinfo=UTC)
+    import_games(conn, [_game(_plays(), later)], later + timedelta(days=1))
+    latest = conn.execute(
+        "SELECT obs_id FROM latest_event_observations WHERE obs_id IN"
+        " (SELECT obs_id FROM observations WHERE source = ?)",
+        (NHL_PBP,),
+    )
+    assert latest.fetchall() == [(native,)]
+    report = reconcile_games(conn, IMPORTED, [GAME_ID])
+    assert (report.reconciled, report.skipped) == (1, ())
+    assert conn.execute("SELECT COUNT(*) FROM stints").fetchone()[0] > 0
+
+
+def test_an_import_is_the_latest_read_only_when_no_native_read_exists(
+    conn: sqlite3.Connection,
+) -> None:
+    import_games(conn, [_game(_plays(5), datetime(2026, 1, 10, tzinfo=UTC))], IMPORTED)
+    only = conn.execute("SELECT obs_id FROM latest_event_observations").fetchall()
+    assert len(only) == 1
+    assert conn.execute("SELECT COUNT(*) FROM latest_pbp_events").fetchone() == (5,)
