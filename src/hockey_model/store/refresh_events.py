@@ -122,13 +122,15 @@ def games_pending_reconcile(conn: sqlite3.Connection) -> list[int]:
 
     A game that could not reconcile has its status removed. It is not due for a read, so this
     list brings it back until it reconciles, and each run names the cause again in the notes.
+    An imported play-by-play holds no roster and cannot reconcile, so it is not in the list.
     """
     rows = conn.execute(
         "SELECT CAST(p.key AS INTEGER) FROM observations p"
         " JOIN latest_event_observations lp ON lp.obs_id = p.obs_id"
         " JOIN observations s ON s.source = ? AND s.key = p.key AND s.status = 'ok'"
         " JOIN latest_event_observations ls ON ls.obs_id = s.obs_id"
-        " WHERE p.source = ? AND p.status = 'ok' AND NOT EXISTS ("
+        " WHERE p.source = ? AND p.status = 'ok'"
+        " AND p.obs_id NOT IN (SELECT obs_id FROM observation_imports) AND NOT EXISTS ("
         "SELECT 1 FROM event_status e WHERE e.pbp_obs = p.obs_id AND e.shift_obs = s.obs_id)"
         " ORDER BY p.key",
         (NHL_SHIFTS, NHL_PBP),

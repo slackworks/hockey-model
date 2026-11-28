@@ -17,11 +17,16 @@ from seeding import add_game
 from hockey_model.sources.nhl_events import PBP_PARSER
 from hockey_model.sources.nhl_shifts import shifts_url
 from hockey_model.sources.sportsbettr_plays import IMPORT_PARSER
+from hockey_model.store.boxscore_revisit import reads_due
 from hockey_model.store.db import StoreError, connect
 from hockey_model.store.event_rebuild import rebuild_events
 from hockey_model.store.reconcile_game import reconcile_games
 from hockey_model.store.refresh_context import RefreshRun
-from hockey_model.store.refresh_events import games_missing_events, read_events
+from hockey_model.store.refresh_events import (
+    games_missing_events,
+    games_pending_reconcile,
+    read_events,
+)
 from hockey_model.store.source_reads import NHL_PBP, NHL_SHIFTS
 from hockey_model.store.sportsbettr_import import (
     ORIGIN,
@@ -353,3 +358,24 @@ def test_an_import_is_the_latest_read_only_when_no_native_read_exists(
     only = conn.execute("SELECT obs_id FROM latest_event_observations").fetchall()
     assert len(only) == 1
     assert conn.execute("SELECT COUNT(*) FROM latest_pbp_events").fetchone() == (5,)
+
+
+def test_a_game_that_only_an_import_holds_is_not_due_for_a_revisit(
+    conn: sqlite3.Connection,
+) -> None:
+    add_game(conn, GAME_ID, START, home="EDM", away="LAK", score=(3, 4))
+    import_games(conn, [_game(_plays(), datetime(2026, 1, 11, tzinfo=UTC))], IMPORTED)
+    now = datetime(2026, 3, 1, tzinfo=UTC)
+    assert reads_due(conn, now, (2, 14), NHL_PBP) == []
+
+
+def test_a_game_with_an_imported_play_by_play_is_not_pending_reconcile(
+    conn: sqlite3.Connection,
+) -> None:
+    add_game(conn, GAME_ID, START, home="EDM", away="LAK", score=(3, 4))
+    served: dict[str, bytes | Exception] = {
+        shifts_url(GAME_ID): fixture("nhl/shifts_2025020709.json")
+    }
+    read_events(RefreshRun(conn, FakeClient(served), NOW), NHL_SHIFTS, [GAME_ID])
+    import_games(conn, [_game(_plays(), datetime(2026, 1, 11, tzinfo=UTC))], IMPORTED)
+    assert games_pending_reconcile(conn) == []
