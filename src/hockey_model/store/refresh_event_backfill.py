@@ -158,12 +158,16 @@ def _read_samples(run: RefreshRun, first_day: date) -> None:
 
     A backfill that stopped before it stored every game of its window has partial seasons, so
     their samples would change on the next run. The sample waits for the complete schedule.
+    A source failure marks the backfill incomplete as well, and it leaves one season as whole
+    as the schedule does, so the sample would give a stable set of games. The sample waits for
+    that too, because the schedule may be the source that failed.
     One read state serves every season, so a refusing host stops the sample after
     ``MAX_UNIT_FAILURES`` requests in total, and not once for each season (#369).
     """
     if run.backfill_complete is False:
         run.notes.append(
-            f"{ESPN_SUMMARY}: sample skipped, because the schedule backfill is not complete"
+            f"{ESPN_SUMMARY}: sample skipped, because a backfill read stopped before it read"
+            " every window; the next run reads it again"
         )
         return
     seasons = past_seasons(run.conn, first_day, game_day_of(run.now))

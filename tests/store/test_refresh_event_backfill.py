@@ -504,6 +504,9 @@ def test_the_sample_waits_for_a_complete_schedule(conn: sqlite3.Connection) -> N
     event_backfill(run)
     assert not [url for url in client.urls if "espn" in url]
     assert any("sample skipped" in note for note in run.notes)
+    # The schedule step does not set backfill_complete, and a source failure can set it too, so
+    # the note names the condition and not the schedule step (Vince, #376).
+    assert any("every window" in note for note in run.notes)
 
 
 def test_a_fault_of_the_event_backfill_does_not_stop_the_live_feeds(
