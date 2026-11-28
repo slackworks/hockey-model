@@ -120,7 +120,8 @@ class _EspnRead:
             names = describe([str(game_id) for game_id in self.unmatched])
             self.run.notes.append(
                 f"{ESPN_SUMMARY}: {len(self.unmatched)} game(s) have no ESPN event on the "
-                f"scoreboard of their day ({names}); the next refresh looks again"
+                f"scoreboard of their day ({names}), so their ESPN check stays skipped; "
+                "the next refresh looks again"
             )
 
 
