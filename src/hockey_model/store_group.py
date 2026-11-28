@@ -69,7 +69,8 @@ def add_store_group(add_parser: Callable[..., argparse.ArgumentParser]) -> None:
         dest="source_path",
         required=True,
         metavar="PATH",
-        help="the data/cache.db file of sportsbettr; stop its refresh first, or pass a copy",
+        help="the data/cache.db file of sportsbettr; stop its refresh first, or pass a copy "
+        'made with `sqlite3 data/cache.db ".backup /path/copy.db"`',
     )
     gaps = sub.add_parser(
         "gaps", help="list the feeds that are known gaps, as JSON, and say which are too old"

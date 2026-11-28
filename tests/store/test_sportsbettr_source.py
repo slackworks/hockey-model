@@ -201,7 +201,9 @@ def test_a_source_with_a_journal_file_that_holds_bytes_is_refused(
 ) -> None:
     path = make_source(tmp_path / "cache.db", {GAME: (STAMP, None, saved_plays(3))})
     Path(f"{path}{suffix}").write_bytes(b"left by a crash")
-    with pytest.raises(StoreError, match="stop the refresh of sportsbettr"):
+    with pytest.raises(
+        StoreError, match="stop the refresh of sportsbettr, or make a copy with `sqlite3"
+    ):
         next(read_source(path))
 
 
@@ -209,3 +211,16 @@ def test_an_empty_journal_file_does_not_stop_the_read(tmp_path: Path) -> None:
     path = make_source(tmp_path / "cache.db", {GAME: (STAMP, None, saved_plays(3))})
     Path(f"{path}-journal").write_bytes(b"")
     assert GAME in _games(path)
+
+
+def test_the_advice_of_a_refusal_leads_to_a_source_that_is_not_refused(tmp_path: Path) -> None:
+    """A copy that SQLite makes with .backup is one file, and the import reads it."""
+    path = make_source(tmp_path / "cache.db", {GAME: (STAMP, None, saved_plays(3))})
+    copy = tmp_path / "copy.db"
+    source = sqlite3.connect(path)
+    target = sqlite3.connect(copy)
+    source.backup(target)
+    target.close()
+    source.close()
+    assert sorted(entry.name for entry in tmp_path.iterdir()) == ["cache.db", "copy.db"]
+    assert GAME in _games(copy)

@@ -4,7 +4,8 @@ The source file is untrusted input. It opens read-only and immutable, with the S
 that limit what a crafted schema or row can do, and a fault in one game becomes a reason for that
 game and does not stop the games after it. A source with a write-ahead log or a rollback journal
 is refused, because a program may still write it and an immutable open would then read a torn
-state. A copy of the database is the safest input.
+state. The safest input is a copy that SQLite made with `.backup`: the copy is one file with no
+journal beside it.
 Design: docs/design/pbp-shift-dataset.md
 """
 
@@ -73,8 +74,8 @@ def _open(path: Path) -> sqlite3.Connection:
             raise StoreError(
                 f"import sportsbettr plays from {str(path)!r}: the store has a {label} at "
                 f"{str(log)!r}, so a program may still write it or a crash left it; stop the "
-                "refresh of sportsbettr, or copy the database with its journal files and pass "
-                "the copy"
+                "refresh of sportsbettr, or make a copy with `sqlite3 data/cache.db "
+                '".backup /path/copy.db"` and pass the copy'
             )
     try:
         source = sqlite3.connect(read_only_uri(path.resolve()) + "&immutable=1", uri=True)
