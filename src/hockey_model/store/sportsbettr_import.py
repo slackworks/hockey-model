@@ -29,7 +29,6 @@ from hockey_model.store.source_reads import NHL_PBP
 from hockey_model.store.sportsbettr_source import MAX_BODY_BYTES, SourceGame
 from hockey_model.store.timestamps import iso_utc
 
-ORIGIN = "sportsbettr:nhl_plays"
 # An NHL game id is ten ASCII digits. \d would also accept other scripts.
 _GAME_ID = re.compile(r"[0-9]{10}")
 IMPORTED, ALREADY, REFUSED, SKIPPED = "imported", "already", "refused", "skipped"
@@ -112,9 +111,8 @@ def _write(
             return REFUSED if known[0] == SHAPE_ERROR else ALREADY
         obs_id = record_observation(conn, fetch)
         conn.execute(
-            "INSERT INTO observation_imports (obs_id, imported_at, origin, source_time)"
-            " VALUES (?,?,?,?)",
-            (obs_id, iso_utc(imported_at), ORIGIN, source_time),
+            "INSERT INTO observation_imports (obs_id, imported_at, source_time) VALUES (?,?,?)",
+            (obs_id, iso_utc(imported_at), source_time),
         )
         if rows is not None:
             write_pbp(conn, obs_id, rows)

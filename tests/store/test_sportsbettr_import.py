@@ -29,7 +29,7 @@ from hockey_model.store.refresh_events import (
     read_events,
 )
 from hockey_model.store.source_reads import NHL_PBP, NHL_SHIFTS
-from hockey_model.store.sportsbettr_import import ORIGIN, import_games
+from hockey_model.store.sportsbettr_import import import_games
 from hockey_model.store.sportsbettr_source import SourceGame, read_source
 from hockey_model.store_cli import run_store_command
 
@@ -49,7 +49,7 @@ def _game(plays: list[dict], when: datetime | None, game_id: str = GAME) -> Sour
 
 def _observations(conn: sqlite3.Connection) -> list[tuple]:
     return conn.execute(
-        "SELECT o.obs_id, o.fetched_at, o.status, o.parser, o.key, i.imported_at, i.origin,"
+        "SELECT o.obs_id, o.fetched_at, o.status, o.parser, o.key, i.imported_at,"
         " i.source_time FROM observations o JOIN observation_imports i USING (obs_id)"
         " ORDER BY o.obs_id"
     ).fetchall()
@@ -61,13 +61,11 @@ def test_an_import_keeps_the_source_time_and_records_the_import_time_apart(
     path = make_source(tmp_path / "cache.db", {GAME: (STAMP, None, saved_plays())})
     report = import_games(conn, read_source(path), IMPORTED)
     assert (report.games, report.imported, report.skipped) == (1, 1, 0)
-    ((obs_id, fetched, status, parser, key, imported_at, origin, source_time),) = _observations(
-        conn
-    )
+    ((obs_id, fetched, status, parser, key, imported_at, source_time),) = _observations(conn)
     assert fetched == datetime.fromtimestamp(STAMP, UTC).isoformat(timespec="microseconds")
     assert (status, parser, key) == ("ok", IMPORT_PARSER, GAME)
     assert imported_at == IMPORTED.isoformat(timespec="microseconds")
-    assert (origin, source_time) == (ORIGIN, str(STAMP))
+    assert source_time == str(STAMP)
     assert conn.execute(
         "SELECT source FROM observations WHERE obs_id = ?", (obs_id,)
     ).fetchone() == (NHL_PBP,)

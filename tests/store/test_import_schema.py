@@ -69,18 +69,15 @@ def test_the_upgrade_from_version_eleven_passes_through_the_import_step(tmp_path
 
 def test_an_import_row_names_one_observation_once(conn: sqlite3.Connection) -> None:
     obs = _obs(conn)
-    insert = (
-        "INSERT INTO observation_imports (obs_id, imported_at, origin, source_time)"
-        " VALUES (?,?,?,?)"
-    )
-    conn.execute(insert, (obs, "2026-11-28T00:00:00.000000+00:00", "sportsbettr", "1792960343"))
+    insert = "INSERT INTO observation_imports (obs_id, imported_at, source_time) VALUES (?,?,?)"
+    conn.execute(insert, (obs, "2026-11-28T00:00:00.000000+00:00", "1792960343"))
     with pytest.raises(sqlite3.IntegrityError):
-        conn.execute(insert, (obs, "2026-11-29T00:00:00.000000+00:00", "sportsbettr", "1"))
+        conn.execute(insert, (obs, "2026-11-29T00:00:00.000000+00:00", "1"))
 
 
 def test_an_import_row_needs_an_observation_that_exists(conn: sqlite3.Connection) -> None:
     with pytest.raises(sqlite3.IntegrityError):
         conn.execute(
-            "INSERT INTO observation_imports (obs_id, imported_at, origin, source_time)"
-            " VALUES (999, 'a', 'b', 'c')"
+            "INSERT INTO observation_imports (obs_id, imported_at, source_time)"
+            " VALUES (999, 'a', 'b')"
         )

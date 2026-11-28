@@ -261,7 +261,7 @@ _STINTS_V12 = (
 # table starts empty. The time that the source gave stays in ``observations.fetched_at``.
 _IMPORTS_V13 = (
     "CREATE TABLE observation_imports (obs_id INTEGER PRIMARY KEY REFERENCES observations "
-    "(obs_id), imported_at TEXT NOT NULL, origin TEXT NOT NULL, source_time TEXT NOT NULL)",
+    "(obs_id), imported_at TEXT NOT NULL, source_time TEXT NOT NULL)",
 )
 
 MIGRATIONS: dict[int, tuple[str, ...]] = {

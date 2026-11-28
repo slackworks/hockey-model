@@ -277,12 +277,12 @@ CREATE INDEX IF NOT EXISTS observations_key ON observations (source, key, fetche
 -- An empty net is an empty array. Design: docs/design/pbp-shift-dataset.md
 -- An observation that an import wrote, and not a fetch of this package (#35). ``fetched_at``
 -- of the observation holds the time that the source gave, and ``imported_at`` holds the time of
--- the import, so the two never mix. ``origin`` names the source store, and ``source_time`` holds
--- the time as the source wrote it, so a fault of the conversion stays visible.
+-- the import, so the two never mix. ``source_time`` holds the time as the source
+-- wrote it, so a fault of the conversion stays visible. The parser of the observation names the
+-- source.
 CREATE TABLE observation_imports (
     obs_id INTEGER PRIMARY KEY REFERENCES observations (obs_id),
     imported_at TEXT NOT NULL,
-    origin TEXT NOT NULL,
     source_time TEXT NOT NULL
 );
 
