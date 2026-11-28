@@ -2,8 +2,9 @@
 
 The source file is untrusted input. It opens read-only and immutable, with the SQLite settings
 that limit what a crafted schema or row can do, and a fault in one game becomes a reason for that
-game and does not stop the games after it. A source with a write-ahead log is refused, because a
-program may still write it and an immutable open would then read a torn state.
+game and does not stop the games after it. A source with a write-ahead log or a rollback journal
+is refused, because a program may still write it and an immutable open would then read a torn
+state. A copy of the database is the safest input.
 Design: docs/design/pbp-shift-dataset.md
 """
 
@@ -31,6 +32,9 @@ LAST_SECOND = 4_102_444_800
 # A virtual table or a generated column runs code of the foreign schema when SQLite reads it.
 _UNSAFE_SQL = re.compile(r"\b(VIRTUAL|GENERATED)\b", re.IGNORECASE)
 _PRAGMAS = ("trusted_schema = OFF", "cell_size_check = ON", "mmap_size = 0")
+# An immutable open takes no lock and skips the hot-journal check, so a journal file of either
+# kind means that the source may be in the middle of a write.
+_LOGS = (("-wal", "write-ahead log"), ("-journal", "rollback journal"))
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,13 +67,15 @@ def _open(path: Path) -> sqlite3.Connection:
             f"import sportsbettr plays: there is no file at {str(path)!r}; pass the "
             "data/cache.db of sportsbettr"
         )
-    log = Path(f"{path}-wal")
-    if log.is_file() and log.stat().st_size > 0:
-        raise StoreError(
-            f"import sportsbettr plays from {str(path)!r}: the store has a write-ahead log at "
-            f"{str(log)!r}, so a program may still write it; stop that program, or copy the "
-            "database with its -wal and -shm files and pass the copy"
-        )
+    for suffix, label in _LOGS:
+        log = Path(f"{path}{suffix}")
+        if log.is_file() and log.stat().st_size > 0:
+            raise StoreError(
+                f"import sportsbettr plays from {str(path)!r}: the store has a {label} at "
+                f"{str(log)!r}, so a program may still write it or a crash left it; stop the "
+                "refresh of sportsbettr, or copy the database with its journal files and pass "
+                "the copy"
+            )
     try:
         source = sqlite3.connect(read_only_uri(path.resolve()) + "&immutable=1", uri=True)
         source.setconfig(sqlite3.SQLITE_DBCONFIG_DEFENSIVE, True)

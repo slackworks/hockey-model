@@ -193,3 +193,19 @@ def test_a_read_leaves_the_directory_of_the_source_as_it_was(tmp_path: Path) -> 
     before = sorted(entry.name for entry in tmp_path.iterdir())
     list(read_source(path))
     assert sorted(entry.name for entry in tmp_path.iterdir()) == before
+
+
+@pytest.mark.parametrize("suffix", ["-journal", "-wal"])
+def test_a_source_with_a_journal_file_that_holds_bytes_is_refused(
+    tmp_path: Path, suffix: str
+) -> None:
+    path = make_source(tmp_path / "cache.db", {GAME: (STAMP, None, saved_plays(3))})
+    Path(f"{path}{suffix}").write_bytes(b"left by a crash")
+    with pytest.raises(StoreError, match="stop the refresh of sportsbettr"):
+        next(read_source(path))
+
+
+def test_an_empty_journal_file_does_not_stop_the_read(tmp_path: Path) -> None:
+    path = make_source(tmp_path / "cache.db", {GAME: (STAMP, None, saved_plays(3))})
+    Path(f"{path}-journal").write_bytes(b"")
+    assert GAME in _games(path)
