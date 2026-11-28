@@ -167,7 +167,7 @@ def _unresolved_days_due(run: RefreshRun, games: list[tuple[int, datetime]]) -> 
     return due[:MAX_UNRESOLVED_DAYS]
 
 
-def _describe(items: list[str], shown: int = 5) -> str:
+def describe(items: list[str], shown: int = 5) -> str:
     """Name the first few items of a list, and count the rest."""
     names = ", ".join(items[:shown])
     return names if len(items) <= shown else f"{names} and {len(items) - shown} more"
@@ -177,7 +177,7 @@ def note_unresolved(run: RefreshRun, games: list[tuple[int, datetime]]) -> None:
     """Name the games that are still not final long after their start."""
     if not games:
         return
-    names = _describe([str(game_id) for game_id, _ in games])
+    names = describe([str(game_id) for game_id, _ in games])
     run.notes.append(
         f"{SCORES}: {len(games)} game(s) are not final long after their start "
         f"({names}); each is read again after a wait"
@@ -204,7 +204,7 @@ def score_gaps(run: RefreshRun) -> set[date]:
     """Return the score days that failed in every recent read, and note them in the report."""
     skipped = sorted(_day_of(url) for url in run.skipped(SCORES))
     if skipped:
-        names = _describe([day.isoformat() for day in skipped])
+        names = describe([day.isoformat() for day in skipped])
         run.notes.append(f"{SCORES}: skipped {names}, which failed in every read")
     return set(skipped)
 
@@ -312,7 +312,7 @@ def _note_boxscore_gaps(run: RefreshRun, skipped: int, unresolved: list[str]) ->
         )
     if unresolved:
         run.notes.append(
-            f"{BOXSCORES}: {_describe(unresolved)} written but still listed as missing; "
+            f"{BOXSCORES}: {describe(unresolved)} written but still listed as missing; "
             "check the team codes and the goalie rows of the boxscore"
         )
 

@@ -99,10 +99,10 @@ def read_events(run: RefreshRun, source: str, game_ids: Sequence[int]) -> None:
             # The host answered for a feed that is not published yet, so the read is no failure.
             failures = failures if run.unpublished > before else (0 if ok else failures + 1)
         progress_log.advance()
-    _note_skips(run, source, gapped, waiting)
+    note_skips(run, source, gapped, waiting)
 
 
-def _note_skips(run: RefreshRun, source: str, gapped: int, waiting: int) -> None:
+def note_skips(run: RefreshRun, source: str, gapped: int, waiting: int) -> None:
     """Name the games that a read left aside, so a game that stays out of the dataset is seen."""
     if gapped:
         run.notes.append(f"{source}: {gapped} game(s) skipped, because every read failed")

@@ -4,6 +4,7 @@ import copy
 import json
 import sqlite3
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 
@@ -35,12 +36,14 @@ def conn(tmp_path: Path) -> Iterator[sqlite3.Connection]:
     connection.close()
 
 
-def _board(*, home: str = "EDM", away: str = "LA", event_id: str = EVENT) -> bytes:
+def _board(
+    *, home: str = "EDM", away: str = "LA", event_id: str = EVENT, start: str = "2026-01-10T01:00Z"
+) -> bytes:
     """The ESPN scoreboard of the day of the game: one event that fits stored game GAME."""
     payload = json.loads(fixture("espn/scoreboard_20261103.json"))
     event = copy.deepcopy(payload["events"][0])
     event["id"] = event_id
-    event["date"] = "2026-01-10T01:00Z"
+    event["date"] = start
     for competitor in event["competitions"][0]["competitors"]:
         competitor["team"]["abbreviation"] = home if competitor["homeAway"] == "home" else away
     payload["events"] = [event]
@@ -242,3 +245,128 @@ def test_a_rebuild_of_the_summaries_does_not_meet_the_scoreboard(conn: sqlite3.C
     assert conn.execute(
         "SELECT source FROM observations WHERE url = ?", (_day_url(conn),)
     ).fetchall() == [(ESPN_EVENTS,)]
+
+
+def _days(conn: sqlite3.Connection, count: int) -> list[GameRow]:
+    """The stored game and ``count - 1`` copies of it on earlier days, newest first."""
+    game = _game(conn)
+    return [
+        replace(game, game_id=game.game_id + n, start=game.start - timedelta(days=n))
+        for n in range(count)
+    ]
+
+
+def _served_days(games: list[GameRow], failing: bool) -> dict[str, bytes | Exception]:
+    """One scoreboard for each game, with one event of that game, and its summary."""
+    served: dict[str, bytes | Exception] = {}
+    for n, game in enumerate(games):
+        event_id = f"40180306{n}"
+        stamp = game.start.strftime("%Y-%m-%dT%H:%MZ")
+        served[scoreboard_url(game_day_of(game.start))] = _board(event_id=event_id, start=stamp)
+        served[summary_url(event_id)] = (
+            SourceError("espn", "u", "HTTP 503")
+            if failing
+            else fixture("espn/summary_401803060.json")
+        )
+    return served
+
+
+def test_known_gap_days_do_not_count_toward_the_stop(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reconciled_game(conn)
+    games = _days(conn, 4)[::-1]
+    gaps = frozenset(scoreboard_url(game_day_of(g.start)) for g in games[:3])
+    monkeypatch.setattr(
+        RefreshRun,
+        "skipped",
+        lambda _run, source: gaps if source == ESPN_EVENTS else frozenset(),
+    )
+    client = FakeClient(_served_days(games, failing=False))
+    run = RefreshRun(conn, client, LATER)
+    read_espn(run, games)
+    assert not any("stopped after" in note for note in run.notes)
+    assert summary_url("401803063") in client.urls
+    assert "espn_summary: 3 game(s) skipped, because every read failed" in run.notes
+
+
+def test_a_good_scoreboard_does_not_reset_the_count_of_failed_summaries(
+    conn: sqlite3.Connection,
+) -> None:
+    reconciled_game(conn)
+    games = _days(conn, 4)
+    client = FakeClient(_served_days(games, failing=True))
+    run = RefreshRun(conn, client, LATER)
+    read_espn(run, games)
+    assert any("stopped after 3 failed reads; 1 not tried" in note for note in run.notes)
+    assert summary_url("401803063") not in client.urls
+
+
+def test_a_failed_scoreboard_is_not_asked_again_within_a_day(conn: sqlite3.Connection) -> None:
+    reconciled_game(conn)
+    failing: dict[str, bytes | Exception] = {
+        _day_url(conn): SourceError("espn", _day_url(conn), "HTTP 503")
+    }
+    _read(conn, failing)
+    client = FakeClient(_served(conn))
+    run = RefreshRun(conn, client, LATER + timedelta(hours=2))
+    read_espn(run, [_game(conn)])
+    assert _day_url(conn) not in client.urls
+    waited = "espn_summary: 1 game(s) skipped, because the last read failed a day ago or less"
+    assert waited in run.notes
+
+
+def test_a_summary_that_failed_lately_or_is_a_known_gap_is_named(
+    conn: sqlite3.Connection,
+) -> None:
+    reconciled_game(conn)
+    _read(conn, _served(conn) | {summary_url(EVENT): SourceError("espn", "u", "HTTP 503")})
+    run = RefreshRun(conn, FakeClient(_served(conn)), LATER + timedelta(hours=2))
+    read_espn(run, [_game(conn)])
+    waited = "espn_summary: 1 game(s) skipped, because the last read failed a day ago or less"
+    assert waited in run.notes
+
+
+def test_a_stored_team_that_the_maps_do_not_know_is_a_note_for_that_game(
+    conn: sqlite3.Connection,
+) -> None:
+    reconciled_game(conn)
+    odd = replace(_game(conn), home="ZZZ")
+    run = RefreshRun(conn, FakeClient(_served(conn)), LATER)
+    read_espn(run, [odd, _game(conn)])
+    assert any(str(odd.game_id) in note and "ZZZ" in note for note in run.notes)
+    assert [row[0] for row in status_rows(conn)] == ["reconciled"]
+
+
+def test_an_event_with_an_unknown_team_is_named_in_the_notes_of_the_run(
+    conn: sqlite3.Connection,
+) -> None:
+    reconciled_game(conn)
+    board = json.loads(_board())
+    extra = copy.deepcopy(board["events"][0])
+    extra["id"] = "999"
+    extra["competitions"][0]["competitors"][0]["team"]["abbreviation"] = "ASG"
+    board["events"].append(extra)
+    run = RefreshRun(
+        conn, FakeClient(_served(conn) | {_day_url(conn): json.dumps(board).encode()}), LATER
+    )
+    read_espn(run, [_game(conn)])
+    assert any("ASG" in note for note in run.notes)
+    assert conn.execute(
+        "SELECT COUNT(DISTINCT obs_id) FROM espn_skater_toi WHERE game_id = ?", (GAME,)
+    ).fetchone() == (1,)
+
+
+def test_a_summary_that_is_a_known_gap_is_not_asked_for_and_is_named(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reconciled_game(conn)
+    gap = frozenset({summary_url(EVENT)})
+    monkeypatch.setattr(
+        RefreshRun, "skipped", lambda _run, source: gap if source == ESPN_SUMMARY else frozenset()
+    )
+    client = FakeClient(_served(conn))
+    run = RefreshRun(conn, client, LATER)
+    read_espn(run, [_game(conn)])
+    assert summary_url(EVENT) not in client.urls
+    assert "espn_summary: 1 game(s) skipped, because every read failed" in run.notes

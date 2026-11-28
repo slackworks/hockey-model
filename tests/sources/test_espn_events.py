@@ -65,6 +65,7 @@ def test_a_day_with_no_game_gives_no_event() -> None:
         (lambda b: b.pop("events"), "events"),
         (lambda b: b["events"][0].update(id="12x"), "event id"),
         (lambda b: b["events"][0].pop("date"), "date"),
+        (lambda b: b["events"][0].update(competitions=[]), "empty .competitions"),
         (lambda b: b["events"][0]["competitions"][0]["competitors"].pop(), "two competitors"),
         (
             lambda b: b["events"][0]["competitions"][0]["competitors"][0].update(homeAway="x"),
