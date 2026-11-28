@@ -3,7 +3,8 @@
 sportsbettr keeps each play of the play-by-play feed and one fetch time for each game. An import
 writes one observation of ``nhl_pbp`` for each game, with the source fetch time in ``fetched_at``
 and the time of the import in ``observation_imports``, so the two times never mix. The parsed
-rows hold no owner team and no roster, because sportsbettr kept neither. A game with no valid
+rows hold no owner team and no roster, because sportsbettr kept no map from a team id to a team
+and no roster. A game with no valid
 fetch time stays in the source and is named, and the import never invents a time. The import
 never changes the source store (``store/sportsbettr_source.py``). A second import of the same
 store adds nothing.

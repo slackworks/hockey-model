@@ -1,9 +1,11 @@
 """Read the plays that a sportsbettr store kept for one game (#35). This module parses only.
 
-sportsbettr keeps each play object of the NHL play-by-play feed, and it keeps nothing else of the
-feed: no team ids, no roster, no game state. The parsed rows therefore have no owner team, no
-attack direction, and no roster, and the game state is ``UNKNOWN``. A later step does not guess
-these values. A native read of the feed replaces them.
+sportsbettr keeps each play object of the NHL play-by-play feed, with the id of the owner team of
+the play, and it keeps nothing else of the feed: no map from a team id to a team, no home team,
+no roster, no game state. The parsed rows therefore have no owner team, no attack direction, and
+no roster, and the game state is ``UNKNOWN``. The archive keeps the raw ids, so a later version of
+the parser can map them from the schedule of the store. A later step does not guess these
+values. A native read of the feed replaces them.
 Design: docs/design/pbp-shift-dataset.md
 """
 

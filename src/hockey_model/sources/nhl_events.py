@@ -221,8 +221,8 @@ def _period(play: Mapping[str, object], where: str) -> tuple[int, str]:
 def parse_event(raw: object, codes: Mapping[int, str] | None, home: str | None) -> EventRow:
     """Return one play of the feed.
 
-    ``codes`` maps the team ids of the game to team codes. With ``None`` the team ids are not
-    known, so the owner team and the attack direction stay unknown and are never guessed.
+    ``codes`` maps the team ids of the game to team codes. With ``None`` that map is not known,
+    so the owner team and the attack direction stay unknown and are never guessed.
     """
     play = as_mapping(SOURCE, raw, "a play")
     event_id = bounded_int(SOURCE, play, "eventId", "a play")
