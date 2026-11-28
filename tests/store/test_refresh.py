@@ -52,7 +52,7 @@ def count(conn: sqlite3.Connection, table: str) -> int:
 
 def test_a_refresh_names_the_parser_of_every_source_it_reads(conn: sqlite3.Connection) -> None:
     """A stored row must name its parser, or `store rebuild --parser` finds nothing (#82)."""
-    refresh(conn, FakeClient(), now=NOW, backfill_from=date(2026, 1, 10))
+    refresh(conn, FakeClient(espn=True), now=NOW, backfill_from=date(2026, 1, 10))
     recorded = {
         source: {
             parser
@@ -77,7 +77,7 @@ def test_a_refresh_names_the_parser_of_every_source_it_reads(conn: sqlite3.Conne
 
 
 def test_refresh_writes_every_source(conn: sqlite3.Connection) -> None:
-    report = refresh(conn, FakeClient(), now=NOW, backfill_from=date(2026, 1, 10))
+    report = refresh(conn, FakeClient(espn=True), now=NOW, backfill_from=date(2026, 1, 10))
     assert report.errors == ()
     assert report.written["nhl_scores"] == 14
     assert report.written["nhl_boxscores"] == 14

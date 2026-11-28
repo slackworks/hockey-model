@@ -180,7 +180,7 @@ def test_a_summary_with_no_skater_yet_is_never_a_known_gap(conn: sqlite3.Connect
 def test_a_refresh_reads_the_summary_of_the_game_that_the_scoreboard_lists(
     conn: sqlite3.Connection,
 ) -> None:
-    report = refresh(conn, FakeClient(), now=NOW)
+    report = refresh(conn, FakeClient(espn=True), now=NOW)
     assert report.errors == ()
     assert conn.execute("SELECT COUNT(DISTINCT game_id) FROM espn_skater_toi").fetchone() == (1,)
     assert any("no ESPN event" in note for note in report.notes)

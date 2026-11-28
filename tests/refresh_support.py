@@ -32,12 +32,19 @@ SCORE_TEAMS = {
 
 
 class FakeClient(HttpClient):
-    """Serve the fixtures by URL and record every request."""
+    """Serve the fixtures by URL and record every request.
 
-    def __init__(self, overrides: dict[str, bytes | Exception] | None = None) -> None:
+    The ESPN scoreboard lists no game unless ``espn`` is set, so a refresh test that is not about
+    ESPN never reaches the ESPN summary parser.
+    """
+
+    def __init__(
+        self, overrides: dict[str, bytes | Exception] | None = None, *, espn: bool = False
+    ) -> None:
         super().__init__()
         self.urls: list[str] = []
         self.overrides = overrides or {}
+        self.espn = espn
 
     def get(self, source: str, url: str) -> bytes:
         self.urls.append(url)
@@ -56,7 +63,7 @@ class FakeClient(HttpClient):
         if url.startswith(SUMMARY_URL):
             return self._summary(url.rsplit("=", 1)[1])
         if "scoreboard" in url:
-            return scoreboard(url.endswith("20260110")).encode()
+            return scoreboard(self.espn and url.endswith("20260110")).encode()
         if url == f"{ESPN}/injuries":
             return fixture("espn/injuries.json")
         if "dailyfaceoff" in url:
