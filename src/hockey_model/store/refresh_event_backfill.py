@@ -16,6 +16,7 @@ Design: docs/design/pbp-shift-dataset.md
 """
 
 import hashlib
+import json
 import sqlite3
 from datetime import date, timedelta
 
@@ -53,9 +54,10 @@ def unread_before_window(run: RefreshRun, source: str, first_day: date | None) -
     """
     first = "" if first_day is None else iso_utc(game_day_window(first_day)[0])
     rows = run.conn.execute(
-        "SELECT g.game_id FROM latest_final_games g WHERE g.start_utc >= ? AND g.start_utc < ?"
+        "SELECT g.game_id FROM latest_final_games g"
+        " WHERE g.start_utc >= :first AND g.start_utc < :window"
         f" AND {NO_GOOD_READ} ORDER BY g.start_utc DESC",
-        (first, _window_start(run), source),
+        {"first": first, "window": _window_start(run), "source": source},
     )
     return [int(game_id) for (game_id,) in rows]
 
@@ -103,11 +105,11 @@ def past_seasons(conn: sqlite3.Connection, first_day: date, today: date) -> list
 
 def _unread_summaries(run: RefreshRun, sample: list[int]) -> list[int]:
     """Return the games of ``sample`` with no good ESPN summary read, newest first."""
-    marks = ",".join("?" for _ in sample)
     rows = run.conn.execute(
-        f"SELECT g.game_id FROM latest_final_games g WHERE g.game_id IN ({marks})"  # noqa: S608
+        "SELECT g.game_id FROM latest_final_games g"
+        " WHERE g.game_id IN (SELECT value FROM json_each(:sample))"
         f" AND {NO_GOOD_READ} ORDER BY g.start_utc DESC",
-        (*sample, ESPN_SUMMARY),
+        {"sample": json.dumps(sample), "source": ESPN_SUMMARY},
     )
     return [int(game_id) for (game_id,) in rows]
 
