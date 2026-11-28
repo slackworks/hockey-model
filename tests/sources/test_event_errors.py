@@ -111,6 +111,11 @@ def _edit_skater_twice(document: dict) -> None:
     group["athletes"].append(dict(group["athletes"][0]))
 
 
+def _edit_goalies_only(document: dict) -> None:
+    for side in document["boxscore"]["players"]:
+        side["statistics"] = [g for g in side["statistics"] if g["name"] == "goalies"]
+
+
 def _edit_event_twice(document: dict) -> None:
     document["events"].append(dict(document["events"][0]))
 
@@ -144,7 +149,7 @@ SCENARIOS: dict[str, list[Callable[[dict], None]]] = {
         _edit_play_twice,
     ],
     "shifts": [],
-    "espn": [_edit_skater_twice],
+    "espn": [_edit_skater_twice, _edit_goalies_only],
     "scoreboard": [
         _edit_event_twice,
         _edit_no_games,

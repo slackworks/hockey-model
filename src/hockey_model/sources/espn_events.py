@@ -5,6 +5,7 @@ the recording client removes its price fields before the bytes reach the archive
 docs/design/pbp-shift-dataset.md
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 
@@ -44,8 +45,7 @@ def _team(competitor: object, where: str) -> tuple[str, str]:
     return side, from_espn(str_field(SOURCE, team, "abbreviation", f"{where} team"))
 
 
-def _event(raw: object) -> EspnEvent:
-    item = as_mapping(SOURCE, raw, "scoreboard event")
+def _event(item: Mapping[str, object]) -> EspnEvent:
     event_id = str(field(SOURCE, item, "id", "scoreboard event"))
     if EVENT_ID.fullmatch(event_id) is None:
         raise SourceParseError(SOURCE, f"event id {event_id!r} must be 1 to 12 ASCII digits")
@@ -77,12 +77,13 @@ def parse_scoreboard_events(payload: object, notes: list[str] | None = None) -> 
     raw_events = as_list(SOURCE, field(SOURCE, top, "events", "scoreboard"), "events")
     events: list[EspnEvent] = []
     for raw in raw_events:
+        item = as_mapping(SOURCE, raw, "scoreboard event")
         try:
-            events.append(_event(raw))
+            events.append(_event(item))
         except SourceShapeError as exc:
             if notes is not None:
-                named = raw.get("id", "?") if isinstance(raw, dict) else "?"
-                notes.append(f"{SOURCE} scoreboard: skipped event {named}: {exc}")
+                # The id passed its check before the team code failed, so it is there.
+                notes.append(f"{SOURCE} scoreboard: skipped event {item['id']}: {exc}")
     ids = [event.event_id for event in events]
     if len(set(ids)) != len(ids):
         raise SourceParseError(SOURCE, "the scoreboard lists an event twice")

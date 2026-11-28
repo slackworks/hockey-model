@@ -59,6 +59,7 @@
     "SourceParseError: read espn_summary data: summary 401803060 header must be an object, got list",
     "SourceParseError: read espn_summary data: summary 401803060 header must be an object, got str",
     "SourceParseError: read espn_summary data: summary 401803060 lists a skater twice",
+    "SourceParseError: read espn_summary data: summary 401803060 lists no skater",
     "SourceParseError: read espn_summary data: summary 401803060 must list skaters of two teams",
     "SourceParseError: read espn_summary data: summary 401803060 names event -1",
     "SourceParseError: read espn_summary data: summary 401803060 names event 9223372036854775808",
