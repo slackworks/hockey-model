@@ -15,11 +15,17 @@ from seeding import add_game
 from sportsbettr_support import GAME, STAMP, make_source, saved_plays
 
 from hockey_model.reconcile import check_game_state, check_goals_by_team
-from hockey_model.sources.nhl_events import PBP_PARSER
+from hockey_model.sources.nhl_events import PBP_PARSER, pbp_url
 from hockey_model.sources.nhl_shifts import shifts_url
 from hockey_model.sources.sportsbettr_plays import IMPORT_PARSER
 from hockey_model.store import sportsbettr_import as import_module
-from hockey_model.store.archive import observations_for, observations_for_source
+from hockey_model.store.archive import (
+    SHAPE_ERROR,
+    Fetch,
+    observations_for,
+    observations_for_source,
+    record_observation,
+)
 from hockey_model.store.boxscore_revisit import reads_due
 from hockey_model.store.db import StoreError, connect
 from hockey_model.store.event_rebuild import rebuild_events
@@ -33,6 +39,7 @@ from hockey_model.store.refresh_events import (
 from hockey_model.store.source_reads import NHL_PBP, NHL_SHIFTS
 from hockey_model.store.sportsbettr_import import import_games
 from hockey_model.store.sportsbettr_source import SourceGame, read_source
+from hockey_model.store.stint_build import missing_inputs
 from hockey_model.store_cli import run_store_command
 
 IMPORTED = datetime(2026, 11, 28, 12, 0, tzinfo=UTC)
@@ -498,3 +505,38 @@ def test_a_rebuild_reads_an_import_whose_stored_parser_is_an_older_version(
     report = rebuild_events(conn, NHL_PBP, PBP_PARSER)
     assert (report.games, report.derived, report.rejected) == (2, 2, 0)
     assert conn.execute("SELECT * FROM pbp_events ORDER BY obs_id, event_id").fetchall() == before
+
+
+def test_a_native_read_that_the_parser_refused_hides_an_import_that_is_ok(
+    conn: sqlite3.Connection,
+) -> None:
+    """The newest refusal wins, as it does for two native reads, so the game has no events."""
+    import_games(conn, [_game(saved_plays(5), datetime(2026, 1, 12, tzinfo=UTC))], IMPORTED)
+    refused = Fetch(
+        NHL_PBP, pbp_url(GAME_ID), datetime(2026, 1, 1, tzinfo=UTC), SHAPE_ERROR, PBP_PARSER,
+        GAME, b"{}",
+    )  # fmt: skip
+    obs_id = record_observation(conn, refused)
+    latest = conn.execute("SELECT obs_id FROM latest_event_observations").fetchall()
+    assert latest == [(obs_id,)]
+    assert conn.execute("SELECT COUNT(*) FROM latest_pbp_events").fetchone() == (0,)
+
+
+def test_the_roster_note_does_not_name_an_import_for_a_native_play_by_play(
+    conn: sqlite3.Connection,
+) -> None:
+    reconciled_game(conn)
+    conn.execute("DELETE FROM pbp_roster")
+    assert missing_inputs(conn, GAME_ID) == "the newest play-by-play has no roster"
+
+
+def test_the_roster_note_names_an_import_when_the_play_by_play_is_one(
+    conn: sqlite3.Connection,
+) -> None:
+    add_game(conn, GAME_ID, START, home="EDM", away="LAK", score=(3, 4))
+    served: dict[str, bytes | Exception] = {
+        shifts_url(GAME_ID): fixture("nhl/shifts_2025020709.json")
+    }
+    read_events(RefreshRun(conn, FakeClient(served), NOW), NHL_SHIFTS, [GAME_ID])
+    import_games(conn, [_game(saved_plays(5), datetime(2026, 1, 12, tzinfo=UTC))], IMPORTED)
+    assert missing_inputs(conn, GAME_ID).endswith("an import holds none, so read the game")
