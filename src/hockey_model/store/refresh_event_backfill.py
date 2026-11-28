@@ -118,14 +118,24 @@ def _unread_summaries(run: RefreshRun, sample: list[int]) -> list[int]:
 
 
 def _read_samples(run: RefreshRun, first_day: date) -> None:
-    for season in past_seasons(run.conn, first_day, game_day_of(run.now)):
+    """Read the sample of each past season. A stop of one season stops the later seasons too."""
+    seasons = past_seasons(run.conn, first_day, game_day_of(run.now))
+    for index, season in enumerate(seasons):
+        left = len(seasons) - index
         if run.out_of_time():
+            run.stop(
+                f"{ESPN_SUMMARY}: stopped, because the time ran out; {left} season(s) not tried"
+            )
+            run.timed_out = True
             return
         sample = espn_sample(run.conn, season)
         games = [game_row(run.conn, g) for g in _unread_summaries(run, sample)] if sample else []
         found = [game for game in games if game is not None]
         with run.step(ESPN_SUMMARY, f"season-{season}", len(found)):
-            read_espn(run, found)
+            stopped = read_espn(run, found)
+        if stopped:
+            run.notes.append(f"{ESPN_SUMMARY}: {left - 1} later season(s) not tried")
+            return
 
 
 def event_backfill(run: RefreshRun) -> None:

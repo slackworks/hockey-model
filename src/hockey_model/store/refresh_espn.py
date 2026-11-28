@@ -144,20 +144,24 @@ class _EspnRead:
             )
 
 
-def read_espn(run: RefreshRun, games: Sequence[GameRow]) -> None:
+def read_espn(run: RefreshRun, games: Sequence[GameRow]) -> bool:
     """Read the ESPN summary of each game in ``games``. Each game is its own unit.
 
     The read stops after three failed units in a row, and when the time budget is spent. A day
     whose scoreboard is a known gap, or failed a day ago or less, is not asked for. A game that
     the scoreboard of its day does not list is named in one note, and it is no failure.
+    Return True when the read stopped before the last game.
     """
     state = _EspnRead(run)
+    stopped = False
     for index, game in enumerate(games):
         if must_stop(run, ESPN_SUMMARY, state.failures, len(games) - index):
+            stopped = True
             break
         state.read(game)
         progress_log.advance()
     state.finish()
+    return stopped
 
 
 def espn_summaries(run: RefreshRun) -> None:

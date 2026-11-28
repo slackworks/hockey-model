@@ -380,3 +380,36 @@ def test_a_fault_of_the_event_backfill_does_not_stop_the_live_feeds(
         refresh(conn, client, now=NOW, backfill_from=FIRST_DAY)
     assert any("dailyfaceoff" in url for url in client.urls)
     assert any(url.endswith("/injuries") for url in client.urls)
+
+
+def _refuse_every_scoreboard(conn: sqlite3.Connection) -> dict[str, bytes | Exception]:
+    refusal = SourceError("espn", "u", "HTTP 503")
+    days = {game_day_of(datetime.fromisoformat(row[0])) for row in conn.execute(_STARTS)}
+    return {scoreboard_url(day): refusal for day in days}
+
+
+_STARTS = "SELECT start_utc FROM games"
+
+
+def test_a_refusing_scoreboard_host_stops_the_sample_for_every_season(
+    conn: sqlite3.Connection,
+) -> None:
+    for season in (20232024, 20242025):
+        _season(conn, season, 6)
+    served = _refuse_every_scoreboard(conn)
+    client = FakeClient(served)
+    run = _run(conn, client, datetime(2026, 1, 10, tzinfo=UTC))
+    assert len([url for url in client.urls if url in served]) == 3
+    assert any("1 later season(s) not tried" in note for note in run.notes)
+
+
+def test_a_spent_budget_names_the_seasons_of_the_sample_that_it_did_not_try(
+    conn: sqlite3.Connection,
+) -> None:
+    for season in (20232024, 20242025):
+        _season(conn, season, 3)
+    now = datetime(2026, 1, 10, tzinfo=UTC)
+    run = RefreshRun(conn, FakeClient(), now, FIRST_DAY, deadline=now - timedelta(minutes=1))
+    event_backfill(run)
+    assert any("2 season(s) not tried" in note for note in run.notes)
+    assert run.timed_out
