@@ -13,6 +13,7 @@ from hockey_model.sources.nhl_events import (
     clock_seconds,
     fetch_pbp,
     game_second,
+    parse_event,
     parse_pbp,
     pbp_url,
 )
@@ -91,6 +92,20 @@ def test_an_event_with_no_defending_side_has_no_direction() -> None:
     del shot["homeTeamDefendingSide"]
     found = next(e for e in parse_pbp(payload, GAME).events if e.event_id == shot["eventId"])
     assert found.attack_x_sign is None
+
+
+def test_a_play_read_without_team_ids_keeps_its_owner_and_direction_unknown() -> None:
+    play = next(
+        p
+        for p in load()["plays"]
+        if "eventOwnerTeamId" in p.get("details", {}) and "homeTeamDefendingSide" in p
+    )
+    known = parse_event(play, {play["details"]["eventOwnerTeamId"]: "EDM"}, "EDM")
+    unknown = parse_event(play, None, None)
+    assert known.owner_team == "EDM"
+    assert known.attack_x_sign is not None
+    assert (unknown.owner_team, unknown.attack_x_sign) == (None, None)
+    assert unknown.event_id == known.event_id
 
 
 def test_an_event_with_no_owner_has_no_direction() -> None:
