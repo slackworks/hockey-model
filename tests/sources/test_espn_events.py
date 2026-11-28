@@ -212,6 +212,7 @@ def test_a_fetch_passes_the_notes_on_and_collects_the_skipped_events() -> None:
     events = fetch_scoreboard_events(_Page(board), date(2026, 11, 3), notes)
     assert len(events) == len(board["events"]) - 1
     assert len(notes) == 1 and "ASG" in notes[0]
+    assert notes[0].startswith("2026-11-03: ")
     assert fetch_scoreboard_events(_Page(board), date(2026, 11, 3)) == events
 
 
