@@ -125,22 +125,24 @@ def test_the_command_names_a_missing_store(tmp_path: Path) -> None:
         run_store_command(_args(tmp_path / "none.db"))
 
 
-def test_a_newest_shift_chart_that_has_no_rows_is_named_as_the_reason(
+def test_a_newest_shift_chart_that_was_refused_is_named_as_the_reason(
     conn: sqlite3.Connection,
 ) -> None:
     _store(conn)
     _obs(conn, NHL_SHIFTS, GAME, status=SHAPE_ERROR, when=NOW + timedelta(hours=1))
     report = reconcile_games(conn, NOW)
-    assert report.skipped == (f"game {GAME}: the newest shift chart has no rows",)
+    expected = f"game {GAME}: the newest shift chart was refused (no reason recorded)"
+    assert report.skipped == (expected,)
 
 
-def test_a_newest_play_by_play_that_has_no_rows_is_named_as_the_reason(
+def test_a_newest_play_by_play_that_was_refused_is_named_as_the_reason(
     conn: sqlite3.Connection,
 ) -> None:
     _store(conn)
     _obs(conn, NHL_PBP, GAME, status=SHAPE_ERROR, when=NOW + timedelta(hours=1))
     report = reconcile_games(conn, NOW)
-    assert report.skipped == (f"game {GAME}: the newest play-by-play has no rows",)
+    expected = f"game {GAME}: the newest play-by-play was refused (no reason recorded)"
+    assert report.skipped == (expected,)
 
 
 def test_an_event_observation_whose_key_is_not_a_game_id_is_a_failure(

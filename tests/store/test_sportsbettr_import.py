@@ -14,6 +14,7 @@ from refresh_support import NOW, FakeClient, fixture
 from seeding import add_game
 from sportsbettr_support import GAME, STAMP, make_source, saved_plays
 
+from hockey_model.reconcile import check_game_state, check_goals_by_team
 from hockey_model.sources.nhl_events import PBP_PARSER
 from hockey_model.sources.nhl_shifts import shifts_url
 from hockey_model.sources.sportsbettr_plays import IMPORT_PARSER
@@ -280,7 +281,9 @@ def test_a_game_with_imported_plays_gets_no_stints_and_a_note_that_names_the_ros
     read_events(run, NHL_SHIFTS, [GAME_ID])
     import_games(conn, [_game(saved_plays(), datetime(2026, 1, 11, tzinfo=UTC))], IMPORTED)
     report = reconcile_games(conn, IMPORTED, [GAME_ID])
-    assert report.skipped == (f"game {GAME}: the newest play-by-play has no roster",)
+    expected = f"game {GAME}: the newest play-by-play has no roster; an import holds none, so"
+    assert report.skipped[0].startswith(expected)
+    assert len(report.skipped) == 1
     assert conn.execute("SELECT COUNT(*) FROM stints").fetchone() == (0,)
     assert conn.execute("SELECT COUNT(*) FROM event_status").fetchone() == (0,)
 
@@ -452,3 +455,16 @@ def test_the_rows_of_an_import_name_the_parser_of_the_import_and_native_rows_do_
     )
     found = dict(conn.execute("SELECT game_id, MIN(parser) FROM pbp_events GROUP BY game_id"))
     assert found == {int(GAME): PBP_PARSER, 2025020710: IMPORT_PARSER}
+
+
+def test_store_reconcile_does_not_list_a_game_that_only_an_import_holds(
+    conn: sqlite3.Connection,
+) -> None:
+    import_games(conn, [_game(saved_plays(5), datetime(2026, 1, 11, tzinfo=UTC))], IMPORTED)
+    report = reconcile_games(conn, IMPORTED)
+    assert (report.skipped, report.failed, report.reconciled) == ((), (), 0)
+
+
+def test_an_unknown_owner_and_an_unknown_state_fail_their_checks_and_never_pass() -> None:
+    assert not check_goals_by_team({None: 3}, "EDM", "LAK", (3, 0), "REG").passed
+    assert not check_game_state({"UNKNOWN"}).passed

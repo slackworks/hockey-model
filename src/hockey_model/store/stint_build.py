@@ -10,6 +10,7 @@ import sqlite3
 from dataclasses import dataclass
 
 from hockey_model.stints import Interval, Stint, Stints, build_stints
+from hockey_model.store.archive import SHAPE_ERROR
 from hockey_model.store.db import StoreError
 from hockey_model.store.source_reads import NHL_PBP, NHL_SHIFTS
 from hockey_model.types import HockeyModelError
@@ -92,11 +93,21 @@ def missing_inputs(conn: sqlite3.Connection, game_id: int) -> str:
         if found[source] is None:
             return f"no {label} observation"
     if not conn.execute("SELECT 1 FROM shifts WHERE obs_id = ?", (found[NHL_SHIFTS],)).fetchone():
-        return "the newest shift chart has no rows"
+        return _no_rows("shift chart", conn, found[NHL_SHIFTS])
     events = conn.execute("SELECT 1 FROM pbp_events WHERE obs_id = ?", (found[NHL_PBP],))
     if events.fetchone():
-        return "the newest play-by-play has no roster"
-    return "the newest play-by-play has no rows"
+        return "the newest play-by-play has no roster; an import holds none, so read the game"
+    return _no_rows("play-by-play", conn, found[NHL_PBP])
+
+
+def _no_rows(label: str, conn: sqlite3.Connection, obs_id: int | None) -> str:
+    """Return why the newest observation of a source has no rows: a refusal, or an empty read."""
+    found = conn.execute(
+        "SELECT status, error FROM observations WHERE obs_id = ?", (obs_id,)
+    ).fetchone()
+    if found is not None and found[0] == SHAPE_ERROR:
+        return f"the newest {label} was refused ({found[1] or 'no reason recorded'})"
+    return f"the newest {label} has no rows"
 
 
 def _ids(players: tuple[int, ...]) -> str:
