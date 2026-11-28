@@ -164,6 +164,16 @@ def _confirmation_value(field: str) -> object:
 class TestHashes:
     """The record states a hash of the protocol and of the game manifest that it read."""
 
+    @pytest.mark.parametrize("encoding", ["..", "%2e%2e"])
+    def test_a_link_that_steps_up_a_level_fails_the_check(
+        self, encoding: str, repo_root: Path
+    ) -> None:
+        # Each segment is decoded first, so the two spellings of ".." are both refused.
+        link = f"https://github.com/phaedrus1992/sportsbettr/{encoding}/{encoding}/other/issues/1"
+        register_consumer(repo_root / "experiments", consumer=consumer_of(issue=link))
+        errors = check_all(repo_root=repo_root)["errors"]
+        assert any("is not an issue or pull request" in error for error in errors), errors
+
     def test_the_protocol_hash_sees_one_changed_byte(self) -> None:
         assert text_sha256(PROTOCOL) != text_sha256(PROTOCOL + " ")
 

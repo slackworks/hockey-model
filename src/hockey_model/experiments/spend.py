@@ -10,7 +10,7 @@ import hashlib
 import re
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from hockey_model.experiments.models import (
     SPENDING_COHORTS,
@@ -113,12 +113,13 @@ def _in_repository(url: str, repository: str) -> bool:
 
     A prefix test reads ``https://github.com/o/r/../../other`` as a link into ``o/r``, because
     the path resolves to another repository. The comparison splits the path instead, so the
-    first two segments must be the repository and no segment may step up a level.
+    first two segments must be the repository and no segment may step up a level. A segment is
+    percent-decoded first, because ``%2e%2e`` steps up a level in the same way.
     """
     parts = urlsplit(url)
     if parts.scheme != "https" or parts.hostname != "github.com":
         return False
-    segments = parts.path.split("/")
+    segments = [unquote(segment) for segment in parts.path.split("/")]
     if len(segments) < 4 or segments[0] != "":
         return False
     if ".." in segments or "." in segments:
