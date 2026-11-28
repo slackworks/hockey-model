@@ -366,6 +366,21 @@ def test_a_season_is_sampled_only_when_it_is_over(conn: sqlite3.Connection) -> N
     assert past_seasons(conn, FIRST_DAY, date(2026, 7, 1)) == [20252026, 20242025, 20142015]
 
 
+def test_a_season_that_the_store_holds_from_the_middle_is_not_sampled(
+    conn: sqlite3.Connection,
+) -> None:
+    # A first day in the middle of a season gives a partial sample, and a later run with an
+    # earlier first day changes it (#369). The games of the store start at the first day.
+    _season(conn, 20242025, 2)
+    for number, day in enumerate((date(2015, 1, 9), date(2015, 1, 10)), start=1):
+        start = datetime(day.year, day.month, day.day, 23, tzinfo=UTC)
+        add_game(conn, 2014020000 + number, start.isoformat(), "EDM", "LAK", season=20142015)
+    conn.commit()
+    today = date(2026, 1, 10)
+    assert past_seasons(conn, date(2014, 10, 1), today) == [20242025, 20142015]
+    assert past_seasons(conn, date(2015, 1, 10), today) == [20242025]
+
+
 def _board(game_start: datetime, event_id: str) -> bytes:
     payload = json.loads(fixture("espn/scoreboard_20261103.json"))
     event = copy.deepcopy(payload["events"][0])

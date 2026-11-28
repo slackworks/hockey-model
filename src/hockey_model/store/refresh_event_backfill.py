@@ -21,7 +21,6 @@ import sqlite3
 from datetime import date, timedelta
 
 from hockey_model.game_day import game_day_of, game_day_window
-from hockey_model.game_model.seasons import season_start_year
 from hockey_model.sources.nhl import GameRow
 from hockey_model.store.reads import game_row
 from hockey_model.store.refresh_context import MAX_UNIT_FAILURES, RefreshRun
@@ -32,7 +31,7 @@ from hockey_model.store.refresh_events import (
     read_events,
 )
 from hockey_model.store.source_reads import ESPN_SUMMARY, NHL_PBP, NHL_SHIFTS
-from hockey_model.store.timestamps import iso_utc
+from hockey_model.store.timestamps import iso_utc, parse_iso_utc
 
 # The games of a season whose ESPN summary the backfill reads.
 SAMPLE_SIZE = 150
@@ -88,19 +87,25 @@ def espn_sample(conn: sqlite3.Connection, season: int) -> list[int]:
 
 
 def past_seasons(conn: sqlite3.Connection, first_day: date, today: date) -> list[int]:
-    """Return the seasons from the one of ``first_day`` that are over on ``today``, newest first.
+    """Return the complete seasons that are over on ``today``, newest first.
 
     A season value is the two years joined, as in ``20142015``. A season that is not over gets
     a new regular season game each week, so its sample would change from one run to the next.
+    A season is complete only when its first game is on the Eastern game day ``first_day`` or
+    later: a season that the store holds from the middle would change its sample when a later
+    run reads the earlier part, so the backfill waits until the season is whole. The first day
+    of the store's schedule is ``--backfill-from``, which is no later than opening night in a
+    normal run, so the rule costs a season only when that day is moved forward (#369).
     """
-    first = season_start_year(first_day)
-    rows = conn.execute("SELECT DISTINCT season FROM latest_final_games ORDER BY season DESC")
+    rows = conn.execute(
+        "SELECT season, MIN(start_utc) FROM latest_final_games"
+        " WHERE season IS NOT NULL GROUP BY season ORDER BY season DESC"
+    )
     return [
-        int(s)
-        for (s,) in rows
-        if s is not None
-        and first <= int(s) // 10_000
-        and date(int(s) // 10_000 + 1, SEASON_OVER_MONTH, 1) <= today
+        int(season)
+        for season, start in rows
+        if game_day_of(parse_iso_utc(start)) >= first_day
+        and date(int(season) // 10_000 + 1, SEASON_OVER_MONTH, 1) <= today
     ]
 
 

@@ -9,8 +9,7 @@ from hypothesis import strategies as st
 from refresh_support import FakeClient
 from seeding import add_game
 
-from hockey_model.game_day import game_day_window
-from hockey_model.game_model.seasons import season_start_year
+from hockey_model.game_day import game_day_of, game_day_window
 from hockey_model.sources.nhl_events import pbp_url
 from hockey_model.store.archive import OK, Fetch, record_observation
 from hockey_model.store.db import connect
@@ -112,18 +111,23 @@ SEPTEMBER = st.builds(
 
 @settings(max_examples=150, deadline=None)
 @given(years=SEASONS, first_day=SEPTEMBER, today=JULY)
-def test_a_past_season_is_stored_over_and_not_older_than_the_first_day(
+def test_a_past_season_is_stored_whole_from_the_first_day_and_is_over(
     years: list[int], first_day: date, today: date
 ) -> None:
+    opened: dict[int, datetime] = {}
     with tempfile.TemporaryDirectory() as tmp:
         conn = connect(Path(tmp) / "store.db")
         for year in years:
             code = year * 10_000 + year + 1
-            add_game(conn, year * 1_000_000 + 20_001, f"{year}-11-01T00:00:00+00:00", season=code)
+            started = datetime(year, 11, 1, tzinfo=UTC)
+            opened[code] = started
+            add_game(conn, year * 1_000_000 + 20_001, started.isoformat(), season=code)
         conn.commit()
         found = past_seasons(conn, first_day, today)
         conn.close()
-    stored = {year * 10_000 + year + 1 for year in years}
-    first = season_start_year(first_day)
-    wanted = {s for s in stored if s // 10_000 >= first and date(s // 10_000 + 1, 7, 1) <= today}
+    wanted = {
+        code
+        for code, started in opened.items()
+        if game_day_of(started) >= first_day and date(code // 10_000 + 1, 7, 1) <= today
+    }
     assert found == sorted(wanted, reverse=True)
