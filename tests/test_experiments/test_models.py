@@ -22,13 +22,16 @@ from hockey_model.experiments.looks import MAX_LOOKS
 from hockey_model.experiments.models import (
     IMMUTABLE_FIELDS,
     VALID_STATUSES,
+    ConsumerResult,
     ExperimentRecord,
     HockeyModelError,
+    _Result,
     confirmation_result,
     record_from_text,
     validate_against_schema,
 )
 from hockey_model.experiments.schemas import CHECK_OUTPUT_SCHEMA, EXPERIMENT_SCHEMA
+from hockey_model.experiments.spend import text_sha256
 
 # A valid record for testing.
 _VALID_RECORD_DATA = {
@@ -70,6 +73,31 @@ def _make_record(data: dict | None = None) -> ExperimentRecord:
     """Create a valid record from base data, overridden by data."""
     merged = {**_VALID_RECORD_DATA, **(data or {})}
     return ExperimentRecord.from_dict(merged)
+
+
+def make_consumer_record(**changes: object) -> ExperimentRecord:
+    """Create a valid consumer record, with ``changes`` applied to the base data."""
+    return ExperimentRecord.from_dict({**_VALID_CONSUMER_DATA, **changes})
+
+
+_VALID_CONSUMER_DATA = {
+    "id": "0004-sportsbettr-look",
+    "title": "sportsbettr confirmation look on 2026-27",
+    "hypothesis": "The forecast adds value to the closing price.",
+    "cohort": "consumer",
+    "data_cutoff": "2026-11-27",
+    "consumer": {
+        "repository": "phaedrus1992/sportsbettr",
+        "issue": "https://github.com/phaedrus1992/sportsbettr/issues/1420",
+        "protocol": "p",
+        "protocol_sha256": text_sha256("p"),
+        "game_manifest": "0123456789abcdef 1 2026-10-01T00:00:00Z\n",
+        "game_manifest_sha256": text_sha256("0123456789abcdef 1 2026-10-01T00:00:00Z\n"),
+    },
+    "model_version": "0123456789abcdef",
+    "status": "registered",
+    "result": None,
+}
 
 
 class TestRecordSerialization:
@@ -481,6 +509,41 @@ def test_a_record_round_trips_through_json(games, low, high, folds, with_result)
         }
     )
     assert record_from_text(json.dumps(record.to_dict()), "memory") == record
+
+
+@given(
+    link=st.builds(
+        "https://github.com/phaedrus1992/sportsbettr/issues/{}".format,
+        st.integers(min_value=1, max_value=9999).map(str),
+    ),
+    digest=st.text(alphabet="0123456789abcdef", min_size=64, max_size=64),
+)
+def test_a_consumer_record_round_trips_through_json(link: str, digest: str) -> None:
+    """A consumer result comes back as a ConsumerResult with the same two fields."""
+    record = make_consumer_record(status="promoted", result={"link": link, "sha256": digest})
+    restored = record_from_text(json.dumps(record.to_dict()), "memory")
+    assert isinstance(restored.result, ConsumerResult)
+    assert restored == record
+
+
+class TestConfirmationResult:
+    """Only the games shape reaches a caller that needs the interval."""
+
+    @given(digest=st.text(alphabet="0123456789abcdef", min_size=64, max_size=64))
+    def test_a_consumer_result_yields_no_interval(self, digest: str) -> None:
+        consumer = ConsumerResult(link="https://github.com/o/r/issues/1", sha256=digest)
+        assert confirmation_result(consumer) is None
+
+    @given(games=st.integers(min_value=0, max_value=10_000))
+    def test_a_games_result_comes_back_unchanged(self, games: int) -> None:
+        result = _Result(
+            games=games,
+            difference=0.0,
+            interval=(0.0, 0.001),
+            csv_path="experiments/results/x.csv",
+            csv_hash="a" * 64,
+        )
+        assert confirmation_result(result) is result
 
 
 _DATE_SCHEMA = _object(data_cutoff=EXPERIMENT_SCHEMA["properties"]["data_cutoff"])

@@ -60,18 +60,6 @@ IMMUTABLE_FIELDS = (
     "consumer",
     "model_version",
 )
-# The fields of a consumer record, which are frozen like the fields of a confirmation record.
-# A consumer look is frozen the same way: the games it reads, the protocol it runs, and the
-# model it scores. Only ``status`` and ``result`` may change after registration.
-CONSUMER_FIELDS = (
-    "id",
-    "title",
-    "hypothesis",
-    "cohort",
-    "data_cutoff",
-    "consumer",
-    "model_version",
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -207,8 +195,12 @@ def _typed_fields(data: dict[str, Any]) -> dict[str, Any]:
     if work.get("selection_folds") is not None:
         folds = _as_tuple(work["selection_folds"], "selection_folds")
         work["selection_folds"] = [_as_tuple(f, "selection_folds item") for f in folds]
+    # The schema accepts a null here, and a record that omits the field holds an empty tuple.
+    # Both mean "no candidate feature", so a null becomes the same empty tuple.
     if work.get("candidate_features") is not None:
         work["candidate_features"] = _as_tuple(work["candidate_features"], "candidate_features")
+    else:
+        work["candidate_features"] = ()
     return work
 
 

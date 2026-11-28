@@ -9,7 +9,8 @@ from __future__ import annotations
 import hashlib
 import re
 from collections.abc import Sequence
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from urllib.parse import urlsplit
 
 from hockey_model.experiments.models import (
     SPENDING_COHORTS,
@@ -17,13 +18,13 @@ from hockey_model.experiments.models import (
     ConsumerResult,
     ExperimentRecord,
 )
-from hockey_model.experiments.schemas import DATE_PATTERN, MANIFEST_LINE_PATTERN, VERSION_PATTERN
+from hockey_model.experiments.schemas import DATE_PATTERN, MANIFEST_LINE_PATTERN
 from hockey_model.game_day import game_day_window
 from hockey_model.types import HockeyModelError
 
 _CUTOFF_SHAPE = re.compile(DATE_PATTERN)
 _MANIFEST_LINE = re.compile(MANIFEST_LINE_PATTERN)
-_VERSION = re.compile(VERSION_PATTERN)
+_MANIFEST_START = "%Y-%m-%dT%H:%M:%SZ"
 
 
 def cutoff_instant(record: ExperimentRecord) -> datetime:
@@ -41,12 +42,12 @@ def cutoff_instant(record: ExperimentRecord) -> datetime:
     try:
         closes = game_day_window(date.fromisoformat(record.data_cutoff))[1]
         return closes - timedelta(microseconds=1)
-    except ValueError as exc:
+    except (ValueError, OverflowError) as exc:
         raise HockeyModelError(problem) from exc
 
 
-def latest_data_cutoff(records: Sequence[ExperimentRecord]) -> tuple[datetime, str] | None:
-    """Return the latest cutoff instant of ``records`` and the id that set it, or None.
+def latest_data_cutoff(records: Sequence[ExperimentRecord]) -> datetime | None:
+    """Return the latest cutoff instant of ``records``, or None when none of them spends games.
 
     Only a confirmation or a consumer record spends games, because both read the confirmation
     cohort. An exploration record reads seasons that are already spent, so its cutoff says
@@ -55,13 +56,10 @@ def latest_data_cutoff(records: Sequence[ExperimentRecord]) -> tuple[datetime, s
     look cannot wait to see whether it ran.
     """
     spent = [r for r in records if r.cohort in SPENDING_COHORTS and r.status != STATUS_WITHDRAWN]
-    if not spent:
-        return None
-    instant, record = max(((cutoff_instant(r), r.id) for r in spent), key=lambda pair: pair[0])
-    return instant, record
+    return max((cutoff_instant(r) for r in spent), default=None)
 
 
-def spent_floor(records: Sequence[ExperimentRecord], record_id: str) -> tuple[datetime, str] | None:
+def spent_floor(records: Sequence[ExperimentRecord], record_id: str) -> datetime | None:
     """Return the cutoff floor that the other records set for ``record_id``, or None.
 
     The next look scores only the games after the latest cutoff of every other registered
@@ -100,7 +98,7 @@ def consumer_problems(record: ExperimentRecord) -> list[str]:
             f"consumer.game_manifest_sha256 is {consumer.game_manifest_sha256!r}, but the "
             f"manifest text hashes to {expected!r}; hash the frozen manifest text again"
         )
-    if not consumer.issue.startswith(f"https://github.com/{consumer.repository}/"):
+    if not _in_repository(consumer.issue, consumer.repository):
         problems.append(
             f"consumer.issue {consumer.issue!r} is not an issue or pull request of "
             f"{consumer.repository!r}; give the full URL of the issue in that repository"
@@ -110,11 +108,31 @@ def consumer_problems(record: ExperimentRecord) -> list[str]:
     return problems
 
 
+def _in_repository(url: str, repository: str) -> bool:
+    """Return True when ``url`` names a path inside ``repository`` on github.com.
+
+    A prefix test reads ``https://github.com/o/r/../../other`` as a link into ``o/r``, because
+    the path resolves to another repository. The comparison splits the path instead, so the
+    first two segments must be the repository and no segment may step up a level.
+    """
+    parts = urlsplit(url)
+    if parts.scheme != "https" or parts.hostname != "github.com":
+        return False
+    segments = parts.path.split("/")
+    if len(segments) < 4 or segments[0] != "":
+        return False
+    if ".." in segments or "." in segments:
+        return False
+    return "/".join(segments[1:3]) == repository
+
+
 def _result_problems(result: object, repository: str) -> list[str]:
     """Return why the result of a consumer record does not belong to its own look.
 
     The result is a link and a hash of what the other repository reported. A link that points
     at another repository leaves hockey-model with no record of the look that read the games.
+    The hash names the report, and hockey-model cannot read the other repository, so the link
+    is the only part of the result that this check can verify.
     """
     if result is None:
         return []
@@ -123,7 +141,7 @@ def _result_problems(result: object, repository: str) -> list[str]:
             "a consumer record holds the consumer result, a link and a sha256, not the interval "
             "of a hockey-model run; the other repository scores the games"
         ]
-    if not result.link.startswith(f"https://github.com/{repository}/"):
+    if not _in_repository(result.link, repository):
         return [
             f"result.link {result.link!r} is not in {repository!r}; link the report that the "
             "consumer look wrote in its own repository"
@@ -134,6 +152,7 @@ def _result_problems(result: object, repository: str) -> list[str]:
 def _manifest_problems(manifest: str, model_version: str | None) -> list[str]:
     """Return why a line of the game manifest is malformed or names another model version."""
     problems: list[str] = []
+    seen: dict[str, int] = {}
     for number, line in enumerate(manifest.splitlines(), start=1):
         if not _MANIFEST_LINE.fullmatch(line):
             problems.append(
@@ -141,13 +160,29 @@ def _manifest_problems(manifest: str, model_version: str | None) -> list[str]:
                 "'<model_version> <game_id> <start ISO 8601 UTC>', one game on each line"
             )
             continue
-        version = line.split(" ", 1)[0]
-        if version != model_version or not _VERSION.fullmatch(version):
+        version, game_id, start = line.split(" ")
+        if version != model_version:
             problems.append(
                 f"consumer.game_manifest line {number} names model version {version!r}, but the "
                 f"record names {model_version!r}; the manifest holds the predictions of one "
                 "model version"
             )
+        # The pattern bounds the shape only, so the calendar date and the clock range are
+        # checked here, where the message can name the line and the fix.
+        try:
+            datetime.strptime(start, _MANIFEST_START).replace(tzinfo=UTC)
+        except ValueError:
+            problems.append(
+                f"consumer.game_manifest line {number} has the start {start!r}, which is not a "
+                "real UTC date and time; write the start of a game that a prediction exists for"
+            )
+        if game_id in seen:
+            problems.append(
+                f"consumer.game_manifest line {number} repeats game {game_id}, which line "
+                f"{seen[game_id]} already names; name each game one time"
+            )
+        else:
+            seen[game_id] = number
     if not manifest.strip():
         problems.append(
             "consumer.game_manifest is empty; name each game the consumer frozen a prediction for"

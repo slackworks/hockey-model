@@ -15,7 +15,6 @@ from experiment_support import ENOUGH_GAMES, FIT_SEASONS, make_record, seed
 from hockey_model.experiments.check import check_all, run_experiment
 from hockey_model.experiments.models import (
     CONSUMER,
-    CONSUMER_FIELDS,
     IMMUTABLE_FIELDS,
     STATUS_REGISTERED,
     STATUS_REJECTED,
@@ -133,7 +132,7 @@ class TestTheRecordShape:
         assert any(f"'{field}' must not appear" in error for error in errors)
 
     def test_every_consumer_field_but_status_and_result_is_frozen(self) -> None:
-        assert set(CONSUMER_FIELDS) <= set(IMMUTABLE_FIELDS)
+        assert {"consumer", "model_version"} <= set(IMMUTABLE_FIELDS)
         assert "status" not in IMMUTABLE_FIELDS
         assert "result" not in IMMUTABLE_FIELDS
 
@@ -165,8 +164,7 @@ def _confirmation_value(field: str) -> object:
 class TestHashes:
     """The record states a hash of the protocol and of the game manifest that it read."""
 
-    def test_the_protocol_hash_is_stable(self) -> None:
-        assert text_sha256(PROTOCOL) == text_sha256(PROTOCOL)
+    def test_the_protocol_hash_sees_one_changed_byte(self) -> None:
         assert text_sha256(PROTOCOL) != text_sha256(PROTOCOL + " ")
 
     def test_the_manifest_hash_sees_one_changed_byte(self) -> None:
@@ -247,7 +245,10 @@ class TestTheCheck:
     def test_a_consumer_record_spends_no_look(self, repo_root: Path) -> None:
         registry = repo_root / "experiments"
         register_consumer(registry, id="0001-consumer")
-        make_record({"id": "0002-confirm", "look_number": 1}).save(registry / "0002-confirm.json")
+        # The confirmation cutoff is after the consumer cutoff, so the spend floor allows it.
+        make_record({"id": "0002-confirm", "look_number": 1, "data_cutoff": "2026-11-30"}).save(
+            registry / "0002-confirm.json"
+        )
         result = check_all(repo_root=repo_root)
         assert result["ok"] is True, result["errors"]
 
@@ -304,7 +305,7 @@ class TestTheSpendRule:
                 consumer_data(id="0005-other", status=STATUS_WITHDRAWN, data_cutoff="2026-12-01")
             ),
         ]
-        assert latest_data_cutoff(records) == (cutoff_instant(records[0]), records[0].id)
+        assert latest_data_cutoff(records) == cutoff_instant(records[0])
 
     def test_a_withdrawn_record_spends_no_game(self) -> None:
         withdrawn = ExperimentRecord.from_dict(

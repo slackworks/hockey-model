@@ -6,7 +6,8 @@ from pathlib import Path
 from seeding import add_game, add_goalie, add_goalie_form, add_team_form
 
 from hockey_model.backtest.metrics import MIN_BLOCK_LENGTH, MIN_INDEPENDENT_BLOCKS
-from hockey_model.experiments.models import ExperimentRecord
+from hockey_model.experiments.models import CONSUMER, ExperimentRecord
+from hockey_model.experiments.spend import text_sha256
 
 VALID_RECORD_DATA = {
     "id": "0001-valid",
@@ -30,6 +31,36 @@ VALID_RECORD_DATA = {
 # seasons to fit on before the scored cohort.
 FIT_SEASONS = range(20152016, 20262027, 10001)
 
+CONSUMER_PROTOCOL = "phaedrus1992/sportsbettr@0d0d0d0 docs/design/2026-27-nhl-confirmation.md"
+CONSUMER_VERSION = "0123456789abcdef"
+CONSUMER_MANIFEST = (
+    f"{CONSUMER_VERSION} 2026020001 2026-10-01T00:00:00Z\n"
+    f"{CONSUMER_VERSION} 2026020002 2026-10-02T00:00:00Z\n"
+)
+CONSUMER_ISSUE = "https://github.com/phaedrus1992/sportsbettr/issues/1420"
+CONSUMER_LINK = "https://github.com/phaedrus1992/sportsbettr/issues/1420#issuecomment-1"
+
+VALID_CONSUMER_OBJECT = {
+    "repository": "phaedrus1992/sportsbettr",
+    "issue": CONSUMER_ISSUE,
+    "protocol": CONSUMER_PROTOCOL,
+    "protocol_sha256": text_sha256(CONSUMER_PROTOCOL),
+    "game_manifest": CONSUMER_MANIFEST,
+    "game_manifest_sha256": text_sha256(CONSUMER_MANIFEST),
+}
+
+VALID_CONSUMER_DATA = {
+    "id": "0004-sportsbettr-look",
+    "title": "sportsbettr confirmation look on 2026-27",
+    "hypothesis": "The forecast adds value to the closing price.",
+    "cohort": CONSUMER,
+    "data_cutoff": "2026-11-27",
+    "consumer": VALID_CONSUMER_OBJECT,
+    "model_version": CONSUMER_VERSION,
+    "status": "registered",
+    "result": None,
+}
+
 # The scored cohort of a run needs this many games for a bootstrap interval.
 ENOUGH_GAMES = MIN_INDEPENDENT_BLOCKS * MIN_BLOCK_LENGTH
 
@@ -38,6 +69,21 @@ def make_record(data: dict | None = None) -> ExperimentRecord:
     """Create a valid record from base data, overridden by data."""
     merged = {**VALID_RECORD_DATA, **(data or {})}
     return ExperimentRecord.from_dict(merged)
+
+
+def make_consumer_record(**changes: object) -> ExperimentRecord:
+    """Create a valid consumer record, with ``changes`` applied to the base data.
+
+    The protocol and the manifest carry the hash of their own text, so the record passes the
+    check until a test changes one without the other.
+    """
+    merged = {**VALID_CONSUMER_DATA, **changes}
+    return ExperimentRecord.from_dict(merged)
+
+
+def consumer_object(**changes: object) -> dict:
+    """Return the consumer object of a valid consumer record, with ``changes`` applied."""
+    return {**VALID_CONSUMER_OBJECT, **changes}
 
 
 def register(registry: Path, data: dict | None = None) -> ExperimentRecord:

@@ -15,15 +15,6 @@ from hockey_model.game_model.seasons import SeasonPlan, confirmation_plan, in_co
 from hockey_model.store.reads import LATEST_GAME, final_games_before
 from hockey_model.types import HockeyModelError
 
-__all__ = [
-    "floor_notes",
-    "minimum_games",
-    "plan_for",
-    "require_cohort_size",
-    "require_scored_cohort",
-    "require_spent_games",
-]
-
 
 def plan_for(record: ExperimentRecord, spent_after: datetime | None = None) -> SeasonPlan:
     """Return the plan of a confirmation record, with the interval tail of its look.
@@ -32,8 +23,8 @@ def plan_for(record: ExperimentRecord, spent_after: datetime | None = None) -> S
     cohort then starts after that instant, so the look reads no game that a consumer look or an
     earlier look already reads.
     """
-    cutoff = max(cutoff_instant(record), spent_after or cutoff_instant(record))
-    plan = confirmation_plan(cutoff)
+    own = cutoff_instant(record)
+    plan = confirmation_plan(max(own, spent_after or own))
     return replace(plan, interval_tail=promotion_tail(_look_of(record)))
 
 
@@ -88,15 +79,28 @@ def require_spent_games(
 
 
 def floor_notes(record: ExperimentRecord, plan: SeasonPlan) -> list[str]:
-    """Say so when the confirmation floor moved the first scored season."""
+    """Say so when another record's cutoff moved the start of the scored cohort.
+
+    The note names both causes, because either one alone can move the start: the season floor
+    puts the cohort at a later season, and another spending record's cutoff pushes it later by
+    whole days within the same season.
+    """
+    notes: list[str] = []
+    own = cutoff_instant(record)
     cutoff = plan.cutoff
     natural = season_of(game_day_of(cutoff)) if cutoff is not None else plan.scored[0]
-    if natural == plan.scored[0]:
-        return []
-    return [
-        f"data_cutoff {record.data_cutoff} falls in season {natural}, before the confirmation "
-        f"start; the cohort begins at season {plan.scored[0]}."
-    ]
+    if natural != plan.scored[0]:
+        notes.append(
+            f"data_cutoff {record.data_cutoff} falls in season {natural}, before the confirmation "
+            f"start; the cohort begins at season {plan.scored[0]}."
+        )
+    if cutoff is not None and cutoff > own:
+        notes.append(
+            f"another spending record already reads the games through "
+            f"{cutoff.date().isoformat()}, so the cohort starts after that instant and not after "
+            f"data_cutoff {record.data_cutoff}."
+        )
+    return notes
 
 
 def require_cohort_size(

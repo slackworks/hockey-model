@@ -37,6 +37,7 @@ from hockey_model.experiments.kind import validate_kind
 from hockey_model.experiments.looks import CONFIRMATION, look_problem
 from hockey_model.experiments.models import (
     CONSUMER,
+    STATUS_INCONCLUSIVE,
     STATUS_PROMOTED,
     STATUS_REGISTERED,
     STATUS_REJECTED,
@@ -53,7 +54,11 @@ from hockey_model.experiments.registry import (
     registry_dir,
     results_dir,
 )
-from hockey_model.experiments.registry_checks import registry_errors, registry_notes
+from hockey_model.experiments.registry_checks import (
+    registry_errors,
+    registry_notes,
+    registry_overlaps,
+)
 from hockey_model.experiments.schemas import CHECK_OUTPUT_SCHEMA
 from hockey_model.experiments.spend import spent_floor
 from hockey_model.experiments.status import (
@@ -130,6 +135,7 @@ def check_all(repo_root: Path | None = None) -> CheckOutput:
     results: list[CheckEntry] = []
     ids = list_records(root)
     errors = registry_errors(ids, root)
+    errors.extend(registry_overlaps(lambda record_id: get_record(record_id, root), ids))
 
     for record_id in ids:
         try:
@@ -186,9 +192,9 @@ def run_experiment(
         _check_confirmation_can_run(record)
         _check_look(record, root)
         floor = spent_floor(_all_records(root), record.id)
-        plan = plan_for(record, floor[0] if floor else None)
+        plan = plan_for(record, floor)
         plan_notes = floor_notes(record, plan)
-        require_spent_games(conn, record, floor[0] if floor else None)
+        require_spent_games(conn, record, floor)
         cohort_games = require_cohort_size(conn, record, plan)
     else:
         plan = exploration_plan()
@@ -277,9 +283,10 @@ def _check_status_matches_result(record: ExperimentRecord) -> None:
     """Raise when the status and the result disagree.
 
     A registered or withdrawn record holds no result. A promoted or rejected record holds one.
-    An inconclusive record may lack one, because a run without an interval writes none. These
-    rules hold for every cohort: a consumer record states its result beside ``promoted`` or
-    ``rejected``, because the other repository answers yes or no about the forecast.
+    A confirmation record may be inconclusive with no result, because a run without an
+    interval writes none. These rules hold for every cohort: a consumer record states its
+    result beside ``promoted`` or ``rejected``, because the other repository answers yes or no
+    about the forecast.
     """
     has_result = record.result is not None
     if record.status in {STATUS_REGISTERED, STATUS_WITHDRAWN} and has_result:
@@ -289,6 +296,12 @@ def _check_status_matches_result(record: ExperimentRecord) -> None:
     if record.status in {STATUS_PROMOTED, STATUS_REJECTED} and not has_result:
         raise HockeyModelError(
             f"experiment {record.id!r}: status is {record.status!r} but the record holds no result"
+        )
+    if record.cohort == CONSUMER and record.status == STATUS_INCONCLUSIVE:
+        raise HockeyModelError(
+            f"experiment {record.id!r}: status is 'inconclusive'; a consumer look answers yes or "
+            "no about the forecast, so set the status to 'promoted' or 'rejected' and record the "
+            "link to its report"
         )
 
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from hockey_model.experiments.models import (
     CONSUMER,
+    ConsumerResult,
     ExperimentRecord,
     validate_against_schema,
 )
@@ -36,10 +37,11 @@ def kind_problems(record: ExperimentRecord) -> list[str]:
         if getattr(record, field) is not None
     ]
     problems.extend(
-        f"a {record.cohort} record needs the field {field!r}"
+        f"a {record.cohort} record needs the field {field!r} and a value for it"
         for field in CONFIRMATION_FIELDS
-        if getattr(record, field) is None
+        if getattr(record, field) in (None, ())
     )
+    problems.extend(_result_problems(record))
     return problems
 
 
@@ -58,6 +60,25 @@ def _consumer_problems(record: ExperimentRecord) -> list[str]:
     )
     problems.extend(consumer_problems(record))
     return problems
+
+
+def _result_problems(record: ExperimentRecord) -> list[str]:
+    """Return why the result shape does not belong to the record kind.
+
+    Both directions of the rule are here. The games result is the interval of a hockey-model
+    run, and only a confirmation record earns one. The consumer result is the link and the hash
+    that the other repository reports, and only a consumer record holds one. Without the
+    non-consumer direction, a confirmation record with a consumer result holds no interval, so
+    every check that reads one skips the record without a message.
+    """
+    if record.cohort == CONSUMER or record.result is None:
+        return []
+    if isinstance(record.result, ConsumerResult):
+        return [
+            f"a {record.cohort} record needs the interval of a hockey-model run, not the link "
+            "and the sha256 of a consumer look; a consumer result belongs to a consumer record"
+        ]
+    return []
 
 
 def validate_kind(record: ExperimentRecord) -> None:
