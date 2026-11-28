@@ -526,24 +526,28 @@ def test_a_consumer_record_round_trips_through_json(link: str, digest: str) -> N
     assert restored == record
 
 
-class TestConfirmationResult:
-    """Only the games shape reaches a caller that needs the interval."""
+# Only the games shape reaches a caller that needs the interval.
+# These are module-level functions, not methods: mutmut calls one test twice in one
+# process, and a @given method stops the mutation gate with a differing-executors
+# health check.
 
-    @given(digest=st.text(alphabet="0123456789abcdef", min_size=64, max_size=64))
-    def test_a_consumer_result_yields_no_interval(self, digest: str) -> None:
-        consumer = ConsumerResult(link="https://github.com/o/r/issues/1", sha256=digest)
-        assert confirmation_result(consumer) is None
 
-    @given(games=st.integers(min_value=0, max_value=10_000))
-    def test_a_games_result_comes_back_unchanged(self, games: int) -> None:
-        result = _Result(
-            games=games,
-            difference=0.0,
-            interval=(0.0, 0.001),
-            csv_path="experiments/results/x.csv",
-            csv_hash="a" * 64,
-        )
-        assert confirmation_result(result) is result
+@given(digest=st.text(alphabet="0123456789abcdef", min_size=64, max_size=64))
+def test_a_consumer_result_yields_no_interval(digest: str) -> None:
+    consumer = ConsumerResult(link="https://github.com/o/r/issues/1", sha256=digest)
+    assert confirmation_result(consumer) is None
+
+
+@given(games=st.integers(min_value=0, max_value=10_000))
+def test_a_games_result_comes_back_unchanged(games: int) -> None:
+    result = _Result(
+        games=games,
+        difference=0.0,
+        interval=(0.0, 0.001),
+        csv_path="experiments/results/x.csv",
+        csv_hash="a" * 64,
+    )
+    assert confirmation_result(result) is result
 
 
 _DATE_SCHEMA = _object(data_cutoff=EXPERIMENT_SCHEMA["properties"]["data_cutoff"])
