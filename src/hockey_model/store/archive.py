@@ -228,6 +228,12 @@ def observations_for(
     ]
 
 
+def is_import(conn: sqlite3.Connection, obs_id: int) -> bool:
+    """Return True when an import wrote the observation, and a fetch of this package did not."""
+    found = conn.execute("SELECT 1 FROM observation_imports WHERE obs_id = ?", (obs_id,))
+    return found.fetchone() is not None
+
+
 def observations_for_source(conn: sqlite3.Connection, source: str) -> list[Observation]:
     """Return every observation of ``source`` in fetch order, whatever its key."""
     cursor = conn.execute(

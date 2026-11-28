@@ -483,3 +483,18 @@ def test_the_archive_lists_observations_by_fetch_time_and_not_by_insert_order(
     ):
         assert [o.parser for o in found] == [IMPORT_PARSER, PBP_PARSER]
         assert found[0].obs_id > found[1].obs_id
+
+
+def test_a_rebuild_reads_an_import_whose_stored_parser_is_an_older_version(
+    conn: sqlite3.Connection,
+) -> None:
+    """A bump of the import parser leaves the stored version as it was, and the rebuild copes."""
+    reconciled_game(conn)
+    import_games(
+        conn, [_game(saved_plays(5), datetime(2026, 1, 12, tzinfo=UTC), "2025020710")], IMPORTED
+    )
+    conn.execute("UPDATE observations SET parser = 'sportsbettr_plays:0' WHERE key = '2025020710'")
+    before = conn.execute("SELECT * FROM pbp_events ORDER BY obs_id, event_id").fetchall()
+    report = rebuild_events(conn, NHL_PBP, PBP_PARSER)
+    assert (report.games, report.derived, report.rejected) == (2, 2, 0)
+    assert conn.execute("SELECT * FROM pbp_events ORDER BY obs_id, event_id").fetchall() == before
