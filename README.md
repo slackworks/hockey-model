@@ -342,7 +342,9 @@ It spends games and spends no look, because it does not promote a hockey-model f
 No market price enters hockey-model, so its result is a link to the report in the other repository and a hash of it.
 Its `status` is `promoted` when the forecast added value to the price and `rejected` when it did not.
 It carries no baseline, no primary metric, and no candidate features.
+Its status is never `inconclusive`, because the other repository answers yes or no about the forecast.
 `hockey-model experiments run` refuses a consumer record, because the other repository runs the look.
+The issue, the game manifest, and the result link are checked for their meaning, not only their shape: a start that is not a real UTC date and time is refused, as is a path outside the consumer repository.
 
 Run the registry commands from the repository root.
 The records live in `experiments/`, relative to the working directory. The schema

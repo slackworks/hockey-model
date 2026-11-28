@@ -122,7 +122,9 @@ The `consumer` kind holds these fields in place of the confirmation fields:
 
 Each line of the game manifest is `<model_version> <game_id> <ISO start>`.
 The check refuses a line of another model version, because the look scores one model build.
-The check also refuses a manifest whose text does not match its hash, a protocol whose text does not match its hash, and an issue in another repository.
+The check also refuses a start that is not a real UTC date and time, and a game id that another line already names.
+The check refuses a manifest whose text does not match its hash, a protocol whose text does not match its hash, and an issue in another repository.
+The issue and the result link MUST name a path inside the consumer repository, so a path that steps up a level with `..` or with `%2e%2e` is refused.
 
 A consumer look spends games and spends no look, because it does not promote a hockey-model feature.
 The checker does not count it in `look_number`, and `MAX_LOOKS` does not bound it.
@@ -134,7 +136,9 @@ The link MUST be in the consumer repository, because the other repository writes
 `promoted` means the forecast added value to the price, and `rejected` means it did not.
 A registered or withdrawn consumer record holds no result.
 The checker cannot recompute that status, because the interval lives in the other repository.
+A consumer record cannot be `inconclusive`, because the other repository answers yes or no about the forecast.
 `hockey-model experiments run` refuses a consumer record and names the repository that runs it.
+A result of the games shape is refused on a consumer record, and a result of the consumer shape is refused on every other cohort, so the result shape matches the kind of its record.
 
 ## Power rule
 A run is inconclusive when the half-width of its interval is above the absolute `expected_effect`, even when the upper end lies below zero.
