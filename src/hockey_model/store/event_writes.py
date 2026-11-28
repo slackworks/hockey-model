@@ -8,7 +8,7 @@ bytes. Design: docs/design/pbp-shift-dataset.md
 import sqlite3
 
 from hockey_model.sources.espn_summary import SUMMARY_PARSER, EspnSummary
-from hockey_model.sources.nhl_events import PBP_PARSER, PbpRows
+from hockey_model.sources.nhl_events import PbpRows
 from hockey_model.sources.nhl_shifts import SHIFTS_PARSER, ShiftRows
 
 
@@ -48,7 +48,7 @@ def write_pbp(conn: sqlite3.Connection, obs_id: int, rows: PbpRows) -> None:
                 e.home_score,
                 e.away_score,
                 rows.game_state,
-                PBP_PARSER,
+                rows.parser,
             )
             for e in rows.events
         ],

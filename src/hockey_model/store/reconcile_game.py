@@ -267,12 +267,16 @@ class ReconcileReport:
 
 
 def _game_ids(conn: sqlite3.Connection) -> tuple[list[int], list[str]]:
-    """Return the game ids of the event observations, and a line for each key that is not one."""
+    """Return the game ids of the event observations, and a line for each key that is not one.
+
+    An import holds no roster and cannot reconcile, so it does not name a game by itself. A game
+    with an import and a native shift chart is still listed, and its skip note says what is missing.
+    """
     ids: set[int] = set()
     bad: list[str] = []
     found = conn.execute(
         "SELECT obs_id, source, key FROM observations WHERE source IN (?, ?) AND key IS NOT NULL"
-        " ORDER BY obs_id",
+        " AND obs_id NOT IN (SELECT obs_id FROM observation_imports) ORDER BY obs_id",
         (NHL_PBP, NHL_SHIFTS),
     )
     for obs_id, source, key in found:

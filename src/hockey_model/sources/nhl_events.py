@@ -7,7 +7,7 @@ Design: docs/design/pbp-shift-dataset.md
 
 import math
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from hockey_model.sources.http import HttpClient
@@ -85,14 +85,15 @@ class RosterSpot:
 
 @dataclass(frozen=True, slots=True)
 class PbpRows:
-    """The events and the roster of one game."""
+    """The events and the roster of one game. ``home`` and ``away`` are None when unknown."""
 
     game_id: int
-    home: str
-    away: str
+    home: str | None
+    away: str | None
     game_state: str
     roster: tuple[RosterSpot, ...]
     events: tuple[EventRow, ...]
+    parser: str = PBP_PARSER
 
 
 def clock_seconds(value: object, where: str, *, limit: int = PERIOD_SECONDS) -> int:
@@ -180,7 +181,9 @@ def _optional_number(details: Mapping[str, object], key: str, where: str) -> flo
     return float(value)
 
 
-def _direction(play: Mapping[str, object], owner: str | None, home: str, where: str) -> int | None:
+def _direction(
+    play: Mapping[str, object], owner: str | None, home: str | None, where: str
+) -> int | None:
     """Return +1 when the owner attacks toward positive x, -1 when toward negative x.
 
     The feed names the side that the home team defends. The home team attacks the other side.
@@ -215,7 +218,12 @@ def _period(play: Mapping[str, object], where: str) -> tuple[int, str]:
     return number, kind
 
 
-def _parse_event(raw: object, codes: Mapping[int, str], home: str) -> EventRow:
+def parse_event(raw: object, codes: Mapping[int, str] | None, home: str | None) -> EventRow:
+    """Return one play of the feed.
+
+    ``codes`` maps the team ids of the game to team codes. With ``None`` that map is not known,
+    so the owner team and the attack direction stay unknown and are never guessed.
+    """
     play = as_mapping(SOURCE, raw, "a play")
     event_id = bounded_int(SOURCE, play, "eventId", "a play")
     where = f"play {event_id}"
@@ -225,9 +233,9 @@ def _parse_event(raw: object, codes: Mapping[int, str], home: str) -> EventRow:
     raw_details = play.get("details")
     details = {} if raw_details is None else as_mapping(SOURCE, raw_details, f"{where} details")
     owner_id = _optional_int(details, "eventOwnerTeamId", where)
-    if owner_id is not None and owner_id not in codes:
+    if owner_id is not None and codes is not None and owner_id not in codes:
         raise SourceParseError(SOURCE, f"{where} names unknown team id {owner_id}")
-    owner = None if owner_id is None else codes[owner_id]
+    owner = None if owner_id is None or codes is None else codes[owner_id]
     situation = play.get("situationCode")
     if situation is not None and (
         not isinstance(situation, str) or _SITUATION.fullmatch(situation) is None
@@ -256,6 +264,15 @@ def _parse_event(raw: object, codes: Mapping[int, str], home: str) -> EventRow:
     )
 
 
+def check_unique(events: Sequence[EventRow], where: str) -> None:
+    """Raise a named error when two events of one game share an event id."""
+    seen: set[int] = set()
+    for event in events:
+        if event.event_id in seen:
+            raise SourceParseError(SOURCE, f"{where} lists event {event.event_id} twice")
+        seen.add(event.event_id)
+
+
 def parse_pbp(payload: object, game_id: int) -> PbpRows:
     """Return the roster and the events of the play-by-play of game ``game_id``.
 
@@ -273,12 +290,8 @@ def parse_pbp(payload: object, game_id: int) -> PbpRows:
     plays = as_list(SOURCE, field(SOURCE, top, "plays", where), f"{where} plays")
     if not plays:
         raise SourcePendingError(SOURCE, f"{where} lists no play; the game may not have started")
-    events = [_parse_event(raw, codes, home) for raw in plays]
-    seen: set[int] = set()
-    for event in events:
-        if event.event_id in seen:
-            raise SourceParseError(SOURCE, f"{where} lists event {event.event_id} twice")
-        seen.add(event.event_id)
+    events = [parse_event(raw, codes, home) for raw in plays]
+    check_unique(events, where)
     roster = tuple(_roster(top, codes, where))
     return PbpRows(game_id, home, away, state, roster, tuple(events))
 

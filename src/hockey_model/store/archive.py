@@ -194,7 +194,9 @@ def observation_of(conn: sqlite3.Connection, obs_id: int) -> Observation:
 def observations_for(
     conn: sqlite3.Connection, source: str, key: str | None, *, before: datetime | None = None
 ) -> list[Observation]:
-    """Return the observations of ``source`` and ``key`` in fetch order.
+    """Return the observations of ``source`` and ``key`` in fetch order, then insert order.
+
+    An import can insert an old fetch after a newer one, so the fetch time orders the list.
 
     ``before`` keeps the observations that came before one instant, so a caller can read the
     record as it stood at that time.
@@ -207,7 +209,7 @@ def observations_for(
     if before is not None:
         query += " AND fetched_at < ?"
         params.append(iso_utc(before))
-    query += " ORDER BY obs_id"
+    query += " ORDER BY fetched_at, obs_id"
     return [
         Observation(
             int(obs_id),
@@ -226,9 +228,16 @@ def observations_for(
     ]
 
 
+def is_import(conn: sqlite3.Connection, obs_id: int) -> bool:
+    """Return True when an import wrote the observation, and a fetch of this package did not."""
+    found = conn.execute("SELECT 1 FROM observation_imports WHERE obs_id = ?", (obs_id,))
+    return found.fetchone() is not None
+
+
 def observations_for_source(conn: sqlite3.Connection, source: str) -> list[Observation]:
     """Return every observation of ``source`` in fetch order, whatever its key."""
     cursor = conn.execute(
-        "SELECT obs_id FROM observations WHERE source = ? ORDER BY obs_id", (source,)
+        "SELECT obs_id FROM observations WHERE source = ? ORDER BY fetched_at, obs_id",
+        (source,),
     )
     return [observation_of(conn, int(obs_id)) for (obs_id,) in cursor.fetchall()]

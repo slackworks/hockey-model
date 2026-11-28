@@ -46,11 +46,13 @@ def reads_due(
 
     A game is due when a revisit time has passed and the newest good read of its ``source`` is
     older than that time. A game with no good read is not a revisit: the first read covers it.
+    An import is no good read, so the first read covers a game that only an import holds.
     """
     cursor = conn.execute(
         "SELECT g.game_id, g.start_utc, MAX(o.fetched_at) FROM latest_final_games g"
         " JOIN observations o ON o.source = ? AND o.key = CAST(g.game_id AS TEXT)"
-        " AND o.status = 'ok' GROUP BY g.game_id, g.start_utc",
+        " AND o.status = 'ok' AND o.obs_id NOT IN (SELECT obs_id FROM observation_imports)"
+        " GROUP BY g.game_id, g.start_utc",
         (source,),
     )
     due: list[tuple[datetime, int]] = []

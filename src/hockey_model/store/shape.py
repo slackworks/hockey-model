@@ -59,6 +59,7 @@ REQUIREMENTS: tuple[Requirement, ...] = (
     Requirement(11, "pbp_roster", "position", False),
     Requirement(12, "stints", "stint", False),
     Requirement(12, "event_status", "status", False),
+    Requirement(13, "observation_imports", "source_time", False),
 )
 # The shape before the first requirement, which is the first schema this package wrote. A store
 # with no schema_version row is refused before this module runs.

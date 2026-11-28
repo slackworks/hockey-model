@@ -1,8 +1,9 @@
-"""The ``store`` command group: ``upgrade``, ``rebuild``, ``reconcile``, and list ``gaps``."""
+"""The ``store`` command group: ``upgrade``, ``rebuild``, ``reconcile``, imports, ``gaps``."""
 
 import argparse
 import sqlite3
 from collections.abc import Callable
+from contextlib import closing
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
@@ -11,6 +12,8 @@ from hockey_model.live_gaps import live_gap_report
 from hockey_model.store.db import StoreError, connect
 from hockey_model.store.rebuild import rebuild_source
 from hockey_model.store.reconcile_game import reconcile_games
+from hockey_model.store.sportsbettr_import import import_games
+from hockey_model.store.sportsbettr_source import read_source
 from hockey_model.store.upgrade import upgrade_store
 
 
@@ -54,6 +57,20 @@ def add_store_group(add_parser: Callable[..., argparse.ArgumentParser]) -> None:
     _add_db(reconcile, "store file to read and write; default is HOCKEY_MODEL_DB")
     reconcile.add_argument(
         "--game", type=int, default=None, help="one NHL game id; the default is every game"
+    )
+    imported = sub.add_parser(
+        "import-sportsbettr",
+        help="import the plays that a sportsbettr store kept, with their original fetch times; "
+        "the source store is opened read-only",
+    )
+    _add_db(imported, "store file to write; default is HOCKEY_MODEL_DB")
+    imported.add_argument(
+        "--from",
+        dest="source_path",
+        required=True,
+        metavar="PATH",
+        help="the data/cache.db file of sportsbettr; stop its refresh first, or pass a copy "
+        'made with `sqlite3 data/cache.db ".backup /path/copy.db"`',
     )
     gaps = sub.add_parser(
         "gaps", help="list the feeds that are known gaps, as JSON, and say which are too old"
@@ -116,6 +133,22 @@ def _reconcile(args: argparse.Namespace, db_path: Path) -> tuple[object, int]:
     return asdict(report), 1 if report.failed or named_and_skipped else 0
 
 
+def _import_sportsbettr(args: argparse.Namespace, db_path: Path) -> tuple[object, int]:
+    if not db_path.is_file():
+        raise StoreError(
+            f"store import-sportsbettr: there is no store file at {str(db_path)!r}; set "
+            "HOCKEY_MODEL_DB or pass --db, and run `hockey-model store upgrade` first"
+        )
+    source = Path(args.source_path)
+    conn: sqlite3.Connection = connect(db_path)
+    try:
+        with closing(read_source(source)) as games:
+            report = import_games(conn, games, datetime.now(UTC), str(source))
+    finally:
+        conn.close()
+    return asdict(report), 1 if report.refused or report.skipped else 0
+
+
 def run_store_group(args: argparse.Namespace, db_path: Path) -> tuple[object, int]:
     """Run a ``store`` subcommand and return its JSON payload and exit code."""
     if args.store_command == "upgrade":
@@ -124,10 +157,12 @@ def run_store_group(args: argparse.Namespace, db_path: Path) -> tuple[object, in
         return _rebuild(args, db_path)
     if args.store_command == "reconcile":
         return _reconcile(args, db_path)
+    if args.store_command == "import-sportsbettr":
+        return _import_sportsbettr(args, db_path)
     if args.store_command == "gaps":
         return _gaps(args, db_path)
     raise StoreError(
         "store: name a subcommand, such as `hockey-model store upgrade`, "
-        "`hockey-model store rebuild`, `hockey-model store reconcile`, or "
-        "`hockey-model store gaps --live`"
+        "`hockey-model store rebuild`, `hockey-model store reconcile`, "
+        "`hockey-model store import-sportsbettr`, or `hockey-model store gaps --live`"
     )

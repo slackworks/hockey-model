@@ -205,11 +205,19 @@ EVENT_TABLES = (
 )
 
 
+IMPORT_TABLES = ("observation_imports",)
 STINT_TABLES = ("event_status", "stints")
 
 
+def drop_import_tables(conn: sqlite3.Connection) -> None:
+    """Remove the table that the 12->13 step adds, so a store can pass for version 12."""
+    for table in IMPORT_TABLES:
+        conn.execute(f"DROP TABLE IF EXISTS {table}")
+
+
 def drop_stint_tables(conn: sqlite3.Connection) -> None:
-    """Remove the tables that the 11->12 step adds, so a store can pass for version 11."""
+    """Remove the tables that the 11->12 and 12->13 steps add, so a store passes for 11."""
+    drop_import_tables(conn)
     for table in STINT_TABLES:
         conn.execute(f"DROP TABLE IF EXISTS {table}")
 
