@@ -54,8 +54,9 @@ def _fetch(event_id: str, game_id: int, client: HttpClient) -> Writer:
 class _EspnRead:
     """The state of one read of ESPN summaries: the scoreboards read so far and the failures."""
 
-    def __init__(self, run: RefreshRun) -> None:
+    def __init__(self, run: RefreshRun, *, settled: bool = False) -> None:
         self.run = run
+        self.settled = settled
         self.gaps = run.skipped(ESPN_SUMMARY) | run.skipped(ESPN_EVENTS)
         self.boards: dict[date, Board] = {}
         self.unmatched: list[int] = []
@@ -117,7 +118,12 @@ class _EspnRead:
             self.skipped[WAIT] += 1
             return
         unit, reading = event_unit(
-            run, ESPN_SUMMARY, game_id, SUMMARY_PARSER, partial(_fetch, event_id, game_id)
+            run,
+            ESPN_SUMMARY,
+            game_id,
+            SUMMARY_PARSER,
+            partial(_fetch, event_id, game_id),
+            settled=self.settled,
         )
         before = run.unpublished
         ok = run.attempt(ESPN_SUMMARY, url, unit, reading)
@@ -144,15 +150,16 @@ class _EspnRead:
             )
 
 
-def read_espn(run: RefreshRun, games: Sequence[GameRow]) -> bool:
+def read_espn(run: RefreshRun, games: Sequence[GameRow], *, settled: bool = False) -> bool:
     """Read the ESPN summary of each game in ``games``. Each game is its own unit.
 
     The read stops after three failed units in a row, and when the time budget is spent. A day
     whose scoreboard is a known gap, or failed a day ago or less, is not asked for. A game that
     the scoreboard of its day does not list is named in one note, and it is no failure.
+    ``settled`` is True for games that ended long ago, so an empty summary counts toward a gap.
     Return True when the read stopped before the last game.
     """
-    state = _EspnRead(run)
+    state = _EspnRead(run, settled=settled)
     stopped = False
     for index, game in enumerate(games):
         if must_stop(run, ESPN_SUMMARY, state.failures, len(games) - index):

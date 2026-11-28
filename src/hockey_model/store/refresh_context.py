@@ -183,8 +183,9 @@ class RefreshRun:
 
         ``reading.expected_absence`` takes the failure and returns a note when the failure is a
         resource that does not exist yet. The note replaces the error, and no failed read is
-        stored, so the absence never becomes a known gap. The request still writes its
-        observation, with the status of the failure. The next refresh tries the unit again.
+        stored, so the absence never becomes a known gap, unless ``reading.settled`` is set.
+        The request still writes its observation, with the status of the failure. The next
+        refresh tries the unit again.
         The return value is False for an expected absence too, so a caller that counts failures
         counts it, and the callback must name one file only.
         """
@@ -218,6 +219,8 @@ class RefreshRun:
                 # the failed read and the error are absent, so the absence never becomes a gap.
                 with self.conn:
                     self._observe(capture, recorded.records, exc)
+                    if reading.settled:
+                        record_failed_read(self.conn, source, url, stamp, exc)
                     self._after_failure(reading)
                 self.notes.append(absent)
                 return False

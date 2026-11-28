@@ -132,7 +132,7 @@ def _read_samples(run: RefreshRun, first_day: date) -> None:
         games = [game_row(run.conn, g) for g in _unread_summaries(run, sample)] if sample else []
         found = [game for game in games if game is not None]
         with run.step(ESPN_SUMMARY, f"season-{season}", len(found)):
-            stopped = read_espn(run, found)
+            stopped = read_espn(run, found, settled=True)
         if stopped:
             run.notes.append(f"{ESPN_SUMMARY}: {left - 1} later season(s) not tried")
             return
@@ -149,7 +149,7 @@ def event_backfill(run: RefreshRun) -> None:
         for source in (NHL_PBP, NHL_SHIFTS):
             waiting = unread_before_window(run, source, first_day)
             with run.step(source, "backfill", len(waiting)):
-                read_events(run, source, waiting)
+                read_events(run, source, waiting, settled=True)
         _read_samples(run, first_day)
     run.events_unread = count_unread(run)
     if first_day is not None:

@@ -19,6 +19,7 @@ from seeding import add_game
 from hockey_model.game_day import game_day_of
 from hockey_model.sources.errors import SourceError
 from hockey_model.sources.espn_events import scoreboard_url
+from hockey_model.sources.espn_summary import summary_url
 from hockey_model.sources.nhl_events import pbp_url
 from hockey_model.sources.nhl_shifts import shifts_url
 from hockey_model.sources.sportsbettr_plays import IMPORT_PARSER
@@ -135,18 +136,72 @@ def test_a_game_from_before_the_first_day_is_left_alone(conn: sqlite3.Connection
     assert run.events_unread == {NHL_PBP: 1, NHL_SHIFTS: 1}
 
 
-def test_a_game_with_an_empty_feed_is_read_again_by_each_backfill(conn: sqlite3.Connection) -> None:
-    _game(conn, 2024020500, OLD)
+def _empty_pbp(game_id: int) -> dict[str, bytes | Exception]:
     empty = json.loads(fixture("nhl/pbp_2025020709.json"))
-    empty["id"], empty["plays"] = 2024020500, []
-    served: dict[str, bytes | Exception] = {pbp_url(2024020500): json.dumps(empty).encode()}
-    first, second = FakeClient(served), FakeClient(served)
-    _run(conn, first)
-    run = _run(conn, second, NOW + timedelta(hours=1))
-    assert first.urls.count(pbp_url(2024020500)) == 1
-    assert second.urls.count(pbp_url(2024020500)) == 1
-    assert run.errors == []
-    assert run.events_unread[NHL_PBP] == 1
+    empty["id"], empty["plays"] = game_id, []
+    return {pbp_url(game_id): json.dumps(empty).encode()}
+
+
+def test_an_old_game_with_an_empty_feed_becomes_a_known_gap_after_two_reads(
+    conn: sqlite3.Connection,
+) -> None:
+    _game(conn, 2024020500, OLD)
+    served = _empty_pbp(2024020500)
+    clients = [FakeClient(served) for _ in range(4)]
+    _run(conn, clients[0])
+    soon = _run(conn, clients[1], NOW + timedelta(hours=1))
+    second = _run(conn, clients[2], NOW + timedelta(days=2))
+    third = _run(conn, clients[3], NOW + timedelta(days=4))
+    asked = [client.urls.count(pbp_url(2024020500)) for client in clients]
+    assert asked == [1, 0, 1, 0]
+    assert any("two such reads make a known gap" in note for note in second.notes)
+    assert soon.errors == second.errors == third.errors == []
+    assert third.events_unread[NHL_PBP] == 1
+
+
+def test_an_empty_feed_does_not_stop_the_read_of_the_games_after_it(
+    conn: sqlite3.Connection,
+) -> None:
+    ids = [2024020500 + number for number in range(5)]
+    for number, game_id in enumerate(ids):
+        _game(conn, game_id, OLD - timedelta(days=number))
+    served: dict[str, bytes | Exception] = {}
+    for game_id in ids[:4]:
+        served.update(_empty_pbp(game_id))
+    client = FakeClient(served)
+    run = _run(conn, client)
+    assert pbp_url(ids[4]) in client.urls
+    assert not any("stopped after" in note for note in run.notes)
+
+
+def test_a_game_of_the_plain_window_with_an_empty_feed_is_never_a_gap(
+    conn: sqlite3.Connection,
+) -> None:
+    recent = NOW - timedelta(days=2)
+    _game(conn, 2024020500, recent)
+    served = _empty_pbp(2024020500)
+    for days in (0, 2, 4, 6):
+        client = FakeClient(served)
+        events(RefreshRun(conn, client, NOW + timedelta(days=days)))
+        assert client.urls.count(pbp_url(2024020500)) == 1
+
+
+def test_an_old_summary_with_no_skaters_becomes_a_known_gap(conn: sqlite3.Connection) -> None:
+    _season(conn, 20242025, 1)
+    start = datetime.fromisoformat(conn.execute("SELECT start_utc FROM games").fetchone()[0])
+    served: dict[str, bytes | Exception] = {
+        scoreboard_url(game_day_of(start)): _board(start, "401800001")
+    }
+    summary = json.loads(fixture("espn/summary_401803060.json"))
+    summary["header"]["id"] = "401800001"
+    for side in summary["boxscore"]["players"]:
+        side["statistics"] = []
+    url = summary_url("401800001")
+    served[url] = json.dumps(summary).encode()
+    clients = [FakeClient(served) for _ in range(3)]
+    for client, days in zip(clients, (0, 2, 4), strict=True):
+        _run(conn, client, datetime(2026, 1, 10, tzinfo=UTC) + timedelta(days=days))
+    assert [client.urls.count(url) for client in clients] == [1, 1, 0]
 
 
 def _gap(conn: sqlite3.Connection) -> None:
@@ -384,11 +439,11 @@ def test_a_fault_of_the_event_backfill_does_not_stop_the_live_feeds(
 
 def _refuse_every_scoreboard(conn: sqlite3.Connection) -> dict[str, bytes | Exception]:
     refusal = SourceError("espn", "u", "HTTP 503")
-    days = {game_day_of(datetime.fromisoformat(row[0])) for row in conn.execute(_STARTS)}
+    days = {
+        game_day_of(datetime.fromisoformat(row[0]))
+        for row in conn.execute("SELECT start_utc FROM games")
+    }
     return {scoreboard_url(day): refusal for day in days}
-
-
-_STARTS = "SELECT start_utc FROM games"
 
 
 def test_a_refusing_scoreboard_host_stops_the_sample_for_every_season(
