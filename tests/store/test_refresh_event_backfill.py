@@ -32,7 +32,6 @@ from hockey_model.store.refresh_event_backfill import (
     espn_sample,
     event_backfill,
     past_seasons,
-    season_start_year,
 )
 from hockey_model.store.refresh_events import events
 from hockey_model.store.source_reads import ESPN_SUMMARY, NHL_PBP, NHL_SHIFTS
@@ -314,15 +313,8 @@ def test_a_season_is_sampled_only_when_it_is_over(conn: sqlite3.Connection) -> N
         _season(conn, season, 2)
     today = date(2026, 1, 10)
     assert past_seasons(conn, FIRST_DAY, today) == [20242025, 20142015]
-    assert past_seasons(conn, FIRST_DAY, date(2026, 9, 1)) == [20252026, 20242025, 20142015]
-
-
-@pytest.mark.parametrize(
-    ("day", "year"),
-    [(date(2026, 8, 31), 2025), (date(2026, 9, 1), 2026), (date(2026, 12, 31), 2026)],
-)
-def test_the_season_starts_in_september(day: date, year: int) -> None:
-    assert season_start_year(day) == year
+    assert past_seasons(conn, FIRST_DAY, date(2026, 6, 30)) == [20242025, 20142015]
+    assert past_seasons(conn, FIRST_DAY, date(2026, 7, 1)) == [20252026, 20242025, 20142015]
 
 
 def _board(game_start: datetime, event_id: str) -> bytes:

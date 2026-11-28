@@ -20,6 +20,7 @@ import sqlite3
 from datetime import UTC, date, datetime, time, timedelta
 
 from hockey_model.game_day import game_day_of
+from hockey_model.game_model.seasons import season_start_year
 from hockey_model.store.reads import game_row
 from hockey_model.store.refresh_context import RefreshRun
 from hockey_model.store.refresh_espn import read_espn
@@ -34,14 +35,9 @@ from hockey_model.store.timestamps import iso_utc
 # The games of a season whose ESPN summary the backfill reads.
 SAMPLE_SIZE = 150
 REGULAR_SEASON = 2
-# The NHL regular season starts in October and the preseason in September, so a season that began
-# in an earlier year than the year of this month is over.
-SEASON_START_MONTH = 9
-
-
-def season_start_year(day: date) -> int:
-    """Return the year in which the season of ``day`` began."""
-    return day.year if day.month >= SEASON_START_MONTH else day.year - 1
+# The regular season ends in April, so no regular season game of a season changes once its end
+# year reaches this month.
+SEASON_OVER_MONTH = 7
 
 
 def _window_start(run: RefreshRun) -> str:
@@ -96,14 +92,20 @@ def espn_sample(conn: sqlite3.Connection, season: int) -> list[int]:
 
 
 def past_seasons(conn: sqlite3.Connection, first_day: date, today: date) -> list[int]:
-    """Return the seasons from the one of ``first_day`` that ended before ``today``, newest first.
+    """Return the seasons from the one of ``first_day`` that are over on ``today``, newest first.
 
-    A season value is the two years joined, as in ``20142015``. A season that has not ended gets
-    a new game each week, so its sample would change from one run to the next.
+    A season value is the two years joined, as in ``20142015``. A season that is not over gets
+    a new regular season game each week, so its sample would change from one run to the next.
     """
-    first, current = season_start_year(first_day), season_start_year(today)
+    first = season_start_year(first_day)
     rows = conn.execute("SELECT DISTINCT season FROM latest_final_games ORDER BY season DESC")
-    return [int(s) for (s,) in rows if s is not None and first <= int(s) // 10_000 < current]
+    return [
+        int(s)
+        for (s,) in rows
+        if s is not None
+        and first <= int(s) // 10_000
+        and date(int(s) // 10_000 + 1, SEASON_OVER_MONTH, 1) <= today
+    ]
 
 
 def _unread_summaries(run: RefreshRun, sample: list[int]) -> list[int]:
