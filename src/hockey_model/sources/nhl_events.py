@@ -7,7 +7,7 @@ Design: docs/design/pbp-shift-dataset.md
 
 import math
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from hockey_model.sources.http import HttpClient
@@ -85,11 +85,11 @@ class RosterSpot:
 
 @dataclass(frozen=True, slots=True)
 class PbpRows:
-    """The events and the roster of one game."""
+    """The events and the roster of one game. ``home`` and ``away`` are None when unknown."""
 
     game_id: int
-    home: str
-    away: str
+    home: str | None
+    away: str | None
     game_state: str
     roster: tuple[RosterSpot, ...]
     events: tuple[EventRow, ...]
@@ -263,6 +263,15 @@ def parse_event(raw: object, codes: Mapping[int, str] | None, home: str | None) 
     )
 
 
+def check_unique(events: Sequence[EventRow], where: str) -> None:
+    """Raise a named error when two events of one game share an event id."""
+    seen: set[int] = set()
+    for event in events:
+        if event.event_id in seen:
+            raise SourceParseError(SOURCE, f"{where} lists event {event.event_id} twice")
+        seen.add(event.event_id)
+
+
 def parse_pbp(payload: object, game_id: int) -> PbpRows:
     """Return the roster and the events of the play-by-play of game ``game_id``.
 
@@ -281,11 +290,7 @@ def parse_pbp(payload: object, game_id: int) -> PbpRows:
     if not plays:
         raise SourcePendingError(SOURCE, f"{where} lists no play; the game may not have started")
     events = [parse_event(raw, codes, home) for raw in plays]
-    seen: set[int] = set()
-    for event in events:
-        if event.event_id in seen:
-            raise SourceParseError(SOURCE, f"{where} lists event {event.event_id} twice")
-        seen.add(event.event_id)
+    check_unique(events, where)
     roster = tuple(_roster(top, codes, where))
     return PbpRows(game_id, home, away, state, roster, tuple(events))
 

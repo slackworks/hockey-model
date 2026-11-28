@@ -80,6 +80,7 @@ SHARDS: tuple[tuple[str, ...], ...] = (
         "backtest.golden",
         "stints",
         "reconcile",
+        "sources.sportsbettr_plays",
     ),
 )
 
