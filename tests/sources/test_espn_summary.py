@@ -13,7 +13,11 @@ from hockey_model.sources.espn_summary import (
     summary_url,
 )
 from hockey_model.sources.http import HttpClient
-from hockey_model.sources.shape_errors import SourceParseError, SourceShapeError
+from hockey_model.sources.shape_errors import (
+    SourceParseError,
+    SourcePendingError,
+    SourceShapeError,
+)
 
 FIXTURE = Path(__file__).parent.parent / "fixtures" / "espn" / "summary_401803060.json"
 EVENT = "401803060"
@@ -117,7 +121,24 @@ def test_a_summary_with_no_skater_is_a_named_error() -> None:
     payload = load()
     for side in payload["boxscore"]["players"]:
         side["statistics"] = [g for g in side["statistics"] if g["name"] == "goalies"]
-    with pytest.raises(SourceParseError, match="lists no skater"):
+    with pytest.raises(SourceParseError, match="lists no skater") as caught:
+        parse_summary(payload, EVENT)
+    # Stat groups exist and none holds skaters, so the format changed. The box score is there.
+    assert not isinstance(caught.value, SourcePendingError)
+
+
+def test_a_summary_with_empty_statistics_is_not_published_yet() -> None:
+    payload = load()
+    for side in payload["boxscore"]["players"]:
+        side["statistics"] = []
+    with pytest.raises(SourcePendingError, match="lists no skater"):
+        parse_summary(payload, EVENT)
+
+
+def test_a_summary_with_no_team_entry_is_not_published_yet() -> None:
+    payload = load()
+    payload["boxscore"]["players"] = []
+    with pytest.raises(SourcePendingError, match="lists no skater"):
         parse_summary(payload, EVENT)
 
 

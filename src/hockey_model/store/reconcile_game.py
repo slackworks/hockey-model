@@ -135,7 +135,10 @@ def _espn_check(conn: sqlite3.Connection, inputs: GameInputs) -> CheckResult:
         (ESPN_SUMMARY, str(inputs.game_id), OK, SHAPE_ERROR),
     ).fetchone()
     if newest is None:
-        skipped = {"skipped": "no ESPN summary is stored for the game"}
+        skipped = {
+            "skipped": "no ESPN summary is stored for the game, because no ESPN event matched it "
+            "or the summary is not read yet"
+        }
         return CheckResult("espn_teams", True, skipped)
     teams = conn.execute(
         "SELECT DISTINCT team FROM espn_skater_toi WHERE obs_id = ?", (newest[0],)
@@ -226,6 +229,9 @@ def reconcile_game(conn: sqlite3.Connection, game_id: int, now: datetime) -> Gam
     try:
         built = build_game_stints(conn, game_id)
         if built is None:
+            # No pair of good reads: the rows of an older pair describe a pair that the views
+            # no longer serve, so they go.
+            forget_game(conn, game_id)
             return None
         inputs = built.inputs
         results = _checks(conn, built, inputs)

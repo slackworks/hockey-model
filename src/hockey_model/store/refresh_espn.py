@@ -1,0 +1,171 @@
+"""The ESPN summary step of a refresh: skater time on ice of final games (#35, #367).
+
+A game needs the ESPN event id. An earlier read of the summary of the game names it. Otherwise
+the scoreboard of its day lists it, and one read of that scoreboard serves every game of the day.
+A scoreboard that the store read a day ago or less is not read again. Each summary is one unit
+that writes its rows and then reconciles the game, and a refused summary reconciles it too, so
+check 6 sees the refusal.
+Design: docs/design/pbp-shift-dataset.md
+"""
+
+from collections.abc import Sequence
+from datetime import date, timedelta
+from functools import partial
+
+from hockey_model import progress as progress_log
+from hockey_model.game_day import game_day_of
+from hockey_model.sources.espn_events import (
+    EVENTS_PARSER,
+    EspnEvent,
+    fetch_scoreboard_events,
+    scoreboard_url,
+)
+from hockey_model.sources.espn_summary import SUMMARY_PARSER, fetch_summary, summary_url
+from hockey_model.sources.http import HttpClient
+from hockey_model.sources.nhl import GameRow
+from hockey_model.sources.shape_errors import SourceShapeError
+from hockey_model.store.db import StoreError
+from hockey_model.store.espn_match import match_event
+from hockey_model.store.espn_stored import prior_event_id, stored_board
+from hockey_model.store.event_unit import Writer, event_unit, must_stop
+from hockey_model.store.event_writes import write_espn
+from hockey_model.store.reads import game_row
+from hockey_model.store.recording import Reading
+from hockey_model.store.refresh_context import RefreshRun
+from hockey_model.store.refresh_events import games_missing_events, note_skips
+from hockey_model.store.refresh_nhl import RETRY_FAILED_AFTER, describe
+from hockey_model.store.source_reads import ESPN_EVENTS, ESPN_SUMMARY, failed_since
+
+# Why a day has no scoreboard: its URL is a known gap, its last read failed a day ago or less,
+# or this read failed.
+GAP, WAIT, FAILED = "gap", "wait", "failed"
+Board = list[EspnEvent] | str
+
+# A stored scoreboard answers for a day this long. A game that the scoreboard does not list, and
+# a summary that is not published yet, then cost one scoreboard request a day, not one a refresh.
+BOARD_REUSE = timedelta(days=1)
+
+
+def _fetch(event_id: str, game_id: int, client: HttpClient) -> Writer:
+    rows = fetch_summary(client, event_id)
+    return lambda conn, obs_id: write_espn(conn, obs_id, game_id, rows)
+
+
+class _EspnRead:
+    """The state of one read of ESPN summaries: the scoreboards read so far and the failures."""
+
+    def __init__(self, run: RefreshRun) -> None:
+        self.run = run
+        self.gaps = run.skipped(ESPN_SUMMARY) | run.skipped(ESPN_EVENTS)
+        self.boards: dict[date, Board] = {}
+        self.unmatched: list[int] = []
+        self.skipped = {GAP: 0, WAIT: 0}
+        self.failures = 0
+
+    def read(self, game: GameRow) -> None:
+        """Read the summary of one game. The store names the event, or the scoreboard does."""
+        known = prior_event_id(self.run.conn, game.game_id)
+        if known is not None:
+            self._summary(game.game_id, known)
+            return
+        day = game_day_of(game.start)
+        if day not in self.boards:
+            self.boards[day] = self._scoreboard(day)
+        board = self.boards[day]
+        if isinstance(board, str):
+            self.skipped[board] = self.skipped.get(board, 0) + 1
+            return
+        try:
+            event = match_event(game, board)
+        except (StoreError, SourceShapeError) as exc:
+            self.run.notes.append(f"{ESPN_SUMMARY}: game {game.game_id}: {exc}")
+            return
+        if event is None:
+            self.unmatched.append(game.game_id)
+        else:
+            self._summary(game.game_id, event.event_id)
+
+    def _scoreboard(self, day: date) -> Board:
+        """Read the scoreboard of a day, or say why it was not read."""
+        run, url = self.run, scoreboard_url(day)
+        if url in self.gaps:
+            return GAP
+        stored = stored_board(run.conn, url, run.now - BOARD_REUSE)
+        if stored is not None:
+            return stored
+        if failed_since(run.conn, ESPN_EVENTS, url, run.now - RETRY_FAILED_AFTER):
+            return WAIT
+        found: list[EspnEvent] = []
+        notes: list[str] = []
+
+        def unit(_stamp: object) -> int:
+            found.extend(fetch_scoreboard_events(run.client, day, notes))
+            return 1
+
+        if not run.attempt(ESPN_EVENTS, url, unit, Reading(EVENTS_PARSER)):
+            self.failures += 1
+            return FAILED
+        run.notes.extend(notes)
+        return found
+
+    def _summary(self, game_id: int, event_id: str) -> None:
+        run, url = self.run, summary_url(event_id)
+        if url in self.gaps:
+            self.skipped[GAP] += 1
+            return
+        if failed_since(run.conn, ESPN_SUMMARY, url, run.now - RETRY_FAILED_AFTER):
+            self.skipped[WAIT] += 1
+            return
+        unit, reading = event_unit(
+            run, ESPN_SUMMARY, game_id, SUMMARY_PARSER, partial(_fetch, event_id, game_id)
+        )
+        before = run.unpublished
+        ok = run.attempt(ESPN_SUMMARY, url, unit, reading)
+        if ok:
+            self.failures = 0
+        elif run.unpublished == before:
+            # The host answered for a summary that is not published yet, so that read is no failure.
+            self.failures += 1
+
+    def finish(self) -> None:
+        """Name the games that this read left aside."""
+        note_skips(self.run, ESPN_SUMMARY, self.skipped[GAP], self.skipped[WAIT])
+        if self.skipped.get(FAILED):
+            self.run.notes.append(
+                f"{ESPN_SUMMARY}: {self.skipped[FAILED]} game(s) wait for the scoreboard of their "
+                "day, which failed in this read"
+            )
+        if self.unmatched:
+            names = describe([str(game_id) for game_id in self.unmatched])
+            self.run.notes.append(
+                f"{ESPN_SUMMARY}: {len(self.unmatched)} game(s) have no ESPN event on the "
+                f"scoreboard of their day ({names}), so their ESPN check stays skipped; "
+                "the scoreboard is read again after a day"
+            )
+
+
+def read_espn(run: RefreshRun, games: Sequence[GameRow]) -> None:
+    """Read the ESPN summary of each game in ``games``. Each game is its own unit.
+
+    The read stops after three failed units in a row, and when the time budget is spent. A day
+    whose scoreboard is a known gap, or failed a day ago or less, is not asked for. A game that
+    the scoreboard of its day does not list is named in one note, and it is no failure.
+    """
+    state = _EspnRead(run)
+    for index, game in enumerate(games):
+        if must_stop(run, ESPN_SUMMARY, state.failures, len(games) - index):
+            break
+        state.read(game)
+        progress_log.advance()
+    state.finish()
+
+
+def espn_summaries(run: RefreshRun) -> None:
+    """Read the ESPN summary of each final game of the last days that has none."""
+    games = [
+        game
+        for game_id in games_missing_events(run, ESPN_SUMMARY)
+        if (game := game_row(run.conn, game_id)) is not None
+    ]
+    with run.step(ESPN_SUMMARY, "missing", len(games)):
+        read_espn(run, games)

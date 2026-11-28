@@ -17,6 +17,7 @@ SCORE_URL = "https://api-web.nhle.com/v1/score/"
 BOX_URL = "https://api-web.nhle.com/v1/gamecenter/"
 ESPN = "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl"
 SHIFTS_URL = "https://api.nhle.com/stats/rest/en/shiftcharts"
+SUMMARY_URL = "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/summary"
 
 
 def fixture(name: str) -> bytes:
@@ -31,12 +32,19 @@ SCORE_TEAMS = {
 
 
 class FakeClient(HttpClient):
-    """Serve the fixtures by URL and record every request."""
+    """Serve the fixtures by URL and record every request.
 
-    def __init__(self, overrides: dict[str, bytes | Exception] | None = None) -> None:
+    The ESPN scoreboard lists no game unless ``espn`` is set, so a refresh test that is not about
+    ESPN never reaches the ESPN summary parser.
+    """
+
+    def __init__(
+        self, overrides: dict[str, bytes | Exception] | None = None, *, espn: bool = False
+    ) -> None:
         super().__init__()
         self.urls: list[str] = []
         self.overrides = overrides or {}
+        self.espn = espn
 
     def get(self, source: str, url: str) -> bytes:
         self.urls.append(url)
@@ -52,8 +60,10 @@ class FakeClient(HttpClient):
             return fixture("moneypuck/all_teams_sample.csv")
         if "seasonPlayersSummary" in url:
             return fixture("moneypuck/goalies_2025_sample.zip")
+        if url.startswith(SUMMARY_URL):
+            return self._summary(url.rsplit("=", 1)[1])
         if "scoreboard" in url:
-            return scoreboard(url.endswith("20260110")).encode()
+            return scoreboard(self.espn and url.endswith("20260110")).encode()
         if url == f"{ESPN}/injuries":
             return fixture("espn/injuries.json")
         if "dailyfaceoff" in url:
@@ -88,6 +98,13 @@ class FakeClient(HttpClient):
         return json.dumps(payload).encode()
 
     @staticmethod
+    def _summary(event_id: str) -> bytes:
+        """The fixture ESPN summary, with the id of the event that the URL names."""
+        payload = json.loads(fixture("espn/summary_401803060.json"))
+        payload["header"]["id"] = event_id
+        return json.dumps(payload).encode()
+
+    @staticmethod
     def _pbp(game_id: int) -> bytes:
         """The fixture play-by-play, with the id and teams of the game that the URL names."""
         payload = json.loads(fixture("nhl/pbp_2025020709.json"))
@@ -119,8 +136,8 @@ def scoreboard(with_game: bool) -> str:
     payload = json.loads(fixture("espn/scoreboard_20261103.json"))
     event = copy.deepcopy(payload["events"][0])
     event["date"] = "2026-01-10T18:00Z"
-    away, home = event["competitions"][0]["competitors"][0:2]
-    away["team"]["abbreviation"], home["team"]["abbreviation"] = "NYR", "BOS"
+    for competitor in event["competitions"][0]["competitors"][0:2]:
+        competitor["team"]["abbreviation"] = "BOS" if competitor["homeAway"] == "home" else "NYR"
     payload["events"] = [event] if with_game else []
     return json.dumps(payload)
 

@@ -14,7 +14,7 @@ from hockey_model.sources.http import HttpClient
 from hockey_model.sources.shape_errors import SourcePendingError
 from hockey_model.store.db import StoreError
 from hockey_model.store.recording import Reading
-from hockey_model.store.refresh_context import RefreshRun
+from hockey_model.store.refresh_context import MAX_UNIT_FAILURES, RefreshRun
 from hockey_model.store.source_reads import ESPN_SUMMARY
 
 Writer = Callable[[sqlite3.Connection, int], None]
@@ -65,3 +65,19 @@ def event_unit(
         derive=derive,
         on_failure=lambda _conn: run.reconcile_in_unit(game_id),
     )
+
+
+def must_stop(run: RefreshRun, source: str, failures: int, left: int) -> bool:
+    """Return True, and note why, when a read of ``source`` must stop before the next game.
+
+    The read stops after ``MAX_UNIT_FAILURES`` failed units in a row, and when the time budget
+    is spent. ``left`` is the count of games not tried.
+    """
+    if failures >= MAX_UNIT_FAILURES:
+        run.stop(f"{source}: stopped after {failures} failed reads; {left} not tried")
+        return True
+    if run.out_of_time():
+        run.stop(f"{source}: stopped, because the time ran out; {left} not tried")
+        run.timed_out = True
+        return True
+    return False

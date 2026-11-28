@@ -15,6 +15,7 @@ from typing import Final
 
 from hockey_model.store.db import StoreError
 from hockey_model.store.source_reads import (
+    ESPN_EVENTS,
     ESPN_INJURIES,
     ESPN_STARTERS,
     ESPN_SUMMARY,
@@ -35,7 +36,7 @@ STATUSES = frozenset({OK, HTTP_ERROR, SHAPE_ERROR, STORE_ERROR})
 COMPRESS_LEVEL: Final = 6
 # The sources whose payload holds a betting market. The capture removes those fields before the
 # bytes reach the parser or the archive, so the source name decides that, not the caller (#82).
-MARKET_SOURCES = frozenset({ESPN_STARTERS, ESPN_INJURIES, ESPN_SUMMARY})
+MARKET_SOURCES = frozenset({ESPN_STARTERS, ESPN_INJURIES, ESPN_SUMMARY, ESPN_EVENTS})
 
 
 def is_market_source(source: str) -> bool:

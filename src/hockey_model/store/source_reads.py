@@ -24,8 +24,11 @@ KNOWN_SOURCES = frozenset(
 NHL_PBP = "nhl_pbp"
 NHL_SHIFTS = "nhl_shifts"
 ESPN_SUMMARY = "espn_summary"
-# The staleness and the known-gap reports read KNOWN_SOURCES only, so they leave these three out.
-EVENT_SOURCES = frozenset({NHL_PBP, NHL_SHIFTS, ESPN_SUMMARY})
+# The ESPN scoreboard of a past day, read to find the ESPN event of a game. It has no derived
+# rows, so a rebuild of the summaries must not meet it.
+ESPN_EVENTS = "espn_events"
+# The staleness and the known-gap reports read KNOWN_SOURCES only, so they leave these out.
+EVENT_SOURCES = frozenset({NHL_PBP, NHL_SHIFTS, ESPN_SUMMARY, ESPN_EVENTS})
 # A URL whose last this-many reads all failed is a known gap. A refresh skips it and says so.
 ABANDON_AFTER_FAILED_READS = 2
 # The failed reads must span at least this long, so one outage does not make a gap.

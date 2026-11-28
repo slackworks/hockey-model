@@ -20,7 +20,7 @@ from hockey_model.sources.payload import (
     get_json,
     str_field,
 )
-from hockey_model.sources.shape_errors import SourceParseError
+from hockey_model.sources.shape_errors import SourceParseError, SourcePendingError
 from hockey_model.sources.teams import from_espn
 
 SOURCE = "espn_summary"
@@ -120,7 +120,8 @@ def _skater(raw: object, columns: Mapping[str, int], team: str, where: str) -> E
     )
 
 
-def _team_skaters(side: object, where: str) -> list[EspnSkaterToi]:
+def _team_skaters(side: object, where: str) -> tuple[list[EspnSkaterToi], int]:
+    """Return the skaters of one team entry, and how many stat groups the entry lists."""
     entry = as_mapping(SOURCE, side, f"{where} team entry")
     team_info = as_mapping(SOURCE, field(SOURCE, entry, "team", where), f"{where} team")
     team = from_espn(str_field(SOURCE, team_info, "abbreviation", f"{where} team"))
@@ -134,7 +135,7 @@ def _team_skaters(side: object, where: str) -> list[EspnSkaterToi]:
         columns = _stat_columns(group, f"{where} {kind}")
         athletes = as_list(SOURCE, field(SOURCE, group, "athletes", where), f"{where} athletes")
         skaters.extend(_skater(a, columns, team, f"{where} {team}") for a in athletes)
-    return skaters
+    return skaters, len(groups)
 
 
 def parse_summary(payload: object, event_id: str) -> EspnSummary:
@@ -152,8 +153,15 @@ def parse_summary(payload: object, event_id: str) -> EspnSummary:
         raise SourceParseError(SOURCE, f"{where} names event {named}")
     box = as_mapping(SOURCE, field(SOURCE, top, "boxscore", where), f"{where} boxscore")
     sides = as_list(SOURCE, field(SOURCE, box, "players", where), f"{where} boxscore players")
-    skaters = [s for side in sides for s in _team_skaters(side, where)]
+    teams = [_team_skaters(side, where) for side in sides]
+    skaters = [s for found, _ in teams for s in found]
     if not skaters:
+        # An empty statistics list is a box score that ESPN has not filled yet. Stat groups with
+        # no skater group are a changed format, and that must count as a failure.
+        if not any(count for _, count in teams):
+            raise SourcePendingError(
+                SOURCE, f"{where} lists no skater; the box score may not exist yet"
+            )
         raise SourceParseError(SOURCE, f"{where} lists no skater")
     if len({s.team for s in skaters}) != 2:
         raise SourceParseError(SOURCE, f"{where} must list skaters of two teams")

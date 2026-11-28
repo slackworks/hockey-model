@@ -65,6 +65,7 @@ def test_a_day_with_no_game_gives_no_event() -> None:
         (lambda b: b.pop("events"), "events"),
         (lambda b: b["events"][0].update(id="12x"), "event id"),
         (lambda b: b["events"][0].pop("date"), "date"),
+        (lambda b: b["events"][0].update(competitions=[]), "empty .competitions"),
         (lambda b: b["events"][0]["competitions"][0]["competitors"].pop(), "two competitors"),
         (
             lambda b: b["events"][0]["competitions"][0]["competitors"][0].update(homeAway="x"),
@@ -101,6 +102,7 @@ def test_an_event_with_an_unknown_team_is_skipped_and_named() -> None:
     events = parse_scoreboard_events(board, notes)
     assert [event.event_id for event in events] == kept
     assert len(notes) == 1 and "ASG" in notes[0]
+    assert "event 999" in notes[0]
 
 
 TEAMS = st.sampled_from(["TOR", "MTL", "BOS", "NYR", "LA", "TB", "EDM", "VGK"])
@@ -210,6 +212,7 @@ def test_a_fetch_passes_the_notes_on_and_collects_the_skipped_events() -> None:
     events = fetch_scoreboard_events(_Page(board), date(2026, 11, 3), notes)
     assert len(events) == len(board["events"]) - 1
     assert len(notes) == 1 and "ASG" in notes[0]
+    assert notes[0].startswith("2026-11-03: ")
     assert fetch_scoreboard_events(_Page(board), date(2026, 11, 3)) == events
 
 
