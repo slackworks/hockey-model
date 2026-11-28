@@ -300,6 +300,19 @@ def test_a_feed_that_is_empty_for_good_does_not_make_the_backfill_incomplete(
     assert run.backfill_complete is None
 
 
+def test_a_stop_of_the_event_reads_does_not_make_the_schedule_backfill_incomplete(
+    conn: sqlite3.Connection,
+) -> None:
+    _game(conn, 2024020500, OLD)
+    now = datetime(2026, 1, 10, tzinfo=UTC)
+    run = RefreshRun(conn, FakeClient(), now, FIRST_DAY, deadline=now - timedelta(minutes=1))
+    run.backfill_complete = True
+    event_backfill(run)
+    assert run.timed_out
+    assert run.backfill_complete is True
+    assert run.events_unread == {NHL_PBP: 1, NHL_SHIFTS: 1}
+
+
 # The sample of ESPN summaries.
 
 
