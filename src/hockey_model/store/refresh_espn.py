@@ -1,13 +1,15 @@
 """The ESPN summary step of a refresh: skater time on ice of final games (#35, #367).
 
-A game needs the ESPN event id, and the scoreboard of its day lists it. One read of that
-scoreboard serves every game of the day. Each summary is one unit that writes its rows and then
-reconciles the game, and a refused summary reconciles it too, so check 6 sees the refusal.
+A game needs the ESPN event id. An earlier read of the summary of the game names it. Otherwise
+the scoreboard of its day lists it, and one read of that scoreboard serves every game of the day.
+A scoreboard that the store read a day ago or less is not read again. Each summary is one unit
+that writes its rows and then reconciles the game, and a refused summary reconciles it too, so
+check 6 sees the refusal.
 Design: docs/design/pbp-shift-dataset.md
 """
 
 from collections.abc import Sequence
-from datetime import date
+from datetime import date, timedelta
 from functools import partial
 
 from hockey_model import progress as progress_log
@@ -24,6 +26,7 @@ from hockey_model.sources.nhl import GameRow
 from hockey_model.sources.shape_errors import SourceShapeError
 from hockey_model.store.db import StoreError
 from hockey_model.store.espn_match import match_event
+from hockey_model.store.espn_stored import prior_event_id, stored_board
 from hockey_model.store.event_unit import Writer, event_unit, must_stop
 from hockey_model.store.event_writes import write_espn
 from hockey_model.store.reads import game_row
@@ -37,6 +40,10 @@ from hockey_model.store.source_reads import ESPN_EVENTS, ESPN_SUMMARY, failed_si
 # or this read failed.
 GAP, WAIT, FAILED = "gap", "wait", "failed"
 Board = list[EspnEvent] | str
+
+# A stored scoreboard answers for a day this long. A game that the scoreboard does not list, and
+# a summary that is not published yet, then cost one scoreboard request a day, not one a refresh.
+BOARD_REUSE = timedelta(days=1)
 
 
 def _fetch(event_id: str, game_id: int, client: HttpClient) -> Writer:
@@ -56,7 +63,11 @@ class _EspnRead:
         self.failures = 0
 
     def read(self, game: GameRow) -> None:
-        """Read the summary of one game, after the scoreboard of its day."""
+        """Read the summary of one game. The store names the event, or the scoreboard does."""
+        known = prior_event_id(self.run.conn, game.game_id)
+        if known is not None:
+            self._summary(game.game_id, known)
+            return
         day = game_day_of(game.start)
         if day not in self.boards:
             self.boards[day] = self._scoreboard(day)
@@ -79,6 +90,9 @@ class _EspnRead:
         run, url = self.run, scoreboard_url(day)
         if url in self.gaps:
             return GAP
+        stored = stored_board(run.conn, url, run.now - BOARD_REUSE)
+        if stored is not None:
+            return stored
         if failed_since(run.conn, ESPN_EVENTS, url, run.now - RETRY_FAILED_AFTER):
             return WAIT
         found: list[EspnEvent] = []
@@ -116,12 +130,17 @@ class _EspnRead:
     def finish(self) -> None:
         """Name the games that this read left aside."""
         note_skips(self.run, ESPN_SUMMARY, self.skipped[GAP], self.skipped[WAIT])
+        if self.skipped.get(FAILED):
+            self.run.notes.append(
+                f"{ESPN_SUMMARY}: {self.skipped[FAILED]} game(s) wait for the scoreboard of their "
+                "day, which failed in this read"
+            )
         if self.unmatched:
             names = describe([str(game_id) for game_id in self.unmatched])
             self.run.notes.append(
                 f"{ESPN_SUMMARY}: {len(self.unmatched)} game(s) have no ESPN event on the "
                 f"scoreboard of their day ({names}), so their ESPN check stays skipped; "
-                "the next refresh looks again"
+                "the scoreboard is read again after a day"
             )
 
 

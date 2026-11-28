@@ -370,3 +370,81 @@ def test_a_summary_that_is_a_known_gap_is_not_asked_for_and_is_named(
     read_espn(run, [_game(conn)])
     assert summary_url(EVENT) not in client.urls
     assert "espn_summary: 1 game(s) skipped, because every read failed" in run.notes
+
+
+def _scoreboard_requests(client: FakeClient) -> int:
+    return sum("scoreboard" in url for url in client.urls)
+
+
+def test_a_game_with_a_failed_summary_costs_no_scoreboard_request_while_it_waits(
+    conn: sqlite3.Connection,
+) -> None:
+    reconciled_game(conn)
+    _read(conn, _served(conn) | {summary_url(EVENT): SourceError("espn", "u", "HTTP 503")})
+    client = FakeClient(_served(conn))
+    run = RefreshRun(conn, client, LATER + timedelta(hours=2))
+    read_espn(run, [_game(conn)])
+    assert client.urls == []
+
+
+def test_a_summary_that_is_a_known_gap_costs_no_scoreboard_request(
+    conn: sqlite3.Connection,
+) -> None:
+    reconciled_game(conn)
+    failing = _served(conn) | {summary_url(EVENT): SourceError("espn", "u", "HTTP 503")}
+    for days in range(2):
+        read_espn(
+            RefreshRun(conn, FakeClient(failing), LATER + timedelta(days=days)), [_game(conn)]
+        )
+    client = FakeClient(_served(conn))
+    run = RefreshRun(conn, client, LATER + timedelta(days=2, hours=1))
+    read_espn(run, [_game(conn)])
+    assert client.urls == []
+    assert "espn_summary: 1 game(s) skipped, because every read failed" in run.notes
+
+
+def test_a_game_that_the_scoreboard_does_not_list_asks_for_it_once_a_day(
+    conn: sqlite3.Connection,
+) -> None:
+    reconciled_game(conn)
+    other: dict[str, bytes | Exception] = {_day_url(conn): _board(home="TOR", away="MTL")}
+    _read(conn, other)
+    soon = FakeClient(other)
+    run = RefreshRun(conn, soon, LATER + timedelta(hours=2))
+    read_espn(run, [_game(conn)])
+    assert _scoreboard_requests(soon) == 0
+    assert any("no ESPN event" in note for note in run.notes)
+    later = FakeClient(other)
+    read_espn(RefreshRun(conn, later, LATER + timedelta(days=1, hours=1)), [_game(conn)])
+    assert _scoreboard_requests(later) == 1
+
+
+def test_a_summary_that_is_not_published_yet_is_asked_for_without_the_scoreboard(
+    conn: sqlite3.Connection,
+) -> None:
+    reconciled_game(conn)
+    empty = json.loads(fixture("espn/summary_401803060.json"))
+    for side in empty["boxscore"]["players"]:
+        side["statistics"] = []
+    _read(conn, _served(conn) | {summary_url(EVENT): json.dumps(empty).encode()})
+    assert conn.execute("SELECT COUNT(*) FROM espn_skater_toi").fetchone() == (0,)
+    client = FakeClient(_served(conn))
+    run = RefreshRun(conn, client, LATER + timedelta(hours=2))
+    read_espn(run, [_game(conn)])
+    assert client.urls == [summary_url(EVENT)]
+    assert conn.execute("SELECT COUNT(DISTINCT game_id) FROM espn_skater_toi").fetchone() == (1,)
+
+
+def test_the_games_of_a_day_with_a_failed_scoreboard_are_counted_in_a_note(
+    conn: sqlite3.Connection,
+) -> None:
+    reconciled_game(conn)
+    failing: dict[str, bytes | Exception] = {
+        _day_url(conn): SourceError("espn", _day_url(conn), "HTTP 503")
+    }
+    run = RefreshRun(conn, FakeClient(failing), LATER)
+    read_espn(run, [_game(conn), replace(_game(conn), game_id=GAME + 1)])
+    expected = (
+        "espn_summary: 2 game(s) wait for the scoreboard of their day, which failed in this read"
+    )
+    assert expected in run.notes
