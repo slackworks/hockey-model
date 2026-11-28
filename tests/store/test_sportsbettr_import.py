@@ -19,6 +19,7 @@ from hockey_model.sources.nhl_events import PBP_PARSER
 from hockey_model.sources.nhl_shifts import shifts_url
 from hockey_model.sources.sportsbettr_plays import IMPORT_PARSER
 from hockey_model.store import sportsbettr_import as import_module
+from hockey_model.store.archive import observations_for, observations_for_source
 from hockey_model.store.boxscore_revisit import reads_due
 from hockey_model.store.db import StoreError, connect
 from hockey_model.store.event_rebuild import rebuild_events
@@ -468,3 +469,17 @@ def test_store_reconcile_does_not_list_a_game_that_only_an_import_holds(
 def test_an_unknown_owner_and_an_unknown_state_fail_their_checks_and_never_pass() -> None:
     assert not check_goals_by_team({None: 3}, "EDM", "LAK", (3, 0), "REG").passed
     assert not check_game_state({"UNKNOWN"}).passed
+
+
+def test_the_archive_lists_observations_by_fetch_time_and_not_by_insert_order(
+    conn: sqlite3.Connection,
+) -> None:
+    reconciled_game(conn)
+    old = datetime(2025, 12, 1, tzinfo=UTC)
+    import_games(conn, [_game(saved_plays(5), old)], IMPORTED)
+    for found in (
+        observations_for(conn, NHL_PBP, GAME),
+        [o for o in observations_for_source(conn, NHL_PBP)],
+    ):
+        assert [o.parser for o in found] == [IMPORT_PARSER, PBP_PARSER]
+        assert found[0].obs_id > found[1].obs_id
