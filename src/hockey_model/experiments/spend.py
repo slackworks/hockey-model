@@ -26,6 +26,10 @@ _CUTOFF_SHAPE = re.compile(DATE_PATTERN)
 _MANIFEST_LINE = re.compile(MANIFEST_LINE_PATTERN)
 _MANIFEST_START = "%Y-%m-%dT%H:%M:%SZ"
 
+# #38 keeps its 1,000-game confirmation minimum for the shared consumer protocol, so a
+# consumer look that names fewer games is exploration and cannot sit at "promoted".
+CONSUMER_MIN_GAMES = 1000
+
 
 def cutoff_instant(record: ExperimentRecord) -> datetime:
     """Return the instant after which games are in the cohort.
@@ -56,7 +60,73 @@ def latest_data_cutoff(records: Sequence[ExperimentRecord]) -> datetime | None:
     look cannot wait to see whether it ran.
     """
     spent = [r for r in records if r.cohort in SPENDING_COHORTS and r.status != STATUS_WITHDRAWN]
-    return max((cutoff_instant(r) for r in spent), default=None)
+    return max((spends_through(r) for r in spent), default=None)
+
+
+def spends_through(record: ExperimentRecord) -> datetime:
+    """Return the start of the last game that ``record`` reads.
+
+    A consumer record reads the games its manifest names, and the last manifest start can sit
+    months after ``data_cutoff``. On a consumer record ``data_cutoff`` is the cutoff of the
+    training data that built the forecasts, and the manifest holds the games the look scores.
+    The floor is the later of the two, because the look really reads that game.
+    """
+    own = cutoff_instant(record)
+    last_game = _manifest_last_start(record)
+    if last_game is None or last_game <= own:
+        return own
+    return last_game
+
+
+def _manifest_after_cutoff(record: ExperimentRecord) -> list[str]:
+    """Return why a manifest names a game at or before the record's own cutoff.
+
+    A consumer look scores games that the model did not train on. On a consumer record
+    ``data_cutoff`` is the cutoff of the training data, so a game in the manifest at or before
+    it is one the model already saw. 'At' counts, because the cutoff day is data the model read.
+    """
+    consumer = record.consumer
+    if consumer is None:
+        return []
+    try:
+        own = cutoff_instant(record)
+    except HockeyModelError:
+        return []  # The cutoff check names the bad date.
+    for number, line in enumerate(consumer.game_manifest.splitlines(), start=1):
+        if not _MANIFEST_LINE.fullmatch(line):
+            continue
+        try:
+            start = datetime.strptime(line.split(" ")[2], _MANIFEST_START).replace(tzinfo=UTC)
+        except ValueError:
+            continue
+        if start <= own:
+            return [
+                f"consumer.game_manifest line {number} names a game that starts "
+                f"{line.split(' ')[2]}, at or before the data_cutoff {record.data_cutoff}; on a "
+                "consumer record data_cutoff is the cutoff of the training data, so set it "
+                "before the first game the look scores"
+            ]
+    return []
+
+
+def _manifest_last_start(record: ExperimentRecord) -> datetime | None:
+    """Return the latest game start of a consumer manifest, or None.
+
+    A malformed line is skipped here, because ``consumer_problems`` reports it and the floor
+    must not raise a second error for the same line.
+    """
+    if record.consumer is None:
+        return None
+    starts = []
+    for line in record.consumer.game_manifest.splitlines():
+        if not _MANIFEST_LINE.fullmatch(line):
+            continue
+        try:
+            parsed = datetime.strptime(line.split(" ")[2], _MANIFEST_START)
+        except ValueError:
+            continue
+        starts.append(parsed.replace(tzinfo=UTC))
+    return max(starts, default=None)
 
 
 def spent_floor(records: Sequence[ExperimentRecord], record_id: str) -> datetime | None:
@@ -104,6 +174,7 @@ def consumer_problems(record: ExperimentRecord) -> list[str]:
             f"{consumer.repository!r}; give the full URL of the issue in that repository"
         )
     problems.extend(_manifest_problems(consumer.game_manifest, record.model_version))
+    problems.extend(_manifest_after_cutoff(record))
     problems.extend(_result_problems(record.result, consumer.repository))
     return problems
 
@@ -187,5 +258,11 @@ def _manifest_problems(manifest: str, model_version: str | None) -> list[str]:
     if not manifest.strip():
         problems.append(
             "consumer.game_manifest is empty; name each game the consumer frozen a prediction for"
+        )
+    elif len(seen) < CONSUMER_MIN_GAMES:
+        problems.append(
+            f"consumer.game_manifest names {len(seen)} games, but a consumer look needs "
+            f"{CONSUMER_MIN_GAMES}; a smaller slice is exploration, not a confirmation look "
+            "(#38)"
         )
     return problems

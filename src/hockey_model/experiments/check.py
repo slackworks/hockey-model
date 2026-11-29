@@ -282,11 +282,9 @@ def _check_features_known(record: ExperimentRecord) -> None:
 def _check_status_matches_result(record: ExperimentRecord) -> None:
     """Raise when the status and the result disagree.
 
-    A registered or withdrawn record holds no result. A promoted or rejected record holds one.
-    A confirmation record may be inconclusive with no result, because a run without an
-    interval writes none. These rules hold for every cohort: a consumer record states its
-    result beside ``promoted`` or ``rejected``, because the other repository answers yes or no
-    about the forecast.
+    A registered or withdrawn record holds no result. A promoted, rejected, or inconclusive
+    record holds one. A consumer look can be underpowered like any other, and #38 keeps the
+    power rule in force for its protocol, so "inconclusive" is a real outcome for it too.
     """
     has_result = record.result is not None
     if record.status in {STATUS_REGISTERED, STATUS_WITHDRAWN} and has_result:
@@ -297,11 +295,10 @@ def _check_status_matches_result(record: ExperimentRecord) -> None:
         raise HockeyModelError(
             f"experiment {record.id!r}: status is {record.status!r} but the record holds no result"
         )
-    if record.cohort == CONSUMER and record.status == STATUS_INCONCLUSIVE:
+    if record.cohort == CONSUMER and record.status == STATUS_INCONCLUSIVE and not has_result:
         raise HockeyModelError(
-            f"experiment {record.id!r}: status is 'inconclusive'; a consumer look answers yes or "
-            "no about the forecast, so set the status to 'promoted' or 'rejected' and record the "
-            "link to its report"
+            f"experiment {record.id!r}: status is {STATUS_INCONCLUSIVE!r} but the record holds no "
+            "result; link the report that says the interval could not decide the forecast"
         )
 
 

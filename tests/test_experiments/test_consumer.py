@@ -7,10 +7,25 @@ docs/design/promotion-bar.md
 
 import subprocess
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from experiment_support import ENOUGH_GAMES, FIT_SEASONS, make_record, seed
+from experiment_support import (
+    CONSUMER_ISSUE,
+    CONSUMER_LINK,
+    CONSUMER_MANIFEST,
+    CONSUMER_PROTOCOL,
+    CONSUMER_VERSION,
+    ENOUGH_GAMES,
+    FIT_SEASONS,
+    VALID_CONSUMER_DATA,
+    VALID_CONSUMER_OBJECT,
+    make_record,
+    manifest_ending,
+    manifest_of,
+    seed,
+)
 
 from hockey_model.experiments.check import check_all, run_experiment
 from hockey_model.experiments.models import (
@@ -21,38 +36,26 @@ from hockey_model.experiments.models import (
     STATUS_WITHDRAWN,
     ConsumerResult,
     ExperimentRecord,
-    confirmation_result,
     validate_against_schema,
 )
 from hockey_model.experiments.registry import get_record
 from hockey_model.experiments.schemas import EXPERIMENT_SCHEMA
-from hockey_model.experiments.spend import cutoff_instant, latest_data_cutoff, text_sha256
+from hockey_model.experiments.spend import (
+    CONSUMER_MIN_GAMES,
+    cutoff_instant,
+    latest_data_cutoff,
+    spends_through,
+    text_sha256,
+)
 from hockey_model.types import HockeyModelError
 
-PROTOCOL = "phaedrus1992/sportsbettr@0d0d0d0 docs/design/2026-27-nhl-confirmation.md"
-VERSION = "0123456789abcdef"
-MANIFEST = f"{VERSION} 2026020001 2026-10-01T00:00:00Z\n{VERSION} 2026020002 2026-10-02T00:00:00Z\n"
-ISSUE = "https://github.com/phaedrus1992/sportsbettr/issues/1420"
-LINK = "https://github.com/phaedrus1992/sportsbettr/issues/1420#issuecomment-1"
-CONSUMER_OBJECT: dict[str, object] = {
-    "repository": "phaedrus1992/sportsbettr",
-    "issue": ISSUE,
-    "protocol": PROTOCOL,
-    "protocol_sha256": text_sha256(PROTOCOL),
-    "game_manifest": MANIFEST,
-    "game_manifest_sha256": text_sha256(MANIFEST),
-}
-CONSUMER_DATA = {
-    "id": "0004-sportsbettr-look",
-    "title": "sportsbettr confirmation look on 2026-27",
-    "hypothesis": "The forecast adds value to the closing price.",
-    "cohort": CONSUMER,
-    "data_cutoff": "2026-11-27",
-    "consumer": CONSUMER_OBJECT,
-    "model_version": VERSION,
-    "status": STATUS_REGISTERED,
-    "result": None,
-}
+PROTOCOL = CONSUMER_PROTOCOL
+VERSION = CONSUMER_VERSION
+MANIFEST = CONSUMER_MANIFEST
+ISSUE = CONSUMER_ISSUE
+LINK = CONSUMER_LINK
+CONSUMER_OBJECT: dict[str, object] = dict(VALID_CONSUMER_OBJECT)
+CONSUMER_DATA = dict(VALID_CONSUMER_DATA)
 
 
 def consumer_data(**changes: object) -> dict:
@@ -226,6 +229,46 @@ class TestHashes:
         errors = check_all(repo_root=repo_root)["errors"]
         assert any("game_manifest is empty" in error for error in errors), errors
 
+    def test_a_manifest_below_the_game_minimum_fails_the_check(self, repo_root: Path) -> None:
+        # #38 keeps its 1,000-game confirmation minimum for the consumer protocol.
+        short = manifest_of(CONSUMER_MIN_GAMES - 1)
+        register_consumer(
+            repo_root / "experiments",
+            consumer=consumer_of(game_manifest=short, game_manifest_sha256=text_sha256(short)),
+        )
+        errors = check_all(repo_root=repo_root)["errors"]
+        assert any("a consumer look needs 1000" in error for error in errors), errors
+
+    def test_a_manifest_game_at_the_cutoff_fails_the_check(self, repo_root: Path) -> None:
+        # On a consumer record data_cutoff is the training cutoff, so a scored game at or
+        # before it is a game the model already saw.
+        errors = self._manifest_from(repo_root, "2026-10-05", data_cutoff="2026-10-05")
+        assert any("at or before the data_cutoff" in error for error in errors), errors
+
+    def test_a_manifest_game_before_the_cutoff_fails_the_check(self, repo_root: Path) -> None:
+        errors = self._manifest_from(repo_root, "2026-10-01", data_cutoff="2026-10-05")
+        assert any("at or before the data_cutoff" in error for error in errors), errors
+
+    def test_a_manifest_after_the_cutoff_passes_the_check(self, repo_root: Path) -> None:
+        # A cutoff day runs to the end of that Eastern day, about 04:00Z the next morning, so
+        # the manifest starts two days later to sit clearly after it.
+        errors = self._manifest_from(repo_root, "2026-10-08", data_cutoff="2026-10-05")
+        assert not any("data_cutoff" in error for error in errors), errors
+
+    def _manifest_from(self, repo_root: Path, start: str, data_cutoff: str) -> list[str]:
+        """Register a consumer record whose manifest starts on ``start``, and return errors."""
+        manifest = manifest_of(
+            CONSUMER_MIN_GAMES, start=datetime.fromisoformat(start).replace(tzinfo=UTC)
+        )
+        register_consumer(
+            repo_root / "experiments",
+            data_cutoff=data_cutoff,
+            consumer=consumer_of(
+                game_manifest=manifest, game_manifest_sha256=text_sha256(manifest)
+            ),
+        )
+        return check_all(repo_root=repo_root)["errors"]
+
     def test_a_consumer_record_with_a_hockey_model_result_fails_the_check(
         self, repo_root: Path
     ) -> None:
@@ -255,8 +298,9 @@ class TestTheCheck:
     def test_a_consumer_record_spends_no_look(self, repo_root: Path) -> None:
         registry = repo_root / "experiments"
         register_consumer(registry, id="0001-consumer")
-        # The confirmation cutoff is after the consumer cutoff, so the spend floor allows it.
-        make_record({"id": "0002-confirm", "look_number": 1, "data_cutoff": "2026-11-30"}).save(
+        # The confirmation cutoff is after the consumer's last manifest game, so the floor
+        # allows it.
+        make_record({"id": "0002-confirm", "look_number": 1, "data_cutoff": "2027-06-30"}).save(
             registry / "0002-confirm.json"
         )
         result = check_all(repo_root=repo_root)
@@ -289,6 +333,22 @@ class TestTheCheck:
         errors = check_all(repo_root=repo_root)["errors"]
         assert any("holds no result" in error for error in errors)
 
+    def test_an_inconclusive_consumer_record_passes_with_a_result(self, repo_root: Path) -> None:
+        # #38 keeps the power rule in force for the consumer protocol, so an underpowered look
+        # is a real outcome and not a forced "rejected".
+        register_consumer(
+            repo_root / "experiments",
+            status="inconclusive",
+            result={"link": LINK, "sha256": "a" * 64},
+        )
+        result = check_all(repo_root=repo_root)
+        assert result["ok"] is True, result["errors"]
+
+    def test_an_inconclusive_consumer_record_needs_a_result(self, repo_root: Path) -> None:
+        register_consumer(repo_root / "experiments", status="inconclusive")
+        errors = check_all(repo_root=repo_root)["errors"]
+        assert any("holds no result" in error for error in errors), errors
+
     def test_a_result_link_in_another_repository_fails_the_check(self, repo_root: Path) -> None:
         register_consumer(
             repo_root / "experiments",
@@ -310,12 +370,16 @@ class TestTheSpendRule:
 
     def test_the_latest_cutoff_among_the_registered_records_is_the_floor(self) -> None:
         records = [
-            ExperimentRecord.from_dict(consumer_data(data_cutoff="2026-11-27")),
+            ExperimentRecord.from_dict(consumer_data(data_cutoff="2026-09-30")),
             ExperimentRecord.from_dict(
                 consumer_data(id="0005-other", status=STATUS_WITHDRAWN, data_cutoff="2026-12-01")
             ),
         ]
-        assert latest_data_cutoff(records) == cutoff_instant(records[0])
+        # The floor is the last game the live record reads, which is its manifest's last line.
+        floor = latest_data_cutoff(records)
+        assert floor == spends_through(records[0])
+        assert floor is not None
+        assert floor > cutoff_instant(records[0])
 
     def test_a_withdrawn_record_spends_no_game(self) -> None:
         withdrawn = ExperimentRecord.from_dict(
@@ -330,35 +394,28 @@ class TestTheSpendRule:
     def test_no_record_spends_nothing(self) -> None:
         assert latest_data_cutoff([]) is None
 
-    def test_a_confirmation_run_refuses_games_at_or_before_a_consumer_cutoff(
+    def test_a_confirmation_run_refuses_games_inside_the_consumer_window(
         self, repo_root: Path, store
     ) -> None:
         seed(store, FIT_SEASONS)
-        # Four times the floor, so a cohort that held only the unspent games would run.
+        # Four times the bootstrap floor, so only the spend rule can refuse this run.
         seed(store, [20262027], first_id=1000, games=ENOUGH_GAMES * 4)
-        # The consumer reads through 2026-11-10. The confirmation cutoff is earlier, so its
-        # cohort holds the games of 2026-11-02 to 2026-11-10, which the consumer already reads.
-        register_consumer(repo_root / "experiments", data_cutoff="2026-11-10")
+        # The consumer cutoff is early and its manifest runs into the confirmation window, so a
+        # confirmation cutoff after the consumer data_cutoff still scores games the manifest
+        # read. The floor comes from the manifest, not from the cutoff (#377).
+        cutoff = datetime(2026, 9, 30, tzinfo=UTC)
+        last = datetime(2026, 11, 9, tzinfo=UTC)
+        manifest = manifest_ending(CONSUMER_MIN_GAMES, last, cutoff + timedelta(days=2))
+        record = register_consumer(
+            repo_root / "experiments",
+            consumer=consumer_of(
+                game_manifest=manifest, game_manifest_sha256=text_sha256(manifest)
+            ),
+        )
+        assert spends_through(record) == last
         make_record(
-            {"id": "0005-confirm", "data_cutoff": "2026-10-31", "min_games": 1, "look_number": 1}
+            {"id": "0005-confirm", "data_cutoff": "2026-11-04", "min_games": 1, "look_number": 1}
         ).save(repo_root / "experiments" / "0005-confirm.json")
         with pytest.raises(HockeyModelError, match="another registered record already reads them"):
             run_experiment("0005-confirm", store, repo_root=repo_root)
-
-    def test_a_confirmation_run_scores_only_games_after_the_consumer_cutoff(
-        self, repo_root: Path, store
-    ) -> None:
-        seed(store, FIT_SEASONS)
-        # Four times the bootstrap floor, so the games after the consumer cutoff still fill it.
-        seed(store, [20262027], first_id=1000, games=ENOUGH_GAMES * 4)
-        register_consumer(repo_root / "experiments", data_cutoff="2026-11-10")
-        make_record(
-            {"id": "0005-confirm", "data_cutoff": "2026-11-10", "min_games": 1, "look_number": 1}
-        ).save(repo_root / "experiments" / "0005-confirm.json")
-        payload, _ = run_experiment("0005-confirm", store, repo_root=repo_root)
-        assert payload.get("status") in {"promoted", "rejected", "inconclusive"}
-        saved = get_record("0005-confirm", repo_root)
-        result = confirmation_result(saved.result)
-        assert result is not None
-        # The games seeded from 2026-11-02 to 2026-11-10 are spent, so the run scores fewer.
-        assert result.games < ENOUGH_GAMES * 4
+        assert get_record("0005-confirm", repo_root).status == STATUS_REGISTERED

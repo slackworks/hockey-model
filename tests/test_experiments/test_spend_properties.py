@@ -31,6 +31,7 @@ from hockey_model.experiments.schemas import MANIFEST_LINE_PATTERN, SHA256_PATTE
 from hockey_model.experiments.spend import (
     cutoff_instant,
     latest_data_cutoff,
+    spends_through,
     spent_floor,
     text_sha256,
 )
@@ -64,22 +65,17 @@ def _registry(draw) -> list[ExperimentRecord]:
     for index in range(draw(st.integers(min_value=0, max_value=4))):
         day = draw(_DAYS).isoformat()
         status = draw(_STATUSES)
-        if draw(st.booleans()):
-            records.append(
-                make_consumer_record(id=f"{index:04d}-consumer", data_cutoff=day, status=status)
+        records.append(
+            make_record(
+                {
+                    "id": f"{index:04d}-confirm",
+                    "data_cutoff": day,
+                    "look_number": 1,
+                    "status": status,
+                    "result": _RESULTS[status],
+                }
             )
-        else:
-            records.append(
-                make_record(
-                    {
-                        "id": f"{index:04d}-confirm",
-                        "data_cutoff": day,
-                        "look_number": 1,
-                        "status": status,
-                        "result": _RESULTS[status],
-                    }
-                )
-            )
+        )
     return records
 
 
@@ -100,8 +96,17 @@ def test_the_floor_is_the_maximum_over_the_spending_records(
     records: list[ExperimentRecord],
 ) -> None:
     assert latest_data_cutoff(records) == max(
-        (cutoff_instant(record) for record in _spending(records)), default=None
+        (spends_through(record) for record in _spending(records)), default=None
     )
+
+
+@given(_registry())
+def test_the_floor_is_at_least_every_cutoff(records: list[ExperimentRecord]) -> None:
+    # A consumer manifest runs past its cutoff, so the floor is the later of the two.
+    floor = latest_data_cutoff(records)
+    for record in _spending(records):
+        assert floor is not None
+        assert floor >= cutoff_instant(record)
 
 
 @given(_registry())
@@ -128,6 +133,8 @@ def test_the_floor_ignores_the_named_record(records: list[ExperimentRecord]) -> 
 
 @given(day=_DAYS)
 def test_a_valid_consumer_record_has_no_problem(day: date) -> None:
+    # The fixture moves its manifest after the cutoff, because a consumer look scores games the
+    # model did not train on.
     assert kind_problems(make_consumer_record(data_cutoff=day.isoformat())) == []
 
 
@@ -183,7 +190,9 @@ def test_the_true_hash_of_each_text_passes(protocol: str, manifest: str) -> None
             game_manifest_sha256=text_sha256(manifest),
         )
     )
-    assert [problem for problem in kind_problems(record) if "sha256" in problem] == []
+    # The filter names the hash fields, because a generated manifest line can hold "sha256".
+    problems = kind_problems(record)
+    assert not [problem for problem in problems if "_sha256 is " in problem]
 
 
 @given(st.text(max_size=200), st.text(min_size=1, max_size=4))

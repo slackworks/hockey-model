@@ -95,7 +95,10 @@ The games of a confirmation look become exploration data after the look.
 The next confirmation test uses only games that start after the cutoff of the previous test (#38).
 
 A registered confirmation record or consumer record sets the floor (`spent_floor` in `src/hockey_model/experiments/spend.py`).
-The floor is the latest cutoff instant of either kind, over the records that are not withdrawn.
+The floor is the latest game start that any record of either kind reads, over the records that are not withdrawn.
+On a confirmation record that start is its `data_cutoff`.
+On a consumer record `data_cutoff` is the cutoff of the training data behind the forecasts, and the game manifest names the games the look scores, which run later.
+The floor of a consumer record is therefore the later of its cutoff and the last start in its manifest (`spends_through`).
 An exploration record sets no floor, because it reads seasons that are already spent.
 A withdrawn record sets no floor, because it never reads its games.
 
@@ -123,6 +126,7 @@ The `consumer` kind holds these fields in place of the confirmation fields:
 Each line of the game manifest is `<model_version> <game_id> <ISO start>`.
 The check refuses a line of another model version, because the look scores one model build.
 The check also refuses a start that is not a real UTC date and time, and a game id that another line already names.
+The check refuses a manifest that names fewer than 1,000 games, because #38 keeps its confirmation minimum for this protocol, and a smaller slice is exploration rather than a confirmation look.
 The check refuses a manifest whose text does not match its hash, a protocol whose text does not match its hash, and an issue in another repository.
 The issue and the result link MUST name a path inside the consumer repository, so a path that steps up a level with `..` or with `%2e%2e` is refused.
 
@@ -131,12 +135,12 @@ The checker does not count it in `look_number`, and `MAX_LOOKS` does not bound i
 It holds no `baseline`, no `primary_metric`, and no `candidate_features`.
 
 Every field except `status` and `result` is frozen at registration, as for a confirmation record.
-A consumer record states its result beside `promoted` or `rejected`: a `ConsumerResult`, which is a `link` and a `sha256`.
+A consumer record states its result beside `promoted`, `rejected`, or `inconclusive`: a `ConsumerResult`, which is a `link` and a `sha256`.
 The link MUST be in the consumer repository, because the other repository writes the report.
 `promoted` means the forecast added value to the price, and `rejected` means it did not.
+`inconclusive` means the other repository's interval was wider than the effect the protocol expects, so it could not tell.
 A registered or withdrawn consumer record holds no result.
 The checker cannot recompute that status, because the interval lives in the other repository.
-A consumer record cannot be `inconclusive`, because the other repository answers yes or no about the forecast.
 `hockey-model experiments run` refuses a consumer record and names the repository that runs it.
 A result of the games shape is refused on a consumer record, and a result of the consumer shape is refused on every other cohort, so the result shape matches the kind of its record.
 
