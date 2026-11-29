@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from hockey_model.pbp_export import GameAsset, export_game, withheld_games
+from hockey_model.pbp_export import export_game, withheld_games
 from hockey_model.pbp_index import (
     Release,
     asset_paths,
@@ -24,16 +24,6 @@ from hockey_model.pbp_index import (
 from hockey_model.store.db import connect, db_path_from_env
 from hockey_model.store.timestamps import iso_utc
 from hockey_model.types import HockeyModelError
-
-
-def _payloads(asset: GameAsset) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Return the two payloads of a game, each one valid against its own schema.
-
-    The events asset names the shifts asset, so a consumer that finds one file finds the other.
-    """
-    check_events(asset.events)
-    check_shifts(asset.shifts)
-    return asset.events, asset.shifts
 
 
 def _write(path: Path, payload: dict[str, Any]) -> None:
@@ -49,18 +39,19 @@ def pbp_export_command(args: argparse.Namespace) -> tuple[object, int]:
         asset = export_game(conn, args.game)
     finally:
         conn.close()
-    payloads = _payloads(asset)
+    check_events(asset.events)
+    check_shifts(asset.shifts)
     paths = asset_paths(asset, args.out_dir)
-    for path, payload in zip(paths, payloads, strict=True):
+    for path, payload in zip(paths, (asset.events, asset.shifts), strict=True):
         _write(path, payload)
     return {
         "game_id": asset.game_id,
         "season": asset.season,
         "game_date": asset.game_date,
         "files": [str(path) for path in paths],
-        "events": len(payloads[0]["events"]),
-        "roster": len(payloads[0]["roster"]),
-        "shifts": len(payloads[1]["shifts"]),
+        "events": len(asset.events["events"]),
+        "roster": len(asset.events["roster"]),
+        "shifts": len(asset.shifts["shifts"]),
     }, 0
 
 
@@ -79,7 +70,9 @@ def _season(events: Path, named: int | None) -> int:
     The store names the season of the game, so the index needs no season of its own. A game in
     the release of another season would put two seasons in one index.
     """
-    season = read_json_object(events, "pbp-index", "events asset")["season"]
+    payload = read_json_object(events, "pbp-index", "events asset")
+    check_events(payload)
+    season = payload["season"]
     if named is not None and named != season:
         raise HockeyModelError(
             f"pbp-index: the assets hold a game of season {season}, not {named}; "
