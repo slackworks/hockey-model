@@ -566,3 +566,28 @@ def test_the_index_command_writes_the_index_of_the_season(
     assert [(game["status"], game["checked_at"]) for game in index["games"]] == [
         ("reconciled", CHECKED)
     ]
+
+
+def test_the_index_command_refuses_a_read_that_the_store_moved_past(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The status belongs to one observation pair, so a newer read leaves no row for this one."""
+    store = _store(tmp_path)
+    connection = connect(Path(store))
+    try:
+        connection.execute(
+            "INSERT INTO observations (obs_id, source, url, key, fetched_at, status, parser)"
+            " VALUES (6, 'nhl_shifts', 'u', ?, ?, 'ok', 'p')",
+            (str(GAME), CHECKED),
+        )
+        connection.execute("UPDATE event_status SET shift_obs = 6")
+        connection.commit()
+    finally:
+        connection.close()
+    assets = _assets(tmp_path)
+    out = tmp_path / "index-pbp-20252026.json"
+    assert cli.main(_index_args(store, assets, out)) != 0
+    err = capsys.readouterr().err
+    assert f"game {GAME}, read 4-5" in err
+    assert "The store moved past this read; export again." in err
+    assert not out.exists()

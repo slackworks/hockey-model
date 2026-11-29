@@ -66,19 +66,23 @@ def _release(conn, season: int, generated_at: datetime, asset_count: int) -> Rel
     )
 
 
-def _checked(conn, game_id: int) -> Checked:
-    """Return the newest reconciliation check of ``game_id``.
+def _checked(conn, events: dict[str, Any]) -> Checked:
+    """Return the reconciliation check of the observation pair that ``events`` names.
 
-    The status and its time change without changing the observation pair, so the index carries them
-    and a published asset does not.
+    The pair is the identity of one read, and the store makes the status and its time again under
+    that same pair. A newer read is another pair, so a store that moved past this read holds no
+    row for it, and the export must run again.
     """
+    game_id, pbp_obs, shift_obs = events["game_id"], events["pbp_obs"], events["shift_obs"]
     row = conn.execute(
-        "SELECT status, checked_at FROM latest_event_status WHERE game_id = ?", (game_id,)
+        "SELECT status, checked_at FROM latest_event_status"
+        " WHERE game_id = ? AND pbp_obs = ? AND shift_obs = ?",
+        (game_id, pbp_obs, shift_obs),
     ).fetchone()
     if row is None:
         raise HockeyModelError(
-            f"pbp-index: the store holds no reconciliation status for game {game_id}; "
-            "run store reconcile for the game"
+            f"pbp-index: the store holds no reconciliation status for game {game_id}, "
+            f"read {pbp_obs}-{shift_obs}. The store moved past this read; export again."
         )
     return Checked(status=row[0], checked_at=row[1])
 
@@ -112,7 +116,7 @@ def pbp_index_command(args: argparse.Namespace) -> tuple[object, int]:
     conn = connect(Path(args.db).expanduser() if args.db else db_path_from_env(os.environ))
     try:
         release = _release(conn, season, datetime.now(UTC), args.release_assets)
-        checked = _checked(conn, payload["game_id"])
+        checked = _checked(conn, payload)
     finally:
         conn.close()
     count, file_name = write_index(
