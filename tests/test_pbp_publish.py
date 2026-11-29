@@ -1,0 +1,305 @@
+"""Tests for the publish-pbp.sh script, with fake `gh` on PATH (#332)."""
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+from mutation_copy import require_path
+from report_script_support import REAL_UV, SCRIPTS, _calls, _env, _run
+from seeding import add_game as seed_game
+
+from hockey_model.pbp_export import asset_name
+from hockey_model.store.db import connect
+
+require_path(SCRIPTS)
+
+SEASON = 20252026
+GAME = 2025020709
+TAG = f"pbp-{SEASON}"
+# The pair that the store assigns to the play-by-play read and the shift read of one game.
+OBS = (1, 2)
+CHECKED = "2026-01-25T01:00:00.000000+00:00"
+INDEX = f"index-pbp-{SEASON}.json"
+
+
+PLAYED = "2026-01-10T01:00:00+00:00"
+
+
+def _store(
+    tmp_path: Path,
+    game: int = GAME,
+    obs: tuple[int, int] = OBS,
+    played: str = PLAYED,
+) -> Path:
+    """Write a store that holds one reconciled game, and return its path."""
+    path = tmp_path / "store.db"
+    connection = connect(path)
+    try:
+        seed_game(connection, game, played, home="EDM", away="LAK")
+        connection.execute(
+            "INSERT INTO observations (obs_id, source, url, key, fetched_at, status, parser)"
+            " VALUES (?, 'nhl_pbp', 'u', ?, ?, 'ok', 'p'),"
+            " (?, 'nhl_shifts', 'u', ?, ?, 'ok', 'p')",
+            (obs[0], str(game), CHECKED, obs[1], str(game), CHECKED),
+        )
+        connection.execute(
+            "INSERT INTO event_status VALUES (?, ?, ?, 'reconciled', ?, '[]')",
+            (game, obs[0], obs[1], CHECKED),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+    return path
+
+
+def _publish(
+    fakes: Path, tmp_path: Path, game: int = GAME, **extra: str
+) -> subprocess.CompletedProcess[str]:
+    args = (
+        "--db",
+        str(tmp_path / "store.db"),
+        "--season",
+        str(SEASON),
+        "--game",
+        str(game),
+        "--assets",
+        str(tmp_path / "assets"),
+    )
+    return _run("publish-pbp.sh", _env(fakes, tmp_path, **extra), *args)
+
+
+def _with_store(
+    fakes: Path,
+    tmp_path: Path,
+    game: int = GAME,
+    obs: tuple[int, int] = OBS,
+    played: str = PLAYED,
+    **extra: str,
+) -> subprocess.CompletedProcess[str]:
+    """Run the script against a store that holds the game of the test."""
+    _store(tmp_path, game, obs, played)
+    return _publish(fakes, tmp_path, game, **extra)
+
+
+def test_publish_creates_the_release_with_both_assets_and_the_index(
+    fakes: Path, tmp_path: Path
+) -> None:
+    result = _with_store(fakes, tmp_path)
+    assert result.returncode == 0, result.stderr
+    create = [line for line in _calls(tmp_path) if line.startswith("gh release create")]
+    assert create and f" {TAG} " in create[0]
+    events = asset_name(SEASON, GAME, OBS, shifts=False)
+    assert events in create[0] and asset_name(SEASON, GAME, OBS, shifts=True) in create[0]
+    assert f"/{INDEX}" in create[0]
+    assert not any(line.startswith("gh release upload") for line in _calls(tmp_path))
+
+
+def test_only_the_release_calls_see_the_write_token(fakes: Path, tmp_path: Path) -> None:
+    """The export and the index commands must never hold the write token (#313)."""
+    log = tmp_path / "env.log"
+    result = _with_store(fakes, tmp_path, FAKE_ENV_LOG=str(log), GH_TOKEN="a-token")
+    assert result.returncode == 0, result.stderr
+    lines = log.read_text(encoding="utf-8").splitlines()
+    uv_calls = [line for line in lines if line.startswith("uv ")]
+    assert len(uv_calls) == 2, uv_calls
+    assert all(" GH_TOKEN=unset " in line for line in uv_calls), uv_calls
+    gh_calls = [line for line in lines if line.startswith("gh ")]
+    assert gh_calls and all(" GH_TOKEN=a-token " in line for line in gh_calls), gh_calls
+
+
+def test_publish_refuses_a_game_that_the_store_cannot_publish(fakes: Path, tmp_path: Path) -> None:
+    """A game with no reconciliation writes no asset, and nothing reaches the release."""
+    _store(tmp_path)
+    connection = connect(tmp_path / "store.db")
+    connection.execute("DELETE FROM event_status")
+    connection.commit()
+    connection.close()
+    result = _publish(fakes, tmp_path)
+    assert result.returncode == 1
+    assert "has no reconciliation status" in result.stderr
+    assert not any(line.startswith("gh release") for line in _calls(tmp_path))
+
+
+def _first_assets(fakes: Path, tmp_path: Path) -> Path:
+    """Publish once into a directory of its own, and return the assets directory it wrote."""
+    published = _with_store(fakes, tmp_path / "first")
+    assert published.returncode == 0, published.stderr
+    return Path(tmp_path / "first" / "assets")
+
+
+def _copy(names: tuple[str, ...], source: Path, target: Path) -> str:
+    """Copy the named files of ``source`` into ``target``, and return the names on one line."""
+    target.mkdir()
+    for name in names:
+        shutil.copy(source / name, target / name)
+    return "\n".join(sorted(path.name for path in target.iterdir()))
+
+
+def test_publish_uploads_only_the_files_that_the_release_lacks(fakes: Path, tmp_path: Path) -> None:
+    """A run that failed at the index upload finds both assets and uploads only the index."""
+    assets = _first_assets(fakes, tmp_path)
+    listed = _copy(
+        (
+            asset_name(SEASON, GAME, OBS, shifts=False),
+            asset_name(SEASON, GAME, OBS, shifts=True),
+        ),
+        assets,
+        tmp_path / "remote",
+    )
+    result = _with_store(
+        fakes,
+        tmp_path,
+        FAKE_RELEASES=f"{TAG}\n",
+        FAKE_ASSETS=listed,
+        FAKE_REMOTE_DIR=str(tmp_path / "remote"),
+    )
+    assert result.returncode == 0, result.stderr
+    upload = [line for line in _calls(tmp_path) if line.startswith("gh release upload")]
+    # Both assets are on the release with the bytes of this read, and the index is missing.
+    assert len(upload) == 1, upload
+    assert f"/{INDEX} --clobber" in upload[0]
+    assert any("same bytes; skipped" in line for line in result.stderr.splitlines())
+
+
+def test_publish_is_idempotent_for_a_read_that_the_index_already_lists(
+    fakes: Path, tmp_path: Path
+) -> None:
+    """A retry that finds its own index entry uploads nothing and passes."""
+    assets = _first_assets(fakes, tmp_path)
+    listed = _copy(
+        (
+            asset_name(SEASON, GAME, OBS, shifts=False),
+            asset_name(SEASON, GAME, OBS, shifts=True),
+            INDEX,
+        ),
+        assets,
+        tmp_path / "remote",
+    )
+    result = _with_store(
+        fakes,
+        tmp_path,
+        FAKE_RELEASES=f"{TAG}\n",
+        FAKE_ASSETS=listed,
+        FAKE_REMOTE_DIR=str(tmp_path / "remote"),
+    )
+    assert result.returncode == 0, result.stderr
+    assert f"already lists game {GAME}, read {OBS[0]}-{OBS[1]}" in result.stderr
+    assert not any(line.startswith("gh release upload") for line in _calls(tmp_path))
+
+
+def test_publish_adds_a_game_to_the_index_of_the_release(fakes: Path, tmp_path: Path) -> None:
+    """A season release keeps every game, so the index of the first game gains the second."""
+    second = GAME + 1
+    second_obs = (3, 4)
+    assets = _first_assets(fakes, tmp_path)
+    listed = _copy(
+        (
+            asset_name(SEASON, GAME, OBS, shifts=False),
+            asset_name(SEASON, GAME, OBS, shifts=True),
+            INDEX,
+        ),
+        assets,
+        tmp_path / "remote",
+    )
+    result = _with_store(
+        fakes,
+        tmp_path / "second",
+        second,
+        second_obs,
+        "2026-01-12T01:00:00+00:00",
+        FAKE_RELEASES=f"{TAG}\n",
+        FAKE_ASSETS=listed,
+        FAKE_REMOTE_DIR=str(tmp_path / "remote"),
+    )
+    assert result.returncode == 0, result.stderr
+    index = json.loads((tmp_path / "second" / "assets" / INDEX).read_text(encoding="utf-8"))
+    assert [(game["game_id"], game["pbp_obs"]) for game in index["games"]] == [
+        (GAME, OBS[0]),
+        (second, second_obs[0]),
+    ]
+
+
+def test_publish_stops_when_an_asset_is_on_the_release_with_other_bytes(
+    fakes: Path, tmp_path: Path
+) -> None:
+    """A published asset is never replaced, so a different file under its name stops the run."""
+    remote = tmp_path / "remote"
+    remote.mkdir()
+    events = asset_name(SEASON, GAME, OBS, shifts=False)
+    (remote / events).write_text("{}\n", encoding="utf-8")
+    result = _with_store(
+        fakes,
+        tmp_path,
+        FAKE_RELEASES=f"{TAG}\n",
+        FAKE_ASSETS=events,
+        FAKE_REMOTE_DIR=str(remote),
+    )
+    assert result.returncode == 1
+    assert "a published asset is never replaced" in result.stderr
+    assert not any(line.startswith("gh release upload") for line in _calls(tmp_path))
+
+
+@pytest.mark.parametrize(
+    ("flag", "value", "message"),
+    [
+        ("--season", "2025", "is not a season such as 20252026"),
+        ("--game", "12", "is not a ten-digit NHL game id"),
+        ("--db", "missing.db", "is not a file"),
+    ],
+)
+def test_publish_refuses_a_bad_argument(
+    fakes: Path, tmp_path: Path, flag: str, value: str, message: str
+) -> None:
+    _store(tmp_path)
+    args = {
+        "--db": str(tmp_path / "store.db"),
+        "--season": str(SEASON),
+        "--game": str(GAME),
+        "--assets": str(tmp_path / "assets"),
+    }
+    args[flag] = value
+    result = _run(
+        "publish-pbp.sh",
+        _env(fakes, tmp_path),
+        *[word for pair in args.items() for word in pair],
+    )
+    assert result.returncode == 2
+    assert message in result.stderr
+    assert not any(line.startswith("gh ") for line in _calls(tmp_path))
+
+
+def test_publish_refuses_a_missing_database_argument(fakes: Path, tmp_path: Path) -> None:
+    result = _run("publish-pbp.sh", _env(fakes, tmp_path), "--season", str(SEASON))
+    assert result.returncode == 2
+    assert "--db, --season, --game, and --assets are required" in result.stderr
+
+
+def test_publish_help_states_the_release_and_its_index(fakes: Path, tmp_path: Path) -> None:
+    result = _run("publish-pbp.sh", _env(fakes, tmp_path), "--help")
+    assert result.returncode == 0
+    assert "pbp-SEASON" in result.stdout
+    assert "hockey-model-pbp-SEASON" in result.stdout
+
+
+def test_publish_names_a_failed_upload_as_a_partial_update(fakes: Path, tmp_path: Path) -> None:
+    result = _with_store(fakes, tmp_path, FAKE_RELEASES=f"{TAG}\n", FAKE_WRITE_FAIL="upload")
+    assert result.returncode == 1
+    assert "The release may be partly updated" in result.stderr
+
+
+def test_publish_writes_the_index_that_lists_the_game(fakes: Path, tmp_path: Path) -> None:
+    """The index on disk names the asset that the release holds, with its hash."""
+    result = _with_store(fakes, tmp_path)
+    assert result.returncode == 0, result.stderr
+    index = json.loads((tmp_path / "assets" / INDEX).read_text(encoding="utf-8"))
+    assert index["season"] == SEASON
+    assert [(game["game_id"], game["pbp_obs"]) for game in index["games"]] == [(GAME, OBS[0])]
+    assert index["games"][0]["file"] == asset_name(SEASON, GAME, OBS, shifts=False)
+    assert index["games"][0]["game_date"] == "2026-01-09"
+
+
+def test_the_fake_uv_forwards_the_real_commands() -> None:
+    """A skipped forward would leave the schema checks of these tests unrun."""
+    assert REAL_UV, "uv is not on PATH, so the publish tests cannot run"
