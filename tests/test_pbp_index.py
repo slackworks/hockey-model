@@ -43,14 +43,24 @@ CHECKED = "2026-01-25T01:00:00.000000+00:00"
 CHECK = Checked("reconciled", CHECKED)
 OBS = (4, 5)
 GENERATED_AT = "2026-11-29T12:00:00.000000+00:00"
+# A run publishes one read into a release with no index: two data assets. Only the counts that a
+# test names differ from this one, and the index of the release counts as one more asset.
+UPLOADS = ASSETS_PER_READ
 
 
 def _release(
     withheld: tuple[tuple[int, tuple[str, ...]], ...] = (),
     asset_count: int = 0,
+    uploads: int = UPLOADS,
 ) -> Release:
-    """Return the facts of one release, with the count that a test names."""
-    return Release(SEASON, GENERATED_AT, withheld, asset_count)
+    """Return the facts of one release, with default counts for a run that publishes one read."""
+    return Release(
+        season=SEASON,
+        generated_at=GENERATED_AT,
+        withheld=withheld,
+        asset_count=asset_count,
+        uploads=uploads,
+    )
 
 
 RELEASE = _release(((2025020711, ("situation",)),))
@@ -356,17 +366,27 @@ def test_an_index_that_would_pass_the_asset_cap_of_the_release_is_refused(tmp_pa
         "games": listed,
         "withheld": [],
     }
-    held = (MAX_RELEASE_ASSETS - 1) // ASSETS_PER_READ * ASSETS_PER_READ
+    held = MAX_RELEASE_ASSETS - 1
     release = _release(asset_count=held)
-    with pytest.raises(HockeyModelError, match="holds 998 assets, and one more read needs 3"):
+    with pytest.raises(HockeyModelError, match="holds 999 assets, and this run adds 2"):
         add_game(full, _assets(tmp_path), _events(), release, checked=CHECK)
 
 
 def test_the_asset_cap_counts_the_assets_of_the_release_and_not_its_entries(tmp_path: Path) -> None:
     """An orphan asset of a partial run uses a slot, so the count comes from the release."""
-    release = _release(asset_count=MAX_RELEASE_ASSETS - 2)
-    with pytest.raises(HockeyModelError, match="holds 998 assets, and one more read needs 3"):
+    release = _release(asset_count=MAX_RELEASE_ASSETS - 1)
+    with pytest.raises(HockeyModelError, match="holds 999 assets, and this run adds 2"):
         add_game(None, _assets(tmp_path), _events(), release, checked=CHECK)
+
+
+def test_a_run_that_only_replaces_a_listed_entry_passes_at_the_cap(tmp_path: Path) -> None:
+    """The count of the release holds its index, so a replaced index takes no second slot."""
+    assets = _assets(tmp_path)
+    first = add_game(None, assets, _events(), RELEASE, checked=CHECK)
+    settled = Checked("provisional", "2026-01-26T01:00:00.000000+00:00")
+    full = _release(asset_count=MAX_RELEASE_ASSETS, uploads=0)
+    result = add_game(first, assets, _events(), full, checked=settled)
+    assert result["games"][0]["status"] == "provisional"
 
 
 def test_an_index_of_another_season_is_refused(tmp_path: Path) -> None:

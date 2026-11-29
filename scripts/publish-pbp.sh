@@ -258,13 +258,26 @@ fi
 # carries the new status, so that run goes on and uploads the index alone (#332 review).
 index="$assets/$index_name"
 # The release holds orphan assets that the index does not list, so the cap check counts the
-# assets of the release and not the entries of the index.
+# assets of the release and not the entries of the index. The count of the release already holds
+# its index, so this run adds one only when the release has no index to replace, and it adds a
+# data asset only when the release lacks that name. A run that only replaces a listed entry adds
+# no asset at all.
 release_assets=0
 if [[ -n "$existing_assets" ]]; then
   release_assets="$(list_lines "$existing_assets")"
 fi
+uploads=0
+if ! list_has "${existing_assets:-}" "$index_name"; then
+  uploads=$((uploads + 1))
+fi
+if ! list_has "${existing_assets:-}" "$(basename "$events_file")"; then
+  uploads=$((uploads + 1))
+fi
+if ! list_has "${existing_assets:-}" "$(basename "$shifts_file")"; then
+  uploads=$((uploads + 1))
+fi
 index_args=(--db "$db" --season "$season" --events "$events_file" --shifts "$shifts_file"
-  --out "$index" --release-assets "$release_assets")
+  --out "$index" --release-assets "$release_assets" --release-uploads "$uploads")
 if [[ -n "$existing" ]]; then
   index_args+=(--existing "$existing")
 fi

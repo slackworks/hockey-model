@@ -578,3 +578,54 @@ def test_publish_stops_when_the_release_holds_assets_but_no_index(
     assert f"holds play-by-play assets but no {INDEX}" in result.stderr
     assert "Nothing was uploaded" in result.stderr
     assert not any(line.startswith("gh release upload") for line in _calls(tmp_path))
+
+
+@pytest.mark.parametrize(
+    ("on_release", "expected"),
+    [
+        # The release already counts its index, so a run that replaces a listed entry adds nothing.
+        ("both", ("3", "0")),
+        # The events asset is up, so this run adds the shifts asset and replaces the index.
+        ("events", ("2", "1")),
+        # The release holds an index of another game, so this run adds two assets and replaces it.
+        ("index", ("1", "2")),
+        ("none", ("0", "3")),
+    ],
+)
+def test_publish_counts_the_assets_that_this_run_adds(
+    fakes: Path, tmp_path: Path, on_release: str, expected: tuple[str, str]
+) -> None:
+    """The cap counts a name that the release lacks, so a replaced index is not counted twice."""
+    assets = _first_assets(fakes, tmp_path)
+    remote = tmp_path / "remote"
+    if on_release == "both":
+        listed = _copy(
+            (
+                asset_name(SEASON, GAME, OBS, shifts=False),
+                asset_name(SEASON, GAME, OBS, shifts=True),
+                INDEX,
+            ),
+            assets,
+            remote,
+        )
+    elif on_release == "events":
+        remote.mkdir()
+        events = asset_name(SEASON, GAME, OBS, shifts=False)
+        shutil.copy(assets / events, remote / events)
+        listed = "\n".join((_other_index(remote), events))
+    elif on_release == "index":
+        remote.mkdir()
+        listed = _other_index(remote)
+    else:
+        remote.mkdir()
+        listed = ""
+    result = _with_store(
+        fakes,
+        tmp_path,
+        FAKE_RELEASES=f"{TAG}\n" if on_release != "none" else "",
+        FAKE_ASSETS=listed,
+        FAKE_REMOTE_DIR=str(remote),
+    )
+    assert result.returncode == 0, result.stderr
+    line = next(line for line in _calls(tmp_path) if "pbp-index" in line)
+    assert f"--release-assets {expected[0]} --release-uploads {expected[1]}" in line, line

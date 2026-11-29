@@ -14,6 +14,7 @@ from typing import Any
 
 from hockey_model.pbp_export import export_game, withheld_games
 from hockey_model.pbp_index import (
+    ASSETS_PER_READ,
     Checked,
     Release,
     asset_paths,
@@ -56,13 +57,18 @@ def pbp_export_command(args: argparse.Namespace) -> tuple[object, int]:
     }, 0
 
 
-def _release(conn, season: int, generated_at: datetime, asset_count: int) -> Release:
-    """Return the release facts of ``season``: its build time, its withheld games, and its count."""
+def _release(conn, args: argparse.Namespace, season: int, generated_at: datetime) -> Release:
+    """Return the release facts of ``season``: its build time, its withheld games, and its counts.
+
+    ``--release-assets`` is the count of the release, and ``--release-uploads`` is the number of
+    assets that this run adds to it.
+    """
     return Release(
         season=season,
         generated_at=iso_utc(generated_at),
         withheld=tuple(withheld_games(conn, season)),
-        asset_count=asset_count,
+        asset_count=args.release_assets,
+        uploads=args.release_uploads,
     )
 
 
@@ -115,7 +121,7 @@ def pbp_index_command(args: argparse.Namespace) -> tuple[object, int]:
     payload = read_json_object(args.events, "pbp-index", "events asset")
     conn = connect(Path(args.db).expanduser() if args.db else db_path_from_env(os.environ))
     try:
-        release = _release(conn, season, datetime.now(UTC), args.release_assets)
+        release = _release(conn, args, season, datetime.now(UTC))
         checked = _checked(conn, payload)
     finally:
         conn.close()
@@ -165,5 +171,12 @@ def add_pbp_commands(add_parser) -> None:
         default=0,
         metavar="COUNT",
         help="the number of assets that the release already holds; the cap check uses it",
+    )
+    index.add_argument(
+        "--release-uploads",
+        type=int,
+        default=ASSETS_PER_READ,
+        metavar="COUNT",
+        help="the number of assets that this run adds to the release; the cap check uses it",
     )
     index.add_argument("--out", type=Path, required=True, metavar="PATH")

@@ -171,6 +171,9 @@ A full season at two assets per game would pass the cap, so one release is not e
 A partial season stays inside the cap, so the first publish does.
 
 `pbp-index` refuses a write that would pass the cap, and it names the fix.
+The check counts the assets that the release holds plus the assets that the run adds.
+The count of the release already holds its index, so a run that replaces the index adds no asset for it.
+`scripts/publish-pbp.sh` counts a name only when the release lacks it, so a run that only replaces a listed entry adds nothing and fits at the cap.
 The split is a follow-up and not a decision of this design.
 A shard of a season, such as a month, is the first option.
 A second release per season is the other, and it changes the tag, which a consumer reads from the index.

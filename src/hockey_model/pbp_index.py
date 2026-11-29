@@ -32,12 +32,18 @@ class Release:
 
     ``withheld`` is one pair for each game of the season that the store does not publish, and its
     check list is ``("no_status",)`` for a game with no status row.
+
+    ``asset_count`` is the number of assets that the release holds now, and ``uploads`` is the
+    number of those assets that this run adds. The count of the release already holds its index,
+    so a run that only replaces a listed entry adds no asset and passes the cap. The check counts
+    both, because an orphan asset of a failed run uses a slot too.
     """
 
     season: int
     generated_at: str
     withheld: tuple[tuple[int, tuple[str, ...]], ...]
     asset_count: int
+    uploads: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -212,10 +218,10 @@ def add_game(
     # The release holds every asset that an earlier run uploaded, and some of them are not in the
     # index: a partial run, a lost index update, or a rebuilt read. So the count comes from the
     # release and not from the list that this command extends.
-    if release.asset_count + ASSETS_PER_READ + 1 > MAX_RELEASE_ASSETS:
+    if release.asset_count + release.uploads > MAX_RELEASE_ASSETS:
         raise HockeyModelError(
-            f"pbp-index: season {release.season} holds {release.asset_count} assets, and one more "
-            f"read needs {ASSETS_PER_READ + 1}. One release holds at most {MAX_RELEASE_ASSETS}; "
+            f"pbp-index: season {release.season} holds {release.asset_count} assets, and this run "
+            f"adds {release.uploads}. One release holds at most {MAX_RELEASE_ASSETS}; "
             "split the season into a second release"
         )
     games.sort(
