@@ -116,6 +116,9 @@ def _game(conn: sqlite3.Connection, game_id: int) -> dict[str, Any]:
     for column, fix in (
         ("season", "the release tag needs it"),
         ("start_utc", "the index needs its game date"),
+        ("game_type", "both assets name it"),
+        ("home", "both assets name it"),
+        ("away", "both assets name it"),
     ):
         if game[column] is None:
             raise HockeyModelError(
@@ -148,10 +151,15 @@ def _status(conn: sqlite3.Connection, game_id: int) -> dict[str, Any]:
 def _read(conn: sqlite3.Connection, obs_id: int) -> Read:
     """Return the observation that an asset names.
 
-    The status view lists only a row whose two observations the store still holds, so a status
-    row always names a live observation.
+    The status view lists only a row whose two observations the store still holds. A store that
+    breaks that rule stops the export with a named error, not an index fault.
     """
     rows = _select(conn, ("source", "fetched_at"), "FROM observations WHERE obs_id = ?", (obs_id,))
+    if not rows:
+        raise HockeyModelError(
+            f"pbp-export: the store holds no observation {obs_id}, which a status row names; "
+            "run store reconcile for the game"
+        )
     return Read(obs_id, rows[0]["source"], rows[0]["fetched_at"])
 
 
@@ -297,11 +305,6 @@ def asset_name(season: int, game_id: int, obs: tuple[int, int], *, shifts: bool)
     return f"pbp-{season}-{game_id}-{obs[0]}-{obs[1]}{suffix}.json"
 
 
-def index_name(season: int) -> str:
-    """Return the file name of the index of a season."""
-    return f"index-pbp-{season}.json"
-
-
 def withheld_games(conn: sqlite3.Connection, season: int) -> list[tuple[int, tuple[str, ...]]]:
     """Return the game of ``season`` that the newest reconciliation withheld, and why.
 
@@ -320,14 +323,19 @@ def withheld_games(conn: sqlite3.Connection, season: int) -> list[tuple[int, tup
 
 
 def _failed_checks(row: dict[str, Any]) -> tuple[str, ...]:
-    """Return the name of each check that a status row records as failed."""
+    """Return the name of each check that a status row records as failed.
+
+    A notes value of the wrong shape names the game too, because a season holds too many games
+    for a message that does not.
+    """
     if row["status"] is None:
         return ("no_status",)
     try:
         results = json.loads(row["notes"])
-    except ValueError as exc:
+        failed = [entry["check"] for entry in results if not entry["passed"]]
+    except (ValueError, TypeError, KeyError) as exc:
         raise HockeyModelError(
-            f"pbp-export: game {row['game_id']} has status notes that are not JSON ({exc}); "
-            "run store reconcile"
+            f"pbp-export: game {row['game_id']} has status notes that are not a list of checks "
+            f"({exc}); run store reconcile"
         ) from exc
-    return tuple(entry["check"] for entry in results if not entry["passed"])
+    return tuple(failed)

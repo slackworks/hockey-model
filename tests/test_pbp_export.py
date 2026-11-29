@@ -14,9 +14,9 @@ from seeding import add_game
 
 from hockey_model.pbp_export import (
     SCHEMA_VERSION,
+    _read,
     asset_name,
     export_game,
-    index_name,
     withheld_games,
 )
 from hockey_model.pbp_index import check_events, check_shifts
@@ -115,7 +115,6 @@ def test_a_revisited_event_keeps_both_versions() -> None:
     assert asset_name(20252026, GAME, (12, 13), shifts=True) == (
         "pbp-20252026-2025020709-12-13-shifts.json"
     )
-    assert index_name(20252026) == "index-pbp-20252026.json"
 
 
 def test_the_events_asset_lists_each_event_in_the_order_of_the_feed(
@@ -181,9 +180,21 @@ def test_a_game_that_the_store_does_not_hold_is_refused(conn: sqlite3.Connection
         export_game(conn, 1)
 
 
-def test_a_game_with_no_start_time_is_refused(conn: sqlite3.Connection) -> None:
-    conn.execute("UPDATE games SET start_utc = NULL")
-    with pytest.raises(HockeyModelError, match="has no start_utc"):
+@pytest.mark.parametrize(
+    ("column", "fix"),
+    [
+        ("start_utc", "the index needs its game date"),
+        ("game_type", "both assets name it"),
+        ("home", "both assets name it"),
+        ("away", "both assets name it"),
+    ],
+)
+def test_a_game_fact_that_both_assets_need_is_refused_when_it_is_absent(
+    conn: sqlite3.Connection, column: str, fix: str
+) -> None:
+    """Each column has its own fix sentence, because a reader acts on the sentence, not the name."""
+    conn.execute(f"UPDATE games SET {column} = NULL")
+    with pytest.raises(HockeyModelError, match=rf"has no {column}, and {fix}"):
         export_game(conn, GAME)
 
 
@@ -208,6 +219,19 @@ def test_a_game_is_withheld_when_the_store_lost_an_observation_it_names(
     assert withheld_games(conn, 20252026) == [(GAME, ("no_status",))]
 
 
+def test_a_read_of_an_observation_that_the_store_lost_is_refused(
+    conn: sqlite3.Connection,
+) -> None:
+    """A delete between the status query and the observation query names the game, not an index.
+
+    The status view joins through the observation list, so a store that no writer touches never
+    reaches this branch. A second connection can delete the row in the window between the two
+    queries, and this guard turns that race into a named error.
+    """
+    with pytest.raises(HockeyModelError, match="holds no observation 999"):
+        _read(conn, 999)
+
+
 def test_a_withheld_game_is_counted_with_the_checks_that_failed(
     conn: sqlite3.Connection,
 ) -> None:
@@ -223,7 +247,18 @@ def test_a_game_with_no_status_is_withheld_as_no_status(conn: sqlite3.Connection
 
 def test_a_status_whose_notes_are_not_json_is_refused(conn: sqlite3.Connection) -> None:
     conn.execute("UPDATE event_status SET status = 'incomplete', notes = 'not json'")
-    with pytest.raises(HockeyModelError, match="status notes that are not JSON"):
+    with pytest.raises(HockeyModelError, match=f"game {GAME} has status notes"):
+        withheld_games(conn, 20252026)
+
+
+def test_a_status_whose_notes_hold_no_check_results_is_refused(
+    conn: sqlite3.Connection,
+) -> None:
+    """A season holds too many games for a message that names no game, so the row names it."""
+    conn.execute("UPDATE event_status SET status = 'incomplete', notes = '{\"a\": 1}'")
+    with pytest.raises(
+        HockeyModelError, match=rf"game {GAME} has status notes .*; run store reconcile"
+    ):
         withheld_games(conn, 20252026)
 
 

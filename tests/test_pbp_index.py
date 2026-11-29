@@ -13,7 +13,7 @@ from seeding import add_game as seed_game
 from seeding import utc
 
 from hockey_model import cli
-from hockey_model.pbp_export import GameAsset, asset_name, index_name
+from hockey_model.pbp_export import GameAsset, asset_name
 from hockey_model.pbp_index import (
     ASSETS_PER_READ,
     INDEX_SCHEMA_FILE,
@@ -60,11 +60,12 @@ def _events(game_id: int = GAME, **fields: Any) -> dict[str, Any]:
         "source_fetched_at": "2026-01-25T01:00:00.000000+00:00",
         "pbp_obs": 4,
         "shift_obs": 5,
-        "shifts_file": asset_name(SEASON, game_id, OBS, shifts=True),
         "events": [],
         "roster": [],
     }
     payload.update(fields)
+    obs = (payload["pbp_obs"], payload["shift_obs"])
+    payload.setdefault("shifts_file", asset_name(SEASON, payload["game_id"], obs, shifts=True))
     return payload
 
 
@@ -160,7 +161,7 @@ def test_a_renamed_asset_is_refused(tmp_path: Path) -> None:
     events, shifts = _assets(tmp_path)
     renamed = shifts.rename(tmp_path / "shifts.json")
     with pytest.raises(HockeyModelError, match=f"rename it to {shifts.name}"):
-        write_index((events, renamed), RELEASE, None, tmp_path / index_name(SEASON))
+        write_index((events, renamed), RELEASE, None, tmp_path / "index-pbp-20252026.json")
 
 
 def test_the_index_entry_names_both_files_and_their_hashes(tmp_path: Path) -> None:
@@ -178,6 +179,16 @@ def test_the_index_entry_names_both_files_and_their_hashes(tmp_path: Path) -> No
         "shifts_file": shifts.name,
         "shifts_sha256": sha256_file(shifts),
     }
+
+
+def test_a_pair_of_one_read_is_refused_when_its_shifts_file_is_renamed(
+    tmp_path: Path,
+) -> None:
+    """The events asset names its shifts file, so the index refuses a file of another name."""
+    events, shifts = _assets(tmp_path)
+    renamed = shifts.rename(tmp_path / "shifts.json")
+    with pytest.raises(HockeyModelError, match=f"rename it to {shifts.name}"):
+        write_index((events, renamed), RELEASE, None, tmp_path / "index-pbp-20252026.json")
 
 
 def test_the_index_of_one_game_holds_the_date_range_and_the_withheld_games(tmp_path: Path) -> None:
@@ -251,8 +262,8 @@ def test_write_index_refuses_an_asset_of_another_season(tmp_path: Path) -> None:
     events, shifts = _assets(tmp_path)
     _write(events, _events(season=20242025))
     with pytest.raises(HockeyModelError, match="is for season 20242025, not 20252026"):
-        write_index((events, shifts), RELEASE, None, tmp_path / index_name(SEASON))
-    assert not (tmp_path / index_name(SEASON)).exists()
+        write_index((events, shifts), RELEASE, None, tmp_path / "index-pbp-20252026.json")
+    assert not (tmp_path / "index-pbp-20252026.json").exists()
 
 
 @settings(max_examples=25, deadline=None)
@@ -279,7 +290,7 @@ def test_the_index_that_lands_on_disk_is_the_index_that_was_built(
     _write(events, _events(game_id, pbp_obs=pbp, shift_obs=shift, **fields))
     _write(shifts, _shifts(game_id, pbp_obs=pbp, shift_obs=shift, **fields))
     release = Release(SEASON, "2026-11-29T12:00:00.000000+00:00", ())
-    out = tmp_path / index_name(SEASON)
+    out = tmp_path / "index-pbp-20252026.json"
     write_index((events, shifts), release, None, out)
     assert read_json_object(out, "pbp-index", "index") == add_game(
         None, (events, shifts), read_json_object(events, "pbp-index", "events asset"), release
@@ -287,14 +298,14 @@ def test_the_index_that_lands_on_disk_is_the_index_that_was_built(
 
 
 def test_write_index_names_the_added_file_and_the_game_count(tmp_path: Path) -> None:
-    out = tmp_path / index_name(SEASON)
+    out = tmp_path / "index-pbp-20252026.json"
     events, shifts = _assets(tmp_path)
     assert write_index((events, shifts), RELEASE, None, out) == (1, events.name)
     assert json.loads(out.read_text(encoding="utf-8"))["games"][0]["file"] == events.name
 
 
 def test_write_index_adds_to_an_existing_index(tmp_path: Path) -> None:
-    out = tmp_path / index_name(SEASON)
+    out = tmp_path / "index-pbp-20252026.json"
     first_events, first_shifts = _assets(tmp_path)
     write_index((first_events, first_shifts), RELEASE, None, out)
     second_events, second_shifts = _assets(tmp_path, OTHER_GAME)
@@ -304,7 +315,7 @@ def test_write_index_adds_to_an_existing_index(tmp_path: Path) -> None:
 
 
 def test_write_index_refuses_an_index_that_is_not_json(tmp_path: Path) -> None:
-    out = tmp_path / index_name(SEASON)
+    out = tmp_path / "index-pbp-20252026.json"
     out.write_text("not json", encoding="utf-8")
     events, shifts = _assets(tmp_path)
     with pytest.raises(HockeyModelError, match="cannot read the index"):
@@ -406,9 +417,34 @@ def test_the_index_command_refuses_an_asset_that_a_person_edited(
     """The index reads both files again, so an edit after the export stops the run."""
     assets = _assets(tmp_path)
     _write(assets[0], {**_events(), "status": "incomplete"})
-    out = tmp_path / index_name(SEASON)
+    out = tmp_path / "index-pbp-20252026.json"
     assert cli.main(_index_args(_store(tmp_path), assets, out)) != 0
     assert "pbp_events.schema.json" in capsys.readouterr().err
+    assert not out.exists()
+
+
+def test_the_index_command_refuses_a_season_flag_that_names_another_season(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A game of another season in one index would put two seasons in one release."""
+    assets = _assets(tmp_path)
+    out = tmp_path / "index-pbp-20252026.json"
+    args = _index_args(_store(tmp_path), assets, out)
+    args[args.index(str(SEASON))] = "20242025"
+    assert cli.main(args) != 0
+    assert f"a game of season {SEASON}, not 20242025" in capsys.readouterr().err
+    assert not out.exists()
+
+
+def test_the_index_command_refuses_an_asset_with_no_season(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The season check reads a checked payload, so a missing key names the schema, not a key."""
+    assets = _assets(tmp_path)
+    _write(assets[0], {key: value for key, value in _events().items() if key != "season"})
+    out = tmp_path / "index-pbp-20252026.json"
+    assert cli.main(_index_args(_store(tmp_path), assets, out)) != 0
+    assert "'season' is a required property" in capsys.readouterr().err
     assert not out.exists()
 
 
@@ -416,7 +452,7 @@ def test_the_index_command_writes_the_index_of_the_season(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assets = _assets(tmp_path)
-    out = tmp_path / index_name(SEASON)
+    out = tmp_path / "index-pbp-20252026.json"
     assert cli.main(_index_args(_store(tmp_path), assets, out)) == 0
     printed = json.loads(capsys.readouterr().out)
     assert (printed["games"], printed["file"], printed["withheld"]) == (

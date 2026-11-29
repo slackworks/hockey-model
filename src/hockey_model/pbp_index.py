@@ -79,12 +79,11 @@ def _require_one_read(
     The two observation ids are the identity of one reconciliation. A consumer that joins the
     stints of one asset to the events of another reads rows of two different reads.
     """
-    faces = (events_path, events), (shifts_path, shifts)
-    reads = [((path, payload), _identity(payload)) for path, payload in faces]
-    if reads[0][1] != reads[1][1]:
+    described = (events_path, _identity(events)), (shifts_path, _identity(shifts))
+    if described[0][1] != described[1][1]:
         named = "; ".join(
             f"{path} is game {game_id}, read {pbp}-{shift}"
-            for (path, _), (game_id, pbp, shift) in reads
+            for path, (game_id, pbp, shift) in described
         )
         raise HockeyModelError(f"pbp-index: {named}; pass the two assets of one game read")
 
