@@ -650,3 +650,42 @@ def test_the_index_command_refuses_a_read_that_the_store_moved_past(
     assert f"game {GAME}, read 4-5" in err
     assert "The store moved past this read; export again." in err
     assert not out.exists()
+
+
+def test_the_index_command_refuses_a_read_whose_status_it_does_not_publish(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A reconcile to ``incomplete`` on the same pair must refuse here, not fail inside the index.
+
+    The export refuses an incomplete game, so the store turns the pair to ``incomplete`` between the
+    export and the index. The index then has no entry to write, and the run must say so before any
+    upload.
+    """
+    store = _store(tmp_path)
+    connection = connect(Path(store))
+    try:
+        connection.execute("UPDATE event_status SET status = 'incomplete'")
+        connection.commit()
+    finally:
+        connection.close()
+    assets = _assets(tmp_path)
+    out = tmp_path / "index-pbp-20252026.json"
+    assert cli.main(_index_args(store, assets, out)) != 0
+    err = capsys.readouterr().err
+    assert f"game {GAME}, read 4-5, is incomplete" in err
+    assert "The store moved past this read; export again." in err
+    assert not out.exists()
+
+
+def test_the_index_command_counts_three_uploads_by_default(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A hand run names no counts, and a release with no index takes the index as a third asset."""
+    assets = _assets(tmp_path)
+    out = tmp_path / "index-pbp-20252026.json"
+    args = _index_args(_store(tmp_path), assets, out)
+    args += ["--release-assets", str(MAX_RELEASE_ASSETS - 2)]
+    assert cli.main(args) != 0
+    err = capsys.readouterr().err
+    assert f"holds {MAX_RELEASE_ASSETS - 2} assets, and this run adds 3" in err
+    assert not out.exists()

@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from hockey_model.pbp_export import export_game, withheld_games
+from hockey_model.pbp_export import PUBLISHED_STATUSES, export_game, withheld_games
 from hockey_model.pbp_index import (
     ASSETS_PER_READ,
     Checked,
@@ -89,6 +89,12 @@ def _checked(conn, events: dict[str, Any]) -> Checked:
         raise HockeyModelError(
             f"pbp-index: the store holds no reconciliation status for game {game_id}, "
             f"read {pbp_obs}-{shift_obs}. The store moved past this read; export again."
+        )
+    if row[0] not in PUBLISHED_STATUSES:
+        raise HockeyModelError(
+            f"pbp-index: the newest reconciliation of game {game_id}, read {pbp_obs}-{shift_obs}, "
+            f"is {row[0]}, which this release does not publish. The store moved past this read; "
+            "export again."
         )
     return Checked(status=row[0], checked_at=row[1])
 
@@ -175,8 +181,9 @@ def add_pbp_commands(add_parser) -> None:
     index.add_argument(
         "--release-uploads",
         type=int,
-        default=ASSETS_PER_READ,
+        default=ASSETS_PER_READ + 1,
         metavar="COUNT",
-        help="the number of assets that this run adds to the release; the cap check uses it",
+        help="the number of assets that this run adds, the index included in a release that"
+        " holds none; the cap check uses it",
     )
     index.add_argument("--out", type=Path, required=True, metavar="PATH")
