@@ -1,0 +1,394 @@
+"""Tests for the published contract of the play-by-play release: its schemas and its index."""
+
+import json
+from copy import deepcopy
+from pathlib import Path
+from typing import Any
+
+import pytest
+from seeding import add_game as seed_game
+from seeding import utc
+
+from hockey_model import cli
+from hockey_model.pbp_export import GameAsset, asset_name, index_name
+from hockey_model.pbp_index import (
+    ASSETS_PER_READ,
+    INDEX_SCHEMA_FILE,
+    MAX_RELEASE_ASSETS,
+    Release,
+    add_game,
+    asset_paths,
+    check_index,
+    index_entry,
+    packaged_schema,
+    require_valid,
+    sha256_file,
+    write_index,
+)
+from hockey_model.store.db import connect
+from hockey_model.types import HockeyModelError
+
+SEASON = 20252026
+GAME = 2025020709
+OTHER_GAME = 2025020710
+GENERATED = utc("2026-11-29T12:00")
+CHECKED = "2026-01-25T01:00:00.000000+00:00"
+OBS = (4, 5)
+RELEASE = Release(SEASON, "2026-11-29T12:00:00.000000+00:00", ((2025020711, ("situation",)),))
+
+
+def _events(game_id: int = GAME, **fields: Any) -> dict[str, Any]:
+    """Return an events asset that passes its schema. Pass a field to change it."""
+    payload: dict[str, Any] = {
+        "schema_version": 1,
+        "kind": "events",
+        "game_id": game_id,
+        "season": SEASON,
+        "game_date": "2026-01-09",
+        "game_type": 2,
+        "start_utc": "2026-01-10T01:00:00.000000+00:00",
+        "home": "EDM",
+        "away": "LAK",
+        "status": "reconciled",
+        "checked_at": "2026-01-25T01:00:00.000000+00:00",
+        "source": "nhl_pbp",
+        "source_obs_id": 4,
+        "source_fetched_at": "2026-01-25T01:00:00.000000+00:00",
+        "pbp_obs": 4,
+        "shift_obs": 5,
+        "shifts_file": asset_name(SEASON, game_id, OBS, shifts=True),
+        "events": [],
+        "roster": [],
+    }
+    payload.update(fields)
+    return payload
+
+
+def _shifts(game_id: int = GAME, **fields: Any) -> dict[str, Any]:
+    """Return a shifts asset that passes its schema. Pass a field to change it."""
+    payload: dict[str, Any] = {
+        "schema_version": 1,
+        "kind": "shifts",
+        "game_id": game_id,
+        "season": SEASON,
+        "game_date": "2026-01-09",
+        "game_type": 2,
+        "start_utc": "2026-01-10T01:00:00.000000+00:00",
+        "home": "EDM",
+        "away": "LAK",
+        "status": "reconciled",
+        "checked_at": "2026-01-25T01:00:00.000000+00:00",
+        "source": "nhl_shifts",
+        "source_obs_id": 5,
+        "source_fetched_at": "2026-01-25T01:00:00.000000+00:00",
+        "pbp_obs": 4,
+        "shift_obs": 5,
+        "shifts": [],
+    }
+    payload.update(fields)
+    return payload
+
+
+def _write(path: Path, payload: dict[str, Any]) -> Path:
+    path.write_text(json.dumps(payload) + "\n", encoding="utf-8")
+    return path
+
+
+def _assets(tmp_path: Path, game_id: int = GAME, obs: tuple[int, int] = OBS) -> tuple[Path, Path]:
+    """Write the two assets of one game into ``tmp_path``, under their published names."""
+    first, second = asset_paths(GameAsset(game_id, SEASON, "2026-01-09", obs, {}, {}), tmp_path)
+    pbp, shift = obs
+    return (
+        _write(first, _events(game_id, pbp_obs=pbp)),
+        _write(second, _shifts(game_id, pbp_obs=pbp, shift_obs=shift)),
+    )
+
+
+def test_the_schemas_ship_beside_the_package() -> None:
+    """The wheel holds the three files, so an installed copy validates against them."""
+    assert packaged_schema(INDEX_SCHEMA_FILE)["title"] == (
+        "Index of the play-by-play assets of one season"
+    )
+
+
+def test_the_events_asset_passes_its_schema(tmp_path: Path) -> None:
+    events, shifts = _assets(tmp_path)
+    assert require_valid(events, shifts) == (_events(), _shifts())
+
+
+def test_an_asset_carries_the_start_time_that_the_index_orders_by(tmp_path: Path) -> None:
+    """The shifts asset holds the same game facts as the events asset, so a consumer reads one."""
+    events, shifts = _assets(tmp_path)
+    published = require_valid(events, shifts)[1]
+    assert (published["game_type"], published["start_utc"]) == (
+        2,
+        "2026-01-10T01:00:00.000000+00:00",
+    )
+
+
+def test_a_shifts_asset_without_the_start_time_is_refused(tmp_path: Path) -> None:
+    events, shifts = _assets(tmp_path)
+    _write(shifts, {key: value for key, value in _shifts().items() if key != "start_utc"})
+    with pytest.raises(HockeyModelError, match="'start_utc' is a required property"):
+        require_valid(events, shifts)
+
+
+def test_an_asset_with_an_unknown_field_is_refused(tmp_path: Path) -> None:
+    """additionalProperties is false, so a new field arrives with a schema change."""
+    events, shifts = _assets(tmp_path)
+    _write(events, {**_events(), "extra": 1})
+    with pytest.raises(HockeyModelError, match="Additional properties are not allowed"):
+        require_valid(events, shifts)
+
+
+def test_the_two_assets_of_one_game_are_refused_when_the_game_differs(tmp_path: Path) -> None:
+    events, _ = _assets(tmp_path)
+    other = tmp_path / asset_name(SEASON, OTHER_GAME, OBS, shifts=True)
+    _write(other, _shifts(OTHER_GAME))
+    with pytest.raises(
+        HockeyModelError, match=rf"is game {GAME}, read 4-5; .*is game {OTHER_GAME}"
+    ):
+        require_valid(events, other)
+
+
+def test_a_renamed_asset_is_refused(tmp_path: Path) -> None:
+    """The index names each asset from the game, so a renamed file would list a missing name."""
+    events, shifts = _assets(tmp_path)
+    renamed = shifts.rename(tmp_path / "shifts.json")
+    with pytest.raises(HockeyModelError, match=f"rename it to {shifts.name}"):
+        write_index((events, renamed), RELEASE, None, tmp_path / index_name(SEASON))
+
+
+def test_the_index_entry_names_both_files_and_their_hashes(tmp_path: Path) -> None:
+    events, shifts = _assets(tmp_path)
+    entry = index_entry(_events(), events, shifts)
+    assert entry == {
+        "game_id": GAME,
+        "pbp_obs": OBS[0],
+        "shift_obs": OBS[1],
+        "game_date": "2026-01-09",
+        "status": "reconciled",
+        "checked_at": "2026-01-25T01:00:00.000000+00:00",
+        "file": events.name,
+        "sha256": sha256_file(events),
+        "shifts_file": shifts.name,
+        "shifts_sha256": sha256_file(shifts),
+    }
+
+
+def test_the_index_of_one_game_holds_the_date_range_and_the_withheld_games(tmp_path: Path) -> None:
+    events, shifts = _assets(tmp_path)
+    index = add_game(None, (events, shifts), _events(), RELEASE)
+    check_index(index)
+    assert (index["first_game_date"], index["last_game_date"]) == ("2026-01-09", "2026-01-09")
+    assert index["withheld"] == [{"game_id": 2025020711, "failed_checks": ["situation"]}]
+
+
+def test_a_second_game_adds_its_entry_and_keeps_the_first(tmp_path: Path) -> None:
+    """A rebuild adds an asset, so the index of the release is a read-modify-write."""
+    first = add_game(None, _assets(tmp_path), _events(), RELEASE)
+    other_events, other_shifts = _assets(tmp_path, OTHER_GAME)
+    _write(other_events, _events(OTHER_GAME, game_date="2026-01-10"))
+    _write(other_shifts, _shifts(OTHER_GAME, game_date="2026-01-10"))
+    second = add_game(
+        first, (other_events, other_shifts), _events(OTHER_GAME, game_date="2026-01-10"), RELEASE
+    )
+    assert [game["game_id"] for game in second["games"]] == [GAME, OTHER_GAME]
+    assert (second["first_game_date"], second["last_game_date"]) == ("2026-01-09", "2026-01-10")
+
+
+def test_a_read_that_the_index_already_lists_is_refused(tmp_path: Path) -> None:
+    """A second export of one reconciliation writes the same name and the same bytes."""
+    assets = _assets(tmp_path)
+    first = add_game(None, assets, _events(), RELEASE)
+    with pytest.raises(HockeyModelError, match=r"already lists the reconciliation \(4, 5\)"):
+        add_game(first, assets, _events(), RELEASE)
+
+
+def test_an_index_that_would_pass_the_asset_cap_of_the_release_is_refused(tmp_path: Path) -> None:
+    """GitHub holds 1,000 assets in one release, so the index stops at 499 reads of one season."""
+    listed = [
+        {
+            "game_id": 2025000000 + index,
+            "pbp_obs": 1,
+            "shift_obs": 2,
+            "game_date": "2026-01-09",
+            "status": "reconciled",
+            "checked_at": "2026-01-25T01:00:00.000000+00:00",
+            "file": f"pbp-20252026-{2025000000 + index}-1-2.json",
+            "sha256": "a" * 64,
+            "shifts_file": f"pbp-20252026-{2025000000 + index}-1-2-shifts.json",
+            "shifts_sha256": "b" * 64,
+        }
+        for index in range((MAX_RELEASE_ASSETS - 1) // ASSETS_PER_READ)
+    ]
+    full = {
+        "schema_version": 1,
+        "season": SEASON,
+        "generated_at": "2026-11-29T12:00:00.000000+00:00",
+        "first_game_date": "2026-01-09",
+        "last_game_date": "2026-01-09",
+        "games": listed,
+        "withheld": [],
+    }
+    with pytest.raises(HockeyModelError, match="would list 500 reads, and one release holds"):
+        add_game(full, _assets(tmp_path), _events(), RELEASE)
+
+
+def test_an_index_of_another_season_is_refused(tmp_path: Path) -> None:
+    first = deepcopy(add_game(None, _assets(tmp_path), _events(), RELEASE))
+    first["season"] = 20242025
+    with pytest.raises(HockeyModelError, match="the index is for season 20242025, not 20252026"):
+        add_game(first, _assets(tmp_path), _events(), RELEASE)
+
+
+def test_write_index_refuses_an_asset_of_another_season(tmp_path: Path) -> None:
+    """The release is one season, so the asset must belong to it."""
+    events, shifts = _assets(tmp_path)
+    _write(events, _events(season=20242025))
+    with pytest.raises(HockeyModelError, match="is for season 20242025, not 20252026"):
+        write_index((events, shifts), RELEASE, None, tmp_path / index_name(SEASON))
+    assert not (tmp_path / index_name(SEASON)).exists()
+
+
+def test_write_index_names_the_added_file_and_the_game_count(tmp_path: Path) -> None:
+    out = tmp_path / index_name(SEASON)
+    events, shifts = _assets(tmp_path)
+    assert write_index((events, shifts), RELEASE, None, out) == (1, events.name)
+    assert json.loads(out.read_text(encoding="utf-8"))["games"][0]["file"] == events.name
+
+
+def test_write_index_adds_to_an_existing_index(tmp_path: Path) -> None:
+    out = tmp_path / index_name(SEASON)
+    first_events, first_shifts = _assets(tmp_path)
+    write_index((first_events, first_shifts), RELEASE, None, out)
+    second_events, second_shifts = _assets(tmp_path, OTHER_GAME)
+    _write(second_events, _events(OTHER_GAME, game_date="2026-01-10"))
+    _write(second_shifts, _shifts(OTHER_GAME, game_date="2026-01-10"))
+    assert write_index((second_events, second_shifts), RELEASE, out, out)[0] == 2
+
+
+def test_write_index_refuses_an_index_that_is_not_json(tmp_path: Path) -> None:
+    out = tmp_path / index_name(SEASON)
+    out.write_text("not json", encoding="utf-8")
+    events, shifts = _assets(tmp_path)
+    with pytest.raises(HockeyModelError, match="cannot read the index"):
+        write_index((events, shifts), RELEASE, out, out)
+
+
+def _store(tmp_path: Path) -> str:
+    """Write a store that holds one withheld game of the season, and return its path.
+
+    The command opens the store a second time, so this one is closed before the command runs.
+    """
+    path = tmp_path / "store.db"
+    connection = connect(path)
+    try:
+        seed_game(connection, 2025020711, "2026-01-11T01:00:00+00:00")
+        connection.commit()
+    finally:
+        connection.close()
+    return str(path)
+
+
+def _export(out: Path, store: str) -> list[str]:
+    return ["pbp-export", "--game", str(GAME), "--out-dir", str(out), "--db", store]
+
+
+def test_the_export_command_refuses_a_game_that_the_store_does_not_hold(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A store with no publishable game writes no file, and the message names the game."""
+    out = tmp_path / "assets"
+    assert cli.main(_export(out, _store(tmp_path))) != 0
+    assert f"the store holds no game {GAME}" in capsys.readouterr().err
+    assert not out.exists()
+
+
+def _publishable_store(tmp_path: Path) -> str:
+    """Write a store that holds one reconciled game, and return its path."""
+    path = tmp_path / "store.db"
+    connection = connect(path)
+    try:
+        seed_game(connection, GAME, "2026-01-10T01:00:00+00:00", home="EDM", away="LAK")
+        connection.execute(
+            "INSERT INTO observations (obs_id, source, url, key, fetched_at, status, parser)"
+            " VALUES (1, 'nhl_pbp', 'u', '2025020709', ?, 'ok', 'p'),"
+            " (2, 'nhl_shifts', 'u', '2025020709', ?, 'ok', 'p')",
+            (CHECKED, CHECKED),
+        )
+        connection.execute(
+            "INSERT INTO event_status VALUES (?, 1, 2, 'reconciled', ?, '[]')", (GAME, CHECKED)
+        )
+        connection.commit()
+    finally:
+        connection.close()
+    return str(path)
+
+
+def test_the_export_command_writes_both_assets_of_a_publishable_game(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The command writes the two files under their published names, and prints their counts."""
+    out = tmp_path / "assets"
+    assert cli.main(_export(out, _publishable_store(tmp_path))) == 0
+    printed = json.loads(capsys.readouterr().out)
+    assert printed == {
+        "game_id": GAME,
+        "season": SEASON,
+        "game_date": "2026-01-09",
+        "files": [
+            str(out / asset_name(SEASON, GAME, (1, 2), shifts=False)),
+            str(out / asset_name(SEASON, GAME, (1, 2), shifts=True)),
+        ],
+        "events": 0,
+        "roster": 0,
+        "shifts": 0,
+    }
+    asset = GameAsset(GAME, SEASON, "2026-01-09", (1, 2), {}, {})
+    check_index(add_game(None, asset_paths(asset, out), _events(), RELEASE))
+
+
+def _index_args(store: str, assets: tuple[Path, Path], out: Path) -> list[str]:
+    return [
+        "pbp-index",
+        "--db",
+        store,
+        "--season",
+        str(SEASON),
+        "--events",
+        str(assets[0]),
+        "--shifts",
+        str(assets[1]),
+        "--out",
+        str(out),
+    ]
+
+
+def test_the_index_command_refuses_an_asset_that_a_person_edited(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The index reads both files again, so an edit after the export stops the run."""
+    assets = _assets(tmp_path)
+    _write(assets[0], {**_events(), "status": "incomplete"})
+    out = tmp_path / index_name(SEASON)
+    assert cli.main(_index_args(_store(tmp_path), assets, out)) != 0
+    assert "pbp_events.schema.json" in capsys.readouterr().err
+    assert not out.exists()
+
+
+def test_the_index_command_writes_the_index_of_the_season(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assets = _assets(tmp_path)
+    out = tmp_path / index_name(SEASON)
+    assert cli.main(_index_args(_store(tmp_path), assets, out)) == 0
+    printed = json.loads(capsys.readouterr().out)
+    assert (printed["games"], printed["file"], printed["withheld"]) == (
+        1,
+        assets[0].name,
+        1,
+    )
+    index = json.loads(out.read_text(encoding="utf-8"))
+    check_index(index)
+    assert index["withheld"] == [{"game_id": 2025020711, "failed_checks": ["no_status"]}]

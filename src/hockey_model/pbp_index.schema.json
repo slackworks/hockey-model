@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Index of the play-by-play assets of one season",
+  "description": "The index-pbp-<season>.json release asset. It lists every published read of every game of one season, oldest first, and the games that the release withholds. docs/design/pbp-shift-publish.md says when schema_version changes.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "season",
+    "generated_at",
+    "first_game_date",
+    "last_game_date",
+    "games",
+    "withheld"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "season": {"type": "integer", "minimum": 1900},
+    "generated_at": {"$ref": "#/$defs/instant"},
+    "first_game_date": {"$ref": "#/$defs/date"},
+    "last_game_date": {"$ref": "#/$defs/date"},
+    "games": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "game_id",
+          "pbp_obs",
+          "shift_obs",
+          "game_date",
+          "status",
+          "checked_at",
+          "file",
+          "sha256",
+          "shifts_file",
+          "shifts_sha256"
+        ],
+        "properties": {
+          "game_id": {"type": "integer", "minimum": 1},
+          "pbp_obs": {"type": "integer", "minimum": 1},
+          "shift_obs": {"type": "integer", "minimum": 1},
+          "game_date": {"$ref": "#/$defs/date"},
+          "status": {"enum": ["reconciled", "provisional"]},
+          "checked_at": {"$ref": "#/$defs/instant"},
+          "file": {
+            "type": "string",
+            "pattern": "^pbp-[0-9]{8}-[0-9]{10}-[0-9]+-[0-9]+\\.json$"
+          },
+          "sha256": {"$ref": "#/$defs/sha256"},
+          "shifts_file": {
+            "type": "string",
+            "pattern": "^pbp-[0-9]{8}-[0-9]{10}-[0-9]+-[0-9]+-shifts\\.json$"
+          },
+          "shifts_sha256": {"$ref": "#/$defs/sha256"}
+        }
+      }
+    },
+    "withheld": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["game_id", "failed_checks"],
+        "properties": {
+          "game_id": {"type": "integer", "minimum": 1},
+          "failed_checks": {"type": "array", "items": {"type": "string", "minLength": 1}}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+    "instant": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}\\+00:00$"
+    },
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}
