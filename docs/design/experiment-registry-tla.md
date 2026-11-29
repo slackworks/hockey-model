@@ -221,6 +221,7 @@ The edit is to the spec or to the config, and a script that applies it is not co
 - A file whose name is not a record id. It always fails the check.
 - Two records with the same number. The names of the model have different numbers.
 - Exploration records. They spend no look.
+- Consumer records. They spend games and spend no look, so the look cap does not bound them. They hold no result interval, so `status_problem` cannot recompute their status; the check enforces only that the status and the result agree.
 - A shallow clone. The check refuses it.
 - A force push to main. Branch protection stops it.
 - A status of `inconclusive` with no result. A run writes a result, so only a hand edit makes it.

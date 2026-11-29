@@ -33,6 +33,14 @@ VALID_STATUSES = (
 # The statuses that only a result earns, so only a confirmation run may hold one.
 RESULT_STATUSES = (STATUS_REJECTED, STATUS_INCONCLUSIVE, STATUS_PROMOTED)
 
+# The cohort names. A confirmation look and a consumer look read the same games, so both spend
+# games, and a later look starts after the latest cutoff of either. An exploration look reads
+# seasons that are already spent, so it spends no game. Design: docs/design/promotion-bar.md
+EXPLORATION = "exploration"
+CONFIRMATION = "confirmation"
+CONSUMER = "consumer"
+SPENDING_COHORTS = (CONFIRMATION, CONSUMER)
+
 # Immutable fields that must not change after registration.
 IMMUTABLE_FIELDS = (
     "id",
@@ -49,6 +57,8 @@ IMMUTABLE_FIELDS = (
     "failure_outcome",
     "candidate_features",
     "look_number",
+    "consumer",
+    "model_version",
 )
 
 
@@ -61,8 +71,20 @@ class _Baseline:
 
 
 @dataclass(frozen=True, slots=True)
+class _Consumer:
+    """The outside look that reads the games, and the files it froze before it read them."""
+
+    repository: str
+    issue: str
+    protocol: str
+    protocol_sha256: str
+    game_manifest: str
+    game_manifest_sha256: str
+
+
+@dataclass(frozen=True, slots=True)
 class _Result:
-    """The result of one confirmation look."""
+    """The result of one confirmation look: the interval, and the per-game file it came from."""
 
     games: int
     difference: float
@@ -71,12 +93,35 @@ class _Result:
     csv_hash: str
 
 
+# The key sets of the two result shapes. Every key of a shape is required, and a result that
+# holds keys of both shapes is refused, so the schema and this dispatch agree.
+_RESULT_KEYS = {
+    "games": frozenset({"games", "difference", "interval", "csv_path", "csv_hash"}),
+    "consumer": frozenset({"link", "sha256"}),
+}
+
+
+@dataclass(frozen=True, slots=True)
+class ConsumerResult:
+    """The result of one consumer look: a link to it, and its hash.
+
+    The other repository scored the games against a market price, and no price enters
+    hockey-model. The record keeps the proof of what the look reported, not the report.
+    """
+
+    link: str
+    sha256: str
+
+
 @dataclass(frozen=True, slots=True)
 class ExperimentRecord:
     """One experiment record.
 
     Immutable fields cannot change after registration.
     Only ``status`` and ``result`` may be updated after registration.
+
+    The confirmation fields apply to a confirmation record only, and the consumer fields apply
+    to a consumer record only. Each kind leaves the fields of the other kind unset.
     """
 
     id: str
@@ -85,17 +130,21 @@ class ExperimentRecord:
     cohort: str
     # The last day of data the candidate used. Meaning: docs/design/promotion-bar.md
     data_cutoff: str
-    primary_metric: str
-    baseline: _Baseline
-    selection_folds: list[tuple[int, int]] | None
-    min_games: int
-    expected_effect: float | None
-    promotion_criterion: str
-    failure_outcome: str
     status: str
+    primary_metric: str | None = None
+    baseline: _Baseline | None = None
+    selection_folds: list[tuple[int, int]] | None = None
+    min_games: int | None = None
+    expected_effect: float | None = None
+    promotion_criterion: str | None = None
+    failure_outcome: str | None = None
     candidate_features: tuple[str, ...] = ()
-    look_number: int = 1
-    result: _Result | None = None
+    look_number: int | None = None
+    # The game manifest that the consumer froze. Each line names the model_version, the game id,
+    # and the start time that the consumer predicted.
+    consumer: _Consumer | None = None
+    model_version: str | None = None
+    result: _Result | ConsumerResult | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize to a dict for JSON storage."""
@@ -139,16 +188,48 @@ def _typed_fields(data: dict[str, Any]) -> dict[str, Any]:
     work = dict(data)
     if isinstance(work.get("baseline"), dict):
         work["baseline"] = _Baseline(**work["baseline"])
+    if isinstance(work.get("consumer"), dict):
+        work["consumer"] = _Consumer(**work["consumer"])
     if isinstance(work.get("result"), dict):
-        result = dict(work["result"])
-        result["interval"] = _as_tuple(result.get("interval"), "result.interval")
-        work["result"] = _Result(**result)
+        work["result"] = _result_of(work["result"])
     if work.get("selection_folds") is not None:
         folds = _as_tuple(work["selection_folds"], "selection_folds")
         work["selection_folds"] = [_as_tuple(f, "selection_folds item") for f in folds]
+    # The schema accepts a null here, and a record that omits the field holds an empty tuple.
+    # Both mean "no candidate feature", so a null becomes the same empty tuple.
     if work.get("candidate_features") is not None:
         work["candidate_features"] = _as_tuple(work["candidate_features"], "candidate_features")
+    else:
+        work["candidate_features"] = ()
     return work
+
+
+def _result_of(result: dict[str, Any]) -> _Result | ConsumerResult:
+    """Return the result of a record as its own type, from the keys that it holds.
+
+    The keys name the type, because each shape has one fixed key set. A result with a key of
+    neither shape, or with keys of both, is an error: the schema refuses it too.
+    """
+    fields = dict(result)
+    if fields.keys() == _RESULT_KEYS["consumer"]:
+        return ConsumerResult(**fields)
+    if fields.keys() != _RESULT_KEYS["games"]:
+        raise TypeError(
+            f"result must hold {sorted(_RESULT_KEYS['games'])} or "
+            f"{sorted(_RESULT_KEYS['consumer'])}, got {sorted(fields)}"
+        )
+    fields["interval"] = _as_tuple(fields["interval"], "result.interval")
+    return _Result(**fields)
+
+
+def confirmation_result(result: _Result | ConsumerResult | None) -> _Result | None:
+    """Return the result of a confirmation look, or None when the result is of another kind.
+
+    A consumer result holds a link and a hash, and it carries none of the fields of a
+    confirmation interval. A caller that reads the interval asks for it here, so it never
+    reads a field that its record kind does not have.
+    """
+    return result if isinstance(result, _Result) else None
 
 
 def _as_tuple(value: Any, name: str) -> tuple[Any, ...]:

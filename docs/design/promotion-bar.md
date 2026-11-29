@@ -89,6 +89,62 @@ The cohort holds the games that start after the last microsecond of that game da
 A cutoff before the first confirmation season moves the first scored season to `CONFIRMATION_START`.
 The run payload then carries a note that names the cutoff and the season.
 
+## Spend rule
+
+The games of a confirmation look become exploration data after the look.
+The next confirmation test uses only games that start after the cutoff of the previous test (#38).
+
+A registered confirmation record or consumer record sets the floor (`spent_floor` in `src/hockey_model/experiments/spend.py`).
+The floor is the latest game start that any record of either kind reads, over the records that are not withdrawn.
+On a confirmation record that start is its `data_cutoff`.
+On a consumer record `data_cutoff` is the cutoff of the training data behind the forecasts, and the game manifest names the games the look scores, which run later.
+The floor of a consumer record is therefore the later of its cutoff and the last start in its manifest (`spends_through`).
+An exploration record sets no floor, because it reads seasons that are already spent.
+A withdrawn record sets no floor, because it never reads its games.
+
+A confirmation run scores the games after the later of its own cutoff and the floor.
+It refuses when its own cohort holds a game that starts at or before the floor, because another registered record already reads that game.
+The message names the day and asks for a later `data_cutoff`.
+The test proves it (`tests/test_experiments/test_consumer.py`).
+
+## Consumer records
+
+A consumer look is a confirmation test that another repository runs.
+For example, `phaedrus1992/sportsbettr#1420` scores archived hockey-model forecasts against market prices.
+No market price enters hockey-model, so the record holds hashes and a link, and no per-game CSV.
+
+The `consumer` kind holds these fields in place of the confirmation fields:
+
+| Field | Meaning |
+| --- | --- |
+| `consumer.repository` | The repository that runs the look, as `owner/name`. |
+| `consumer.issue` | The issue or pull request that states the protocol. |
+| `consumer.protocol` | The frozen protocol text, and its `protocol_sha256`. |
+| `consumer.game_manifest` | The games the look reads, and their `game_manifest_sha256`. |
+| `model_version` | The model version that wrote the forecasts the look scores. |
+
+Each line of the game manifest is `<model_version> <game_id> <ISO start>`.
+The check refuses a line of another model version, because the look scores one model build.
+The check also refuses a start that is not a real UTC date and time, and a game id that another line already names.
+The check refuses a game that starts at or before `data_cutoff`, because the model trained on the games of that day and a look scores only games the model never read.
+The check refuses a manifest that names fewer than 1,000 games, because #38 keeps its confirmation minimum for this protocol, and a smaller slice is exploration rather than a confirmation look.
+The check refuses a manifest whose text does not match its hash, a protocol whose text does not match its hash, and an issue in another repository.
+The issue and the result link MUST name a path inside the consumer repository, so a path that steps up a level with `..` or with `%2e%2e` is refused.
+
+A consumer look spends games and spends no look, because it does not promote a hockey-model feature.
+The checker does not count it in `look_number`, and `MAX_LOOKS` does not bound it.
+It holds no `baseline`, no `primary_metric`, and no `candidate_features`.
+
+Every field except `status` and `result` is frozen at registration, as for a confirmation record.
+A consumer record states its result beside `promoted`, `rejected`, or `inconclusive`: a `ConsumerResult`, which is a `link` and a `sha256`.
+The link MUST be in the consumer repository, because the other repository writes the report.
+`promoted` means the forecast added value to the price, and `rejected` means it did not.
+`inconclusive` means the other repository's interval was wider than the effect the protocol expects, so it could not tell.
+A registered or withdrawn consumer record holds no result.
+The checker cannot recompute that status, because the interval lives in the other repository.
+`hockey-model experiments run` refuses a consumer record and names the repository that runs it.
+A result of the games shape is refused on a consumer record, and a result of the consumer shape is refused on every other cohort, so the result shape matches the kind of its record.
+
 ## Power rule
 A run is inconclusive when the half-width of its interval is above the absolute `expected_effect`, even when the upper end lies below zero.
 A later look uses a smaller tail, so its interval is wider.

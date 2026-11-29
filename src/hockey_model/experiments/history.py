@@ -12,9 +12,9 @@ import subprocess
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
-from hockey_model.experiments.looks import CONFIRMATION
 from hockey_model.experiments.models import (
     IMMUTABLE_FIELDS,
+    SPENDING_COHORTS,
     ExperimentRecord,
     record_from_text,
 )
@@ -254,14 +254,14 @@ def outlived(
 
 
 def _was_outlived(record_id: str, commit: str, repo_root: Path) -> bool:
-    """Return True when ``commit`` deleted a confirmation record that a higher one outlived.
+    """Return True when ``commit`` deleted a spending record that a higher one outlived.
 
     A higher record outlives the deletion when it is in the parent of the commit and in the
     commit. A record that the same commit adds is not older than the deleted one, so a squash
     merge of a branch that deletes and adds records keeps the verdict of the branch.
     """
     relative = record_relative_path(record_id)
-    if _field_at(f"{commit}^", relative, "cohort", repo_root) != CONFIRMATION:
+    if _field_at(f"{commit}^", relative, "cohort", repo_root) not in SPENDING_COHORTS:
         return False
     before = set(
         _git(["ls-tree", "--name-only", f"{commit}^", f"{REGISTRY_DIR_NAME}/"], repo_root).split()
@@ -277,7 +277,7 @@ def _was_outlived(record_id: str, commit: str, repo_root: Path) -> bool:
         record_id,
         (Path(name).stem for name in names if name.endswith(".json")),
         lambda other: (
-            _field_at(commit, record_relative_path(other), "cohort", repo_root) == CONFIRMATION
+            _field_at(commit, record_relative_path(other), "cohort", repo_root) in SPENDING_COHORTS
         ),
     )
 
