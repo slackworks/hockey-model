@@ -2,10 +2,13 @@
 
 import json
 from copy import deepcopy
+from datetime import date
 from pathlib import Path
 from typing import Any
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 from seeding import add_game as seed_game
 from seeding import utc
 
@@ -21,6 +24,7 @@ from hockey_model.pbp_index import (
     check_index,
     index_entry,
     packaged_schema,
+    read_json_object,
     require_valid,
     sha256_file,
     write_index,
@@ -249,6 +253,37 @@ def test_write_index_refuses_an_asset_of_another_season(tmp_path: Path) -> None:
     with pytest.raises(HockeyModelError, match="is for season 20242025, not 20252026"):
         write_index((events, shifts), RELEASE, None, tmp_path / index_name(SEASON))
     assert not (tmp_path / index_name(SEASON)).exists()
+
+
+@settings(max_examples=25, deadline=None)
+@given(
+    st.dates(date(2025, 9, 1), date(2026, 6, 30)),
+    st.integers(10**9, 9999999999),
+    st.integers(1, 100000),
+    st.integers(1, 100000),
+    st.sampled_from(["reconciled", "provisional"]),
+)
+def test_the_index_that_lands_on_disk_is_the_index_that_was_built(
+    tmp_path_factory: pytest.TempPathFactory,
+    day: date,
+    game_id: int,
+    pbp: int,
+    shift: int,
+    status: str,
+) -> None:
+    """A write of the index loses nothing, so the file that a consumer reads is the one built."""
+    tmp_path = tmp_path_factory.mktemp("index")
+    obs = (pbp, shift)
+    events, shifts = _assets(tmp_path, game_id, obs)
+    fields = {"game_date": day.isoformat(), "status": status}
+    _write(events, _events(game_id, pbp_obs=pbp, shift_obs=shift, **fields))
+    _write(shifts, _shifts(game_id, pbp_obs=pbp, shift_obs=shift, **fields))
+    release = Release(SEASON, "2026-11-29T12:00:00.000000+00:00", ())
+    out = tmp_path / index_name(SEASON)
+    write_index((events, shifts), release, None, out)
+    assert read_json_object(out, "pbp-index", "index") == add_game(
+        None, (events, shifts), read_json_object(events, "pbp-index", "events asset"), release
+    )
 
 
 def test_write_index_names_the_added_file_and_the_game_count(tmp_path: Path) -> None:
