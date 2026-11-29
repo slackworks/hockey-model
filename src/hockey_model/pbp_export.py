@@ -198,11 +198,17 @@ def _game_facts(game: dict[str, Any], status: dict[str, Any], read: Read) -> dic
         "game_id": game["game_id"],
         "season": game["season"],
         "game_date": game_day_of(parse_iso_utc(game["start_utc"])).isoformat(),
+        "game_type": game["game_type"],
+        "start_utc": game["start_utc"],
+        "home": game["home"],
+        "away": game["away"],
         "status": status["status"],
         "checked_at": status["checked_at"],
         "source": read.source,
         "source_obs_id": read.obs_id,
         "source_fetched_at": read.fetched_at,
+        "pbp_obs": status["pbp_obs"],
+        "shift_obs": status["shift_obs"],
     }
 
 
@@ -212,12 +218,6 @@ def _events_asset(
     return {
         **_game_facts(game, status, read),
         "kind": "events",
-        "game_type": game["game_type"],
-        "start_utc": game["start_utc"],
-        "home": game["home"],
-        "away": game["away"],
-        "pbp_obs": status["pbp_obs"],
-        "shift_obs": status["shift_obs"],
         "shifts_file": asset_name(game["season"], game["game_id"], _obs(status), shifts=True),
         "events": events,
         "roster": roster,
@@ -227,17 +227,7 @@ def _events_asset(
 def _shifts_asset(
     game: dict[str, Any], status: dict[str, Any], read: Read, shifts
 ) -> dict[str, Any]:
-    return {
-        **_game_facts(game, status, read),
-        "kind": "shifts",
-        "game_type": game["game_type"],
-        "start_utc": game["start_utc"],
-        "pbp_obs": status["pbp_obs"],
-        "shift_obs": status["shift_obs"],
-        "home": game["home"],
-        "away": game["away"],
-        "shifts": shifts,
-    }
+    return {**_game_facts(game, status, read), "kind": "shifts", "shifts": shifts}
 
 
 def _obs(status: dict[str, Any]) -> tuple[int, int]:
