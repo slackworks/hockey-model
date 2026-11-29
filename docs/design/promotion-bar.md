@@ -126,6 +126,7 @@ The `consumer` kind holds these fields in place of the confirmation fields:
 Each line of the game manifest is `<model_version> <game_id> <ISO start>`.
 The check refuses a line of another model version, because the look scores one model build.
 The check also refuses a start that is not a real UTC date and time, and a game id that another line already names.
+The check refuses a game that starts at or before `data_cutoff`, because the model trained on the games of that day and a look scores only games the model never read.
 The check refuses a manifest that names fewer than 1,000 games, because #38 keeps its confirmation minimum for this protocol, and a smaller slice is exploration rather than a confirmation look.
 The check refuses a manifest whose text does not match its hash, a protocol whose text does not match its hash, and an issue in another repository.
 The issue and the result link MUST name a path inside the consumer repository, so a path that steps up a level with `..` or with `%2e%2e` is refused.
