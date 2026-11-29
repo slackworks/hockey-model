@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from hypothesis import given, settings
+from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from seeding import add_game
 
@@ -266,6 +266,34 @@ def test_no_game_of_another_season_is_listed(conn: sqlite3.Connection) -> None:
     assert withheld_games(conn, 20192020) == []
     conn.execute("UPDATE event_status SET status = 'incomplete'")
     assert withheld_games(conn, 20252026)
+
+
+# Each example overwrites the notes of the one store that the fixture seeds, so no state carries
+# from one example to the next.
+@settings(
+    max_examples=50,
+    deadline=None,
+    suppress_health_check=[HealthCheck.function_scoped_fixture],
+)
+@given(
+    st.lists(
+        st.tuples(
+            st.sampled_from(["situation", "roster", "stints", "goals"]),
+            st.booleans(),
+        ),
+        max_size=8,
+    )
+)
+def test_the_withheld_checks_are_the_failed_ones_in_the_order_recorded(
+    conn: sqlite3.Connection, results: list[tuple[str, bool]]
+) -> None:
+    """The index names each failed check, and a passed one never reaches the list."""
+    conn.execute(
+        "UPDATE event_status SET status = 'incomplete', notes = ?",
+        (json.dumps([{"check": name, "passed": ok} for name, ok in results]),),
+    )
+    expected = tuple(name for name, ok in results if not ok)
+    assert withheld_games(conn, 20252026) == [(GAME, expected)]
 
 
 def test_an_asset_name_has_the_shape_of_one_published_name() -> None:

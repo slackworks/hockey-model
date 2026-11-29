@@ -199,6 +199,40 @@ def test_the_index_of_one_game_holds_the_date_range_and_the_withheld_games(tmp_p
     assert index["withheld"] == [{"game_id": 2025020711, "failed_checks": ["situation"]}]
 
 
+@settings(max_examples=20, deadline=None)
+@given(
+    st.lists(
+        st.tuples(
+            st.dates(date(2025, 9, 1), date(2026, 6, 30)),
+            st.integers(10**9, 9999999999),
+        ),
+        min_size=1,
+        max_size=6,
+        unique_by=lambda pair: pair[1],
+    )
+)
+def test_the_index_lists_every_game_in_its_date_order(
+    tmp_path_factory: pytest.TempPathFactory, games: list[tuple[date, int]]
+) -> None:
+    """The index orders by game date, so a consumer reads a season without a gap in the sort."""
+    tmp_path = tmp_path_factory.mktemp("order")
+    index: dict[str, Any] | None = None
+    release = Release(SEASON, "2026-11-29T12:00:00.000000+00:00", ())
+    for day, game_id in games:
+        obs = (game_id % 100000 + 1, game_id % 100000 + 2)
+        events, shifts = _assets(tmp_path, game_id, obs)
+        fields = {"game_date": day.isoformat()}
+        _write(events, _events(game_id, pbp_obs=obs[0], shift_obs=obs[1], **fields))
+        _write(shifts, _shifts(game_id, pbp_obs=obs[0], shift_obs=obs[1], **fields))
+        index = add_game(
+            index, (events, shifts), _events(game_id, pbp_obs=obs[0], **fields), release
+        )
+    assert index is not None
+    keys = [(game["game_date"], game["game_id"]) for game in index["games"]]
+    assert keys == sorted(keys)
+    assert (index["first_game_date"], index["last_game_date"]) == (keys[0][0], keys[-1][0])
+
+
 def test_a_second_game_adds_its_entry_and_keeps_the_first(tmp_path: Path) -> None:
     """A rebuild adds an asset, so the index of the release is a read-modify-write."""
     first = add_game(None, _assets(tmp_path), _events(), RELEASE)
