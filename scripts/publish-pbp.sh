@@ -143,6 +143,17 @@ clean_draft() {
 
 mkdir -p "$assets"
 
+# An asset list is one name per line. `grep -x` reads an empty line as a match, so an empty list
+# would find every name present; these two read a list that holds nothing as a list of no names.
+list_has() {
+  local names="$1" name="$2"
+  [[ -n "$names" ]] && grep -qxF "$name" <<<"$names"
+}
+list_has_matching() {
+  local names="$1" pattern="$2"
+  [[ -n "$names" ]] && grep -qE "$pattern" <<<"$names"
+}
+
 # Both commands check each asset against its schema, so a refused asset stops the run here.
 if ! exported="$(uv run hockey-model pbp-export --db "$db" --game "$game" \
   --out-dir "$assets")"; then
@@ -199,11 +210,21 @@ fi
 existing=""
 if [[ "$answer" == "published" ]]; then
   existing_assets="$(GH_TOKEN="$read_token" gh release view "$tag" --json assets \
-    --jq '.assets[].name')" || {
+    --jq '.assets[].name' | sort)" || {
     echo "publish-pbp: cannot list the assets of $tag; gh's error is above. Nothing was uploaded." >&2
     exit 1
   }
-  if grep -qxF "$index_name" <<<"$existing_assets"; then
+  # gh's --clobber deletes the old asset before it uploads the new one, so a failed index upload
+  # leaves the release with no index. A new index then lists only the games of this run, and every
+  # earlier entry is lost with no error (#332 review).
+  if [[ -n "$existing_assets" ]] && ! list_has "$existing_assets" "$index_name" &&
+    list_has_matching "$existing_assets" '^pbp-[0-9]{8}-'; then
+    echo "publish-pbp: $tag holds play-by-play assets but no $index_name. A failed index upload" \
+      "can drop it, and a new index would lose every earlier entry. Restore the index from its" \
+      "source, or delete the assets by hand, then run this command again. Nothing was uploaded." >&2
+    exit 1
+  fi
+  if [[ -n "$existing_assets" ]] && list_has "$existing_assets" "$index_name"; then
     check_dir="$assets/published-check"
     rm -rf "$check_dir"
     mkdir -p "$check_dir"
@@ -250,7 +271,7 @@ fi
 # The index is replaced, because it lists every asset of the release.
 status_of() {
   local file="$1" name="$2" check_dir="$3"
-  if ! grep -qxF "$name" <<<"${existing_assets:-}"; then
+  if ! list_has "${existing_assets:-}" "$name"; then
     echo new
     return 0
   fi

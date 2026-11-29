@@ -139,6 +139,43 @@ def _first_assets(fakes: Path, tmp_path: Path) -> Path:
     return Path(tmp_path / "first" / "assets")
 
 
+def _other_index(target: Path) -> str:
+    """Write an index that lists another game of the season, and return its name.
+
+    The index of a release that holds an earlier game lists that game, so a test that needs an
+    index and no entry for its own game cannot use an empty one: the schema requires one entry.
+    """
+    other = GAME - 4
+    (target / INDEX).write_text(
+        json.dumps(
+            {
+                "schema_version": 2,
+                "season": SEASON,
+                "generated_at": CHECKED,
+                "first_game_date": "2026-01-05",
+                "last_game_date": "2026-01-05",
+                "games": [
+                    {
+                        "game_id": other,
+                        "pbp_obs": 7,
+                        "shift_obs": 8,
+                        "game_date": "2026-01-05",
+                        "status": "reconciled",
+                        "checked_at": CHECKED,
+                        "file": asset_name(SEASON, other, (7, 8), shifts=False),
+                        "sha256": "0" * 64,
+                        "shifts_file": asset_name(SEASON, other, (7, 8), shifts=True),
+                        "shifts_sha256": "1" * 64,
+                    }
+                ],
+                "withheld": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    return INDEX
+
+
 def _copy(names: tuple[str, ...], source: Path, target: Path) -> str:
     """Copy the named files of ``source`` into ``target``, and return the names on one line."""
     target.mkdir()
@@ -148,16 +185,13 @@ def _copy(names: tuple[str, ...], source: Path, target: Path) -> str:
 
 
 def test_publish_uploads_only_the_files_that_the_release_lacks(fakes: Path, tmp_path: Path) -> None:
-    """A run that failed at the index upload finds both assets and uploads only the index."""
+    """A run that failed at the shifts upload finds the events asset and uploads the other two."""
     assets = _first_assets(fakes, tmp_path)
-    listed = _copy(
-        (
-            asset_name(SEASON, GAME, OBS, shifts=False),
-            asset_name(SEASON, GAME, OBS, shifts=True),
-        ),
-        assets,
-        tmp_path / "remote",
-    )
+    remote = tmp_path / "remote"
+    remote.mkdir()
+    events = asset_name(SEASON, GAME, OBS, shifts=False)
+    shutil.copy(assets / events, remote / events)
+    listed = "\n".join((_other_index(remote), events))
     result = _with_store(
         fakes,
         tmp_path,
@@ -167,9 +201,11 @@ def test_publish_uploads_only_the_files_that_the_release_lacks(fakes: Path, tmp_
     )
     assert result.returncode == 0, result.stderr
     upload = [line for line in _calls(tmp_path) if line.startswith("gh release upload")]
-    # Both assets are on the release with the bytes of this read, and the index is missing.
-    assert len(upload) == 1, upload
-    assert f"/{INDEX} --clobber" in upload[0]
+    # The events asset is on the release with the bytes of this read, and the shifts asset and
+    # the index are not.
+    assert len(upload) == 2, upload
+    assert any(asset_name(SEASON, GAME, OBS, shifts=True) in line for line in upload), upload
+    assert any(f"/{INDEX} --clobber" in line for line in upload), upload
     assert any("same bytes; skipped" in line for line in result.stderr.splitlines())
 
 
@@ -262,8 +298,8 @@ def test_a_failed_index_download_names_the_index_and_uploads_nothing(
 @pytest.mark.parametrize(
     ("env", "message"),
     [
-        ({"FAKE_DOWNLOAD_FAIL": "1"}, "cannot download"),
-        ({"FAKE_DOWNLOAD_EMPTY": "1"}, "is empty"),
+        ({"FAKE_ASSET_DOWNLOAD_FAIL": "-1-2.json"}, "cannot download"),
+        ({"FAKE_ASSET_DOWNLOAD_EMPTY": "-1-2.json"}, "is empty"),
     ],
 )
 def test_a_failed_asset_download_is_not_read_as_different_bytes(
@@ -276,11 +312,12 @@ def test_a_failed_asset_download_is_not_read_as_different_bytes(
     shifts = asset_name(SEASON, GAME, OBS, shifts=True)
     (remote / events).write_text("{}\n", encoding="utf-8")
     (remote / shifts).write_text("{}\n", encoding="utf-8")
+    index_name = _other_index(remote)
     result = _with_store(
         fakes,
         tmp_path,
         FAKE_RELEASES=f"{TAG}\n",
-        FAKE_ASSETS=f"{events}\n{shifts}",
+        FAKE_ASSETS=f"{index_name}\n{events}\n{shifts}",
         FAKE_REMOTE_DIR=str(remote),
         faults=env,
     )
@@ -339,11 +376,12 @@ def test_publish_stops_when_an_asset_is_on_the_release_with_other_bytes(
     remote.mkdir()
     events = asset_name(SEASON, GAME, OBS, shifts=False)
     (remote / events).write_text("{}\n", encoding="utf-8")
+    index_name = _other_index(remote)
     result = _with_store(
         fakes,
         tmp_path,
         FAKE_RELEASES=f"{TAG}\n",
-        FAKE_ASSETS=events,
+        FAKE_ASSETS=f"{index_name}\n{events}",
         FAKE_REMOTE_DIR=str(remote),
     )
     assert result.returncode == 1
@@ -432,3 +470,29 @@ def test_publish_writes_the_index_that_lists_the_game(fakes: Path, tmp_path: Pat
 def test_the_fake_uv_forwards_the_real_commands() -> None:
     """A skipped forward would leave the schema checks of these tests unrun."""
     assert REAL_UV, "uv is not on PATH, so the publish tests cannot run"
+
+
+def test_publish_stops_when_the_release_holds_assets_but_no_index(
+    fakes: Path, tmp_path: Path
+) -> None:
+    """gh deletes the old index before it uploads, so a missing index may have lost every entry."""
+    assets = _first_assets(fakes, tmp_path)
+    listed = _copy(
+        (
+            asset_name(SEASON, GAME, OBS, shifts=False),
+            asset_name(SEASON, GAME, OBS, shifts=True),
+        ),
+        assets,
+        tmp_path / "remote",
+    )
+    result = _with_store(
+        fakes,
+        tmp_path,
+        FAKE_RELEASES=f"{TAG}\n",
+        FAKE_ASSETS=listed,
+        FAKE_REMOTE_DIR=str(tmp_path / "remote"),
+    )
+    assert result.returncode == 1
+    assert f"holds play-by-play assets but no {INDEX}" in result.stderr
+    assert "Nothing was uploaded" in result.stderr
+    assert not any(line.startswith("gh release upload") for line in _calls(tmp_path))
