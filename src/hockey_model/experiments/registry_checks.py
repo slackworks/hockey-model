@@ -57,9 +57,9 @@ def floor_errors(records: Sequence[ExperimentRecord]) -> list[str]:
         if floor is None or floor <= cutoff_instant(record):
             continue
         errors.append(
-            f"{record.id}: its data_cutoff {record.data_cutoff} is at or before the cutoff of an "
-            "earlier spending record, so its look reads games that record already reads; register "
-            f"it with a data_cutoff after {floor.date().isoformat()}"
+            f"{record.id}: its data_cutoff {record.data_cutoff} is at or before the last game an "
+            f"earlier spending record reads ({floor.date().isoformat()}), so its look reads games "
+            "that record already reads; register it with a data_cutoff after that game"
         )
     return errors
 

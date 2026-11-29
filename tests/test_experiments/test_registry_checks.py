@@ -65,11 +65,13 @@ class TestTheFloorCheck:
         )
 
     def test_a_consumer_manifest_past_its_cutoff_sets_the_floor(self, repo_root: Path) -> None:
-        # Vince's case on #377: the consumer cutoff is early, the manifest runs late, and a
-        # confirmation look sits between them. Its run would score games the consumer already
-        # read, so the check refuses it.
+        # The consumer cutoff is early, the manifest runs late, and a confirmation look sits
+        # between them. Its run would score games the consumer already read, so the check
+        # refuses it and names the floor date, which is the last manifest day.
         errors = _spend_order(repo_root, "2027-03-01", "2026-12-15")
-        assert any("an earlier spending record" in error for error in errors), errors
+        assert any("an earlier spending record reads (2027-03-01)" in error for error in errors), (
+            errors
+        )
 
     def test_a_withdrawn_record_sets_no_floor(self) -> None:
         withdrawn = _consumer_ending("2026-11-27", id="0001-consumer", status="withdrawn")
