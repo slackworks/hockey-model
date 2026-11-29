@@ -18,7 +18,7 @@ from hockey_model.sources.nhl_events import parse_pbp
 from hockey_model.sources.nhl_shifts import parse_shifts
 from hockey_model.stints import GOALIE
 from hockey_model.store import reconcile_game as reconcile_module
-from hockey_model.store.archive import OK, SHAPE_ERROR, Fetch, record_observation
+from hockey_model.store.archive import HTTP_ERROR, OK, SHAPE_ERROR, Fetch, record_observation
 from hockey_model.store.boxscore_revisions import record_revision
 from hockey_model.store.db import StoreError, connect
 from hockey_model.store.event_writes import write_espn, write_pbp, write_shifts
@@ -605,6 +605,46 @@ def test_a_shift_count_that_differs_by_more_than_one_fails_the_strength_check(
     assert entry["espn"] == mine.shifts + 2
 
 
+def _failed_espn(conn: sqlite3.Connection, when: datetime) -> None:
+    """Record an ESPN read of the game that failed to answer."""
+    record_observation(
+        conn,
+        Fetch(
+            ESPN_SUMMARY,
+            "https://example.test/e",
+            when,
+            HTTP_ERROR,
+            "espn_summary:1",
+            str(GAME),
+            error="503 from the source",
+        ),
+    )
+
+
+def test_a_failed_newest_espn_read_fails_the_strength_check(conn: sqlite3.Connection) -> None:
+    """A failure is not the same as no summary, and it is not a pass."""
+    _boxscore(conn)
+    _store(conn, LATE)
+    _failed_espn(conn, LATE)
+    reconcile_game(conn, GAME, LATE)
+    note = _note(conn, "strength_toi")
+    assert note["passed"] is False
+    assert "status http_error" in note["detail"]["reason"]
+
+
+def test_an_older_summary_does_not_hide_a_failed_newest_espn_read(
+    conn: sqlite3.Connection,
+) -> None:
+    home, _ = _named_game(conn)
+    mine = _stint_totals(conn)[home]
+    _espn(conn, EspnSummary((_espn_row("EDM", 1, "Connor McDavid", mine),)))
+    _failed_espn(conn, LATE + timedelta(days=1))
+    reconcile_game(conn, GAME, LATE + timedelta(days=1))
+    note = _note(conn, "strength_toi")
+    assert note["passed"] is False
+    assert "status http_error" in note["detail"]["reason"]
+
+
 def test_an_espn_name_that_no_skater_of_the_game_has_fails_the_strength_check(
     conn: sqlite3.Connection,
 ) -> None:
@@ -624,16 +664,17 @@ def test_an_espn_name_that_no_skater_of_the_game_has_fails_the_strength_check(
 def test_a_shift_chart_with_no_roster_name_fails_the_strength_check(
     conn: sqlite3.Connection,
 ) -> None:
-    """No player catalog row gives a name, so no ESPN skater joins."""
+    """No player catalog row gives a name, so no ESPN skater joins, and each row says why."""
     _boxscore(conn)
     _store(conn, LATE)
     _espn(conn, parse_summary(_json("espn/summary_401803060.json"), "401803060"))
     reconcile_game(conn, GAME, LATE)
-    assert _note(conn, "strength_toi") == {
-        "check": "strength_toi",
-        "passed": False,
-        "detail": {"reason": "no skater of the roster"},
-    }
+    note = _note(conn, "strength_toi")
+    assert note["passed"] is False
+    assert note["detail"]["checked"] == 0
+    assert note["detail"]["total"] >= 1
+    reasons = {entry["reason"] for entry in note["detail"]["skaters"]}
+    assert reasons == {"no single skater of the team has the name"}
 
 
 def test_a_shift_time_that_differs_from_the_boxscore_fails_the_shift_check(

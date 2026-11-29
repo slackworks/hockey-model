@@ -15,7 +15,7 @@ from hockey_model.reconcile_toi import (
     stint_strengths,
     strength_of,
 )
-from hockey_model.stints import GOALIE, Interval, Stint
+from hockey_model.stints import Interval, Stint
 
 HOME = "EDM"
 AWAY = "LAK"
@@ -122,7 +122,11 @@ def test_the_merged_shift_count_leaves_out_the_goalies() -> None:
 
 
 def test_a_shift_that_the_feed_splits_at_a_period_end_counts_twice() -> None:
-    """ESPN counts 319 of 2046 measured skaters this way, and they are right."""
+    """The feed splits the shift, so the stints count two where ESPN counts one.
+
+    docs/research/2026-11-29-pbp-shift-backfill.md measured 10 of 2,046 joined skater rows with
+    such a split, and each of them differs from the ESPN count by one.
+    """
     intervals = [Interval(1, HOME, 1, 1188, 1200), Interval(1, HOME, 2, 1200, 1257)]
     assert merged_shift_counts(intervals, {}) == {1: 2}
 
@@ -178,13 +182,28 @@ def test_a_shift_count_that_differs_by_more_than_one_fails() -> None:
     assert _listed(result)[0]["reason"] == "shifts"
 
 
-def test_a_strength_that_espn_does_not_show_is_not_checked() -> None:
+def test_a_strength_that_espn_shows_as_zero_and_the_stints_too_passes() -> None:
     result = check_strength_toi([_espn(pp_toi=0)], {1: _mine(pp_seconds=0)}, tolerance_s=5)
     assert result.passed
 
 
+def test_a_strength_that_espn_shows_as_zero_and_the_stints_do_not_fails() -> None:
+    """ESPN writes a zero for power-play time, and the stints give 100 seconds of it."""
+    result = check_strength_toi([_espn(pp_toi=0)], {1: _mine()}, tolerance_s=5)
+    assert not result.passed
+    assert _listed(result)[0]["strength"] == "PP"
+    assert _listed(result)[0]["espn"] == 0
+
+
 def test_an_espn_skater_with_no_shift_fails_when_it_played() -> None:
     result = check_strength_toi([_espn()], {})
+    assert not result.passed
+    assert result.detail["skaters"] == [{"player": 1, "reason": "no shift of the skater"}]
+
+
+def test_an_espn_skater_with_time_and_no_shift_fails() -> None:
+    """The skater has time on ice, so a shift chart that does not name it is a difference."""
+    result = check_strength_toi([_espn(toi=300, pp_toi=0, sh_toi=0, es_toi=300, shifts=0)], {})
     assert not result.passed
     assert result.detail["skaters"] == [{"player": 1, "reason": "no shift of the skater"}]
 
@@ -214,5 +233,7 @@ def test_the_default_strength_tolerance_is_the_measured_constant() -> None:
     assert not check_strength_toi([_espn()], {1: over}).passed
 
 
-def test_a_goalie_code_is_left_out_of_the_shift_count() -> None:
-    assert GOALIE == "G"
+def test_a_goalie_of_the_caller_is_left_out_even_with_a_skater_id_of_same_shape() -> None:
+    """The caller names the goalies. The count does not infer a goalie from an id."""
+    intervals = [Interval(8478402, HOME, 1, 0, 30), Interval(8475166, AWAY, 1, 0, 30)]
+    assert merged_shift_counts(intervals, {8475166}) == {8478402: 1}

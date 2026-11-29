@@ -11,7 +11,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 from hockey_model.reconcile import MAX_LISTED, CheckResult
-from hockey_model.stints import GOALIE, Interval, Stint, merge_intervals
+from hockey_model.stints import Interval, Stint, merge_intervals
 
 # The difference in seconds that each check allows. Delivery step 4 measured both values on the
 # backfill of the real store: docs/research/2026-11-29-pbp-shift-backfill.md.
@@ -88,26 +88,15 @@ def check_shift_toi(
     return CheckResult("shift_toi", True, detail)
 
 
-def _strength_seconds(row: StintStrength, strength: str) -> int:
-    """Return the seconds of ``row`` at ``strength``."""
-    if strength == EVEN_STRENGTH:
-        return row.es_seconds
-    if strength == POWER_PLAY:
-        return row.pp_seconds
-    return row.sh_seconds
-
-
 def _strength_failures(row: EspnStrength, mine: StintStrength, tolerance_s: int) -> list[dict]:
     """Return one entry for each strength, and for the shift count, that differs."""
     found: list[dict] = []
-    for strength, theirs in (
-        (EVEN_STRENGTH, row.es_toi),
-        (POWER_PLAY, row.pp_toi),
-        (SHORT_HANDED, row.sh_toi),
+    for strength, theirs, ours in (
+        (EVEN_STRENGTH, row.es_toi, mine.es_seconds),
+        (POWER_PLAY, row.pp_toi, mine.pp_seconds),
+        (SHORT_HANDED, row.sh_toi, mine.sh_seconds),
     ):
-        ours = _strength_seconds(mine, strength)
-        # ESPN writes a zero for a strength that the summary does not show time for.
-        if theirs and abs(ours - theirs) > tolerance_s:
+        if abs(ours - theirs) > tolerance_s:
             found.append(
                 {"player": row.player, "strength": strength, "stints": ours, "espn": theirs}
             )
@@ -131,13 +120,13 @@ def check_strength_toi(
     ESPN skater that played has no shift. A skater with no time on ice and no shift is not a
     difference.
     """
-    if not espn:
+    if not espn and not unjoined:
         return CheckResult("strength_toi", False, {"reason": "no ESPN skater to check"})
     differing: list[Mapping[str, object]] = list(unjoined)
     for row in espn:
         mine = stints.get(row.player)
         if mine is None:
-            if row.toi and row.shifts:
+            if row.toi or row.shifts:
                 differing.append({"player": row.player, "reason": "no shift of the skater"})
             continue
         differing.extend(_strength_failures(row, mine, tolerance_s))
@@ -204,14 +193,15 @@ def _add(seconds: dict[int, dict[str, int]], player: int, strength: str, length:
 def merged_shift_counts(intervals: Iterable[Interval], goalies: Iterable[int]) -> dict[int, int]:
     """Return the count of merged shifts of each skater in ``intervals``.
 
-    A goalie is left out, because the ESPN summary of this check holds skaters only. A shift
-    that the feed splits at a period end counts twice, as ESPN counts it.
+    A goalie is left out, because the ESPN summary of this check holds skaters only. The feed
+    splits a shift at a period end, so the two windows count here as two shifts while ESPN
+    counts them as one. ``SHIFT_COUNT_TOLERANCE`` absorbs the difference.
     """
     skip = set(goalies)
     counts: dict[int, int] = {}
     merged, _ = merge_intervals(intervals)
     for interval in merged:
-        if interval.player_id in skip or interval.player_id == GOALIE:
+        if interval.player_id in skip:
             continue
         counts[interval.player_id] = counts.get(interval.player_id, 0) + 1
     return counts

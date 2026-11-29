@@ -1,9 +1,13 @@
 """Tests for the join of an ESPN skater to the roster of a game (#35)."""
 
+from hypothesis import given
+from hypothesis import strategies as st
+
 from hockey_model.store.espn_join import join_skaters
 
 NO_TEAM = "no team of the store names the ESPN team"
 NO_SKATER = "no single skater of the team has the name"
+JOINED = "another ESPN skater of the summary already names this skater"
 HOME = "EDM"
 AWAY = "LAK"
 
@@ -26,37 +30,40 @@ def test_an_initial_and_a_surname_join_a_full_name() -> None:
     assert unjoined == []
 
 
-def test_a_team_label_that_is_not_an_nhl_code_is_inferred_from_the_names() -> None:
-    """ESPN labels this team LA, and the store names it LAK."""
-    rows = [(1, "Anze Kopitar", "LA"), (2, "Drew Doughty", "LA")]
-    join, unjoined = join_skaters(rows, ROSTER, (HOME, AWAY))
-    assert join == {1: 8475166, 2: 8474564}
+def test_the_names_of_an_accented_skater_join() -> None:
+    """The ESPN name and the roster name differ only by an accent, and they name one skater."""
+    roster = [(8475726, "Pierre-Luc Dubois", AWAY)]
+    join, unjoined = join_skaters([(1, "Pierre-Luc Dubois", "LAK")], roster, (HOME, AWAY))
+    assert join == {1: 8475726}
     assert unjoined == []
 
 
-def test_a_label_that_no_roster_name_matches_joins_no_skater() -> None:
-    """A label with no vote has no team of the store, so its skaters stay unjoined."""
-    rows = [(1, "Ghost Player", "XXX"), (2, "Connor McDavid", "EDM")]
+def test_a_team_that_did_not_play_joins_no_skater() -> None:
+    """A label of a team that did not play is a wrong game, so it joins nothing."""
+    rows = [(1, "Connor McDavid", "CGY")]
     join, unjoined = join_skaters(rows, ROSTER, (HOME, AWAY))
-    assert join == {2: 8478402}
-    assert unjoined == [{"espn_id": 1, "name": "Ghost Player", "team": "XXX", "reason": NO_TEAM}]
-
-
-def test_a_label_whose_best_team_ties_with_a_second_team_names_neither() -> None:
-    """A wrong team gives a wrong check with no error, so a tie joins nothing."""
-    roster = [(1, "Same Name", HOME), (2, "Same Name", AWAY)]
-    rows = [(3, "Same Name", "XXX")]
-    join, unjoined = join_skaters(rows, roster, (HOME, AWAY))
     assert join == {}
-    assert unjoined[0]["reason"] == NO_TEAM
+    assert unjoined == [{"espn_id": 1, "name": "Connor McDavid", "team": "CGY", "reason": NO_TEAM}]
+
+
+def test_a_second_espn_row_of_one_skater_stays_unjoined() -> None:
+    """One NHL id takes one ESPN row, so a duplicate does not give the check a second row."""
+    rows = [(1, "Connor McDavid", "EDM"), (2, "C. McDavid", "EDM")]
+    join, unjoined = join_skaters(rows, ROSTER, (HOME, AWAY))
+    assert join == {1: 8478402}
+    assert unjoined == [
+        {"espn_id": 2, "name": "C. McDavid", "team": "EDM", "reason": JOINED},
+    ]
 
 
 def test_two_skaters_of_one_team_with_one_name_do_not_join() -> None:
     roster = [*ROSTER, (8479400, "Elias Pettersson", AWAY), (8480012, "Elias Pettersson", AWAY)]
-    rows = [(1, "E. Pettersson", "LA"), (2, "Anze Kopitar", "LA")]
+    rows = [(1, "E. Pettersson", "LAK"), (2, "Anze Kopitar", "LAK")]
     join, unjoined = join_skaters(rows, roster, (HOME, AWAY))
     assert join == {2: 8475166}
-    assert unjoined == [{"espn_id": 1, "name": "E. Pettersson", "team": "LA", "reason": NO_SKATER}]
+    assert unjoined == [
+        {"espn_id": 1, "name": "E. Pettersson", "team": "LAK", "reason": NO_SKATER},
+    ]
 
 
 def test_an_exact_name_beats_a_name_key_of_two_skaters() -> None:
@@ -65,7 +72,7 @@ def test_an_exact_name_beats_a_name_key_of_two_skaters() -> None:
         (8479400, "Elias Pettersson", AWAY),
         (8480012, "Elias N. Pettersson", AWAY),
     ]
-    join, _ = join_skaters([(1, "Elias N. Pettersson", "LA")], roster, (HOME, AWAY))
+    join, _ = join_skaters([(1, "Elias N. Pettersson", "LAK")], roster, (HOME, AWAY))
     assert join == {1: 8480012}
 
 
@@ -75,7 +82,7 @@ def test_a_name_of_no_skater_of_its_team_stays_unjoined() -> None:
         (1, "Connor McDavid", "EDM"),
         (2, "Leon Draisaitl", "EDM"),
         (3, "Anze Kopitar", "EDM"),
-        (4, "Anze Kopitar", "LA"),
+        (4, "Anze Kopitar", "LAK"),
     ]
     roster = [*ROSTER, (8477934, "Leon Draisaitl", HOME)]
     join, unjoined = join_skaters(rows, roster, (HOME, AWAY))
@@ -92,12 +99,45 @@ def test_a_name_that_is_empty_joins_nothing() -> None:
 
 def test_a_roster_of_one_team_joins_only_its_own_skaters() -> None:
     join, unjoined = join_skaters(
-        [(1, "Connor McDavid", "EDM"), (2, "Anze Kopitar", "LA")], ROSTER[:1], (HOME, AWAY)
+        [(1, "Connor McDavid", "EDM"), (2, "Anze Kopitar", "LAK")], ROSTER[:1], (HOME, AWAY)
     )
     assert join == {1: 8478402}
     assert unjoined[0]["espn_id"] == 2
-    assert unjoined[0]["reason"] == NO_TEAM
+    assert unjoined[0]["reason"] == NO_SKATER
 
 
 def test_a_summary_with_no_skater_joins_nothing() -> None:
     assert join_skaters([], ROSTER, (HOME, AWAY)) == ({}, [])
+
+
+def _espn_row(espn: int, row: tuple[int, str, str]) -> tuple[int, str, str]:
+    return espn, row[1], row[2]
+
+
+espn_rows = st.lists(
+    st.tuples(
+        st.integers(1, 4),
+        st.sampled_from(ROSTER),
+    ).map(lambda pair: _espn_row(pair[0], pair[1])),
+    max_size=8,
+    unique_by=lambda row: row[0],
+)
+
+
+@given(espn_rows)
+def test_the_join_gives_one_espn_row_to_one_nhl_skater(
+    rows: list[tuple[int, str, str]],
+) -> None:
+    """Two ESPN rows that name one skater give one join, and the other row stays unjoined."""
+    join, unjoined = join_skaters(rows, ROSTER, (HOME, AWAY))
+    assert len(set(join.values())) == len(join)
+    joined_again = [entry for entry in unjoined if entry["reason"] == JOINED]
+    assert len(join) + len(joined_again) == len(rows)
+
+
+@given(espn_rows)
+def test_a_joined_skater_is_one_that_played_the_game(rows: list[tuple[int, str, str]]) -> None:
+    """Every NHL id of the join is a skater of the roster, and never a skater of another team."""
+    join, _ = join_skaters(rows, ROSTER, (HOME, AWAY))
+    roster_ids = {nhl_id for nhl_id, _, _ in ROSTER}
+    assert set(join.values()) <= roster_ids
