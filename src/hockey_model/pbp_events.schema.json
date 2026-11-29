@@ -14,8 +14,6 @@
     "start_utc",
     "home",
     "away",
-    "status",
-    "checked_at",
     "source",
     "source_obs_id",
     "source_fetched_at",
@@ -26,7 +24,7 @@
     "roster"
   ],
   "properties": {
-    "schema_version": {"const": 1},
+    "schema_version": {"const": 2},
     "kind": {"const": "events"},
     "game_id": {"type": "integer", "minimum": 1},
     "season": {"type": "integer", "minimum": 1900},
@@ -35,8 +33,6 @@
     "start_utc": {"$ref": "#/$defs/instant"},
     "home": {"$ref": "#/$defs/team"},
     "away": {"$ref": "#/$defs/team"},
-    "status": {"enum": ["reconciled", "provisional"]},
-    "checked_at": {"$ref": "#/$defs/instant"},
     "source": {"type": "string", "minLength": 1},
     "source_obs_id": {"type": "integer", "minimum": 1},
     "source_fetched_at": {"$ref": "#/$defs/instant"},

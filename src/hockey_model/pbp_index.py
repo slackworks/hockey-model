@@ -35,6 +35,17 @@ class Release:
     withheld: tuple[tuple[int, tuple[str, ...]], ...]
 
 
+@dataclass(frozen=True, slots=True)
+class Checked:
+    """The newest reconciliation check of one game: its status, and when it ran.
+
+    The store makes both again on every reconcile, so the index carries them and the assets do not.
+    """
+
+    status: str
+    checked_at: str
+
+
 def check_events(payload: Mapping[str, Any]) -> None:
     """Raise ``HockeyModelError`` unless ``payload`` is an events asset of this schema version."""
     validate_json(payload, packaged_schema(EVENTS_SCHEMA_FILE), EVENTS_SCHEMA_FILE)
@@ -114,16 +125,25 @@ def _require_release(
             )
 
 
-def index_entry(events: Mapping[str, Any], events_path: Path, shifts_path: Path) -> dict[str, Any]:
-    """Return the index entry of one reconciliation, from its assets and the bytes on disk."""
+def index_entry(
+    events: Mapping[str, Any],
+    events_path: Path,
+    shifts_path: Path,
+    checked: Checked,
+) -> dict[str, Any]:
+    """Return the index entry of one reconciliation, from its assets and the bytes on disk.
+
+    The entry carries the status and the time of the newest check, not the asset. A store operation
+    changes both without changing the observation pair, and a published asset never changes.
+    """
     obs = (events["pbp_obs"], events["shift_obs"])
     return {
         "game_id": events["game_id"],
         "pbp_obs": obs[0],
         "shift_obs": obs[1],
         "game_date": events["game_date"],
-        "status": events["status"],
-        "checked_at": events["checked_at"],
+        "status": checked.status,
+        "checked_at": checked.checked_at,
         "file": events_path.name,
         "sha256": sha256_file(events_path),
         "shifts_file": shifts_path.name,
@@ -136,6 +156,7 @@ def add_game(
     assets: tuple[Path, Path],
     events: Mapping[str, Any],
     release: Release,
+    checked: Checked,
 ) -> dict[str, Any]:
     """Return the index of the release with the asset of ``events`` added.
 
@@ -162,7 +183,7 @@ def add_game(
                 f"pbp-index: season {release.season} already lists the reconciliation {read} of "
                 f"game {events['game_id']}; an asset is published once"
             )
-    games.append(index_entry(events, *assets))
+    games.append(index_entry(events, *assets, checked))
     if len(games) * ASSETS_PER_READ + 1 > MAX_RELEASE_ASSETS:
         raise HockeyModelError(
             f"pbp-index: season {release.season} would list {len(games)} reads, and one release "
@@ -194,6 +215,7 @@ def write_index(
     release: Release,
     existing: Path | None,
     out: Path,
+    checked: Checked,
 ) -> tuple[int, str]:
     """Write the index of the release with the game of ``assets`` added.
 
@@ -202,7 +224,7 @@ def write_index(
     index = read_json_object(existing, "pbp-index", "index") if existing is not None else None
     payloads = require_valid(*assets)
     _require_release(assets, payloads, release)
-    result = add_game(index, assets, payloads[0], release)
+    result = add_game(index, assets, payloads[0], release, checked)
     out.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return len(result["games"]), assets[0].name
 

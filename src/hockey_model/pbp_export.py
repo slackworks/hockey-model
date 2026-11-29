@@ -18,7 +18,7 @@ from hockey_model.stints import Stint
 from hockey_model.store.timestamps import parse_iso_utc
 from hockey_model.types import HockeyModelError
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 # A game is published when its newest reconciliation is not refused. A provisional game is
 # published because a consumer needs the data before the last revisit.
@@ -202,8 +202,6 @@ def _game_facts(game: dict[str, Any], status: dict[str, Any], read: Read) -> dic
         "start_utc": game["start_utc"],
         "home": game["home"],
         "away": game["away"],
-        "status": status["status"],
-        "checked_at": status["checked_at"],
         "source": read.source,
         "source_obs_id": read.obs_id,
         "source_fetched_at": read.fetched_at,

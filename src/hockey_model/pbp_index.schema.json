@@ -14,7 +14,7 @@
     "withheld"
   ],
   "properties": {
-    "schema_version": {"const": 1},
+    "schema_version": {"const": 2},
     "season": {"type": "integer", "minimum": 1900},
     "generated_at": {"$ref": "#/$defs/instant"},
     "first_game_date": {"$ref": "#/$defs/date"},

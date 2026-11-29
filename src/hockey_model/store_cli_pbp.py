@@ -14,6 +14,7 @@ from typing import Any
 
 from hockey_model.pbp_export import export_game, withheld_games
 from hockey_model.pbp_index import (
+    Checked,
     Release,
     asset_paths,
     check_events,
@@ -64,6 +65,23 @@ def _release(conn, season: int, generated_at: datetime) -> Release:
     )
 
 
+def _checked(conn, game_id: int) -> Checked:
+    """Return the newest reconciliation check of ``game_id``.
+
+    The status and its time change without changing the observation pair, so the index carries them
+    and a published asset does not.
+    """
+    row = conn.execute(
+        "SELECT status, checked_at FROM latest_event_status WHERE game_id = ?", (game_id,)
+    ).fetchone()
+    if row is None:
+        raise HockeyModelError(
+            f"pbp-index: the store holds no reconciliation status for game {game_id}; "
+            "run store reconcile for the game"
+        )
+    return Checked(status=row[0], checked_at=row[1])
+
+
 def _season(events: Path, named: int | None) -> int:
     """Return the season of the events asset, and refuse a ``--season`` that names another one.
 
@@ -88,12 +106,16 @@ def pbp_index_command(args: argparse.Namespace) -> tuple[object, int]:
     ``pbp-export`` stops the run. A game that the index already lists also stops the run.
     """
     season = _season(args.events, args.season)
+    payload = read_json_object(args.events, "pbp-index", "events asset")
     conn = connect(Path(args.db).expanduser() if args.db else db_path_from_env(os.environ))
     try:
         release = _release(conn, season, datetime.now(UTC))
+        checked = _checked(conn, payload["game_id"])
     finally:
         conn.close()
-    count, file_name = write_index((args.events, args.shifts), release, args.existing, args.out)
+    count, file_name = write_index(
+        (args.events, args.shifts), release, args.existing, args.out, checked
+    )
     return {
         "out": str(args.out),
         "season": release.season,

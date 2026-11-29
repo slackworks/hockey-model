@@ -91,6 +91,10 @@ def test_the_events_asset_carries_the_identity_of_its_read(conn: sqlite3.Connect
     assert events["game_id"] == GAME
     assert asset.obs == (events["pbp_obs"], asset.shifts["shift_obs"])
     assert events["shifts_file"] == asset_name(20252026, GAME, asset.obs, shifts=True)
+    # The store makes the status and its time again on every reconcile, so they live in the
+    # index and the asset under one name keeps one set of bytes (#332 review).
+    assert not {"status", "checked_at"} & set(events)
+    assert not {"status", "checked_at"} & set(asset.shifts)
 
 
 def test_every_published_asset_passes_its_schema(conn: sqlite3.Connection) -> None:

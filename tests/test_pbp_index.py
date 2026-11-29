@@ -13,11 +13,12 @@ from seeding import add_game as seed_game
 from seeding import utc
 
 from hockey_model import cli
-from hockey_model.pbp_export import GameAsset, asset_name
+from hockey_model.pbp_export import SCHEMA_VERSION, GameAsset, asset_name
 from hockey_model.pbp_index import (
     ASSETS_PER_READ,
     INDEX_SCHEMA_FILE,
     MAX_RELEASE_ASSETS,
+    Checked,
     Release,
     add_game,
     asset_paths,
@@ -37,6 +38,9 @@ GAME = 2025020709
 OTHER_GAME = 2025020710
 GENERATED = utc("2026-11-29T12:00")
 CHECKED = "2026-01-25T01:00:00.000000+00:00"
+# The newest reconciliation check of a game. The status and the time live in the index, not the
+# assets, because the store makes them again on every reconcile.
+CHECK = Checked("reconciled", CHECKED)
 OBS = (4, 5)
 RELEASE = Release(SEASON, "2026-11-29T12:00:00.000000+00:00", ((2025020711, ("situation",)),))
 
@@ -44,7 +48,7 @@ RELEASE = Release(SEASON, "2026-11-29T12:00:00.000000+00:00", ((2025020711, ("si
 def _events(game_id: int = GAME, **fields: Any) -> dict[str, Any]:
     """Return an events asset that passes its schema. Pass a field to change it."""
     payload: dict[str, Any] = {
-        "schema_version": 1,
+        "schema_version": SCHEMA_VERSION,
         "kind": "events",
         "game_id": game_id,
         "season": SEASON,
@@ -53,8 +57,6 @@ def _events(game_id: int = GAME, **fields: Any) -> dict[str, Any]:
         "start_utc": "2026-01-10T01:00:00.000000+00:00",
         "home": "EDM",
         "away": "LAK",
-        "status": "reconciled",
-        "checked_at": "2026-01-25T01:00:00.000000+00:00",
         "source": "nhl_pbp",
         "source_obs_id": 4,
         "source_fetched_at": "2026-01-25T01:00:00.000000+00:00",
@@ -72,7 +74,7 @@ def _events(game_id: int = GAME, **fields: Any) -> dict[str, Any]:
 def _shifts(game_id: int = GAME, **fields: Any) -> dict[str, Any]:
     """Return a shifts asset that passes its schema. Pass a field to change it."""
     payload: dict[str, Any] = {
-        "schema_version": 1,
+        "schema_version": SCHEMA_VERSION,
         "kind": "shifts",
         "game_id": game_id,
         "season": SEASON,
@@ -81,8 +83,6 @@ def _shifts(game_id: int = GAME, **fields: Any) -> dict[str, Any]:
         "start_utc": "2026-01-10T01:00:00.000000+00:00",
         "home": "EDM",
         "away": "LAK",
-        "status": "reconciled",
-        "checked_at": "2026-01-25T01:00:00.000000+00:00",
         "source": "nhl_shifts",
         "source_obs_id": 5,
         "source_fetched_at": "2026-01-25T01:00:00.000000+00:00",
@@ -161,12 +161,14 @@ def test_a_renamed_asset_is_refused(tmp_path: Path) -> None:
     events, shifts = _assets(tmp_path)
     renamed = shifts.rename(tmp_path / "shifts.json")
     with pytest.raises(HockeyModelError, match=f"rename it to {shifts.name}"):
-        write_index((events, renamed), RELEASE, None, tmp_path / "index-pbp-20252026.json")
+        write_index(
+            (events, renamed), RELEASE, None, tmp_path / "index-pbp-20252026.json", checked=CHECK
+        )
 
 
 def test_the_index_entry_names_both_files_and_their_hashes(tmp_path: Path) -> None:
     events, shifts = _assets(tmp_path)
-    entry = index_entry(_events(), events, shifts)
+    entry = index_entry(_events(), events, shifts, CHECK)
     assert entry == {
         "game_id": GAME,
         "pbp_obs": OBS[0],
@@ -188,12 +190,14 @@ def test_a_pair_of_one_read_is_refused_when_its_shifts_file_is_renamed(
     events, shifts = _assets(tmp_path)
     renamed = shifts.rename(tmp_path / "shifts.json")
     with pytest.raises(HockeyModelError, match=f"rename it to {shifts.name}"):
-        write_index((events, renamed), RELEASE, None, tmp_path / "index-pbp-20252026.json")
+        write_index(
+            (events, renamed), RELEASE, None, tmp_path / "index-pbp-20252026.json", checked=CHECK
+        )
 
 
 def test_the_index_of_one_game_holds_the_date_range_and_the_withheld_games(tmp_path: Path) -> None:
     events, shifts = _assets(tmp_path)
-    index = add_game(None, (events, shifts), _events(), RELEASE)
+    index = add_game(None, (events, shifts), _events(), RELEASE, checked=CHECK)
     check_index(index)
     assert (index["first_game_date"], index["last_game_date"]) == ("2026-01-09", "2026-01-09")
     assert index["withheld"] == [{"game_id": 2025020711, "failed_checks": ["situation"]}]
@@ -225,7 +229,11 @@ def test_the_index_lists_every_game_in_its_date_order(
         _write(events, _events(game_id, pbp_obs=obs[0], shift_obs=obs[1], **fields))
         _write(shifts, _shifts(game_id, pbp_obs=obs[0], shift_obs=obs[1], **fields))
         index = add_game(
-            index, (events, shifts), _events(game_id, pbp_obs=obs[0], **fields), release
+            index,
+            (events, shifts),
+            _events(game_id, pbp_obs=obs[0], **fields),
+            release,
+            checked=CHECK,
         )
     assert index is not None
     keys = [(game["game_date"], game["game_id"]) for game in index["games"]]
@@ -235,12 +243,16 @@ def test_the_index_lists_every_game_in_its_date_order(
 
 def test_a_second_game_adds_its_entry_and_keeps_the_first(tmp_path: Path) -> None:
     """A rebuild adds an asset, so the index of the release is a read-modify-write."""
-    first = add_game(None, _assets(tmp_path), _events(), RELEASE)
+    first = add_game(None, _assets(tmp_path), _events(), RELEASE, checked=CHECK)
     other_events, other_shifts = _assets(tmp_path, OTHER_GAME)
     _write(other_events, _events(OTHER_GAME, game_date="2026-01-10"))
     _write(other_shifts, _shifts(OTHER_GAME, game_date="2026-01-10"))
     second = add_game(
-        first, (other_events, other_shifts), _events(OTHER_GAME, game_date="2026-01-10"), RELEASE
+        first,
+        (other_events, other_shifts),
+        _events(OTHER_GAME, game_date="2026-01-10"),
+        RELEASE,
+        checked=CHECK,
     )
     assert [game["game_id"] for game in second["games"]] == [GAME, OTHER_GAME]
     assert (second["first_game_date"], second["last_game_date"]) == ("2026-01-09", "2026-01-10")
@@ -249,9 +261,9 @@ def test_a_second_game_adds_its_entry_and_keeps_the_first(tmp_path: Path) -> Non
 def test_a_read_that_the_index_already_lists_is_refused(tmp_path: Path) -> None:
     """A second export of one reconciliation writes the same name and the same bytes."""
     assets = _assets(tmp_path)
-    first = add_game(None, assets, _events(), RELEASE)
+    first = add_game(None, assets, _events(), RELEASE, checked=CHECK)
     with pytest.raises(HockeyModelError, match=r"already lists the reconciliation \(4, 5\)"):
-        add_game(first, assets, _events(), RELEASE)
+        add_game(first, assets, _events(), RELEASE, checked=CHECK)
 
 
 def test_an_index_that_would_pass_the_asset_cap_of_the_release_is_refused(tmp_path: Path) -> None:
@@ -272,7 +284,7 @@ def test_an_index_that_would_pass_the_asset_cap_of_the_release_is_refused(tmp_pa
         for index in range((MAX_RELEASE_ASSETS - 1) // ASSETS_PER_READ)
     ]
     full = {
-        "schema_version": 1,
+        "schema_version": SCHEMA_VERSION,
         "season": SEASON,
         "generated_at": "2026-11-29T12:00:00.000000+00:00",
         "first_game_date": "2026-01-09",
@@ -281,14 +293,14 @@ def test_an_index_that_would_pass_the_asset_cap_of_the_release_is_refused(tmp_pa
         "withheld": [],
     }
     with pytest.raises(HockeyModelError, match="would list 500 reads, and one release holds"):
-        add_game(full, _assets(tmp_path), _events(), RELEASE)
+        add_game(full, _assets(tmp_path), _events(), RELEASE, checked=CHECK)
 
 
 def test_an_index_of_another_season_is_refused(tmp_path: Path) -> None:
-    first = deepcopy(add_game(None, _assets(tmp_path), _events(), RELEASE))
+    first = deepcopy(add_game(None, _assets(tmp_path), _events(), RELEASE, checked=CHECK))
     first["season"] = 20242025
     with pytest.raises(HockeyModelError, match="the index is for season 20242025, not 20252026"):
-        add_game(first, _assets(tmp_path), _events(), RELEASE)
+        add_game(first, _assets(tmp_path), _events(), RELEASE, checked=CHECK)
 
 
 def test_write_index_refuses_an_asset_of_another_season(tmp_path: Path) -> None:
@@ -296,7 +308,9 @@ def test_write_index_refuses_an_asset_of_another_season(tmp_path: Path) -> None:
     events, shifts = _assets(tmp_path)
     _write(events, _events(season=20242025))
     with pytest.raises(HockeyModelError, match="is for season 20242025, not 20252026"):
-        write_index((events, shifts), RELEASE, None, tmp_path / "index-pbp-20252026.json")
+        write_index(
+            (events, shifts), RELEASE, None, tmp_path / "index-pbp-20252026.json", checked=CHECK
+        )
     assert not (tmp_path / "index-pbp-20252026.json").exists()
 
 
@@ -319,33 +333,38 @@ def test_the_index_that_lands_on_disk_is_the_index_that_was_built(
     """A write of the index loses nothing, so the file that a consumer reads is the one built."""
     tmp_path = tmp_path_factory.mktemp("index")
     obs = (pbp, shift)
+    checked = Checked(status, CHECKED)
     events, shifts = _assets(tmp_path, game_id, obs)
-    fields = {"game_date": day.isoformat(), "status": status}
+    fields = {"game_date": day.isoformat()}
     _write(events, _events(game_id, pbp_obs=pbp, shift_obs=shift, **fields))
     _write(shifts, _shifts(game_id, pbp_obs=pbp, shift_obs=shift, **fields))
     release = Release(SEASON, "2026-11-29T12:00:00.000000+00:00", ())
     out = tmp_path / "index-pbp-20252026.json"
-    write_index((events, shifts), release, None, out)
+    write_index((events, shifts), release, None, out, checked=checked)
     assert read_json_object(out, "pbp-index", "index") == add_game(
-        None, (events, shifts), read_json_object(events, "pbp-index", "events asset"), release
+        None,
+        (events, shifts),
+        read_json_object(events, "pbp-index", "events asset"),
+        release,
+        checked=checked,
     )
 
 
 def test_write_index_names_the_added_file_and_the_game_count(tmp_path: Path) -> None:
     out = tmp_path / "index-pbp-20252026.json"
     events, shifts = _assets(tmp_path)
-    assert write_index((events, shifts), RELEASE, None, out) == (1, events.name)
+    assert write_index((events, shifts), RELEASE, None, out, checked=CHECK) == (1, events.name)
     assert json.loads(out.read_text(encoding="utf-8"))["games"][0]["file"] == events.name
 
 
 def test_write_index_adds_to_an_existing_index(tmp_path: Path) -> None:
     out = tmp_path / "index-pbp-20252026.json"
     first_events, first_shifts = _assets(tmp_path)
-    write_index((first_events, first_shifts), RELEASE, None, out)
+    write_index((first_events, first_shifts), RELEASE, None, out, checked=CHECK)
     second_events, second_shifts = _assets(tmp_path, OTHER_GAME)
     _write(second_events, _events(OTHER_GAME, game_date="2026-01-10"))
     _write(second_shifts, _shifts(OTHER_GAME, game_date="2026-01-10"))
-    assert write_index((second_events, second_shifts), RELEASE, out, out)[0] == 2
+    assert write_index((second_events, second_shifts), RELEASE, out, out, checked=CHECK)[0] == 2
 
 
 def test_write_index_refuses_an_index_that_is_not_json(tmp_path: Path) -> None:
@@ -353,26 +372,38 @@ def test_write_index_refuses_an_index_that_is_not_json(tmp_path: Path) -> None:
     out.write_text("not json", encoding="utf-8")
     events, shifts = _assets(tmp_path)
     with pytest.raises(HockeyModelError, match="cannot read the index"):
-        write_index((events, shifts), RELEASE, out, out)
+        write_index((events, shifts), RELEASE, out, out, checked=CHECK)
 
 
 def _store(tmp_path: Path) -> str:
-    """Write a store that holds one withheld game of the season, and return its path.
+    """Write a store that holds one withheld game and one reconciled game of the season.
 
     The command opens the store a second time, so this one is closed before the command runs.
+    The reconciled game is the one that the assets describe, and its check is what the index
+    carries at the game.
     """
     path = tmp_path / "store.db"
     connection = connect(path)
     try:
         seed_game(connection, 2025020711, "2026-01-11T01:00:00+00:00")
+        seed_game(connection, GAME, "2026-01-10T01:00:00+00:00")
+        connection.execute(
+            "INSERT INTO observations (obs_id, source, url, key, fetched_at, status, parser)"
+            " VALUES (4, 'nhl_pbp', 'u', ?, ?, 'ok', 'p'),"
+            " (5, 'nhl_shifts', 'u', ?, ?, 'ok', 'p')",
+            (str(GAME), CHECKED, str(GAME), CHECKED),
+        )
+        connection.execute(
+            "INSERT INTO event_status VALUES (?, 4, 5, 'reconciled', ?, '[]')", (GAME, CHECKED)
+        )
         connection.commit()
     finally:
         connection.close()
     return str(path)
 
 
-def _export(out: Path, store: str) -> list[str]:
-    return ["pbp-export", "--game", str(GAME), "--out-dir", str(out), "--db", store]
+def _export(out: Path, store: str, game: int = GAME) -> list[str]:
+    return ["pbp-export", "--game", str(game), "--out-dir", str(out), "--db", store]
 
 
 def test_the_export_command_refuses_a_game_that_the_store_does_not_hold(
@@ -380,8 +411,9 @@ def test_the_export_command_refuses_a_game_that_the_store_does_not_hold(
 ) -> None:
     """A store with no publishable game writes no file, and the message names the game."""
     out = tmp_path / "assets"
-    assert cli.main(_export(out, _store(tmp_path))) != 0
-    assert f"the store holds no game {GAME}" in capsys.readouterr().err
+    missing = 2025020799
+    assert cli.main(_export(out, _store(tmp_path), game=missing)) != 0
+    assert f"the store holds no game {missing}" in capsys.readouterr().err
     assert not out.exists()
 
 
@@ -426,7 +458,7 @@ def test_the_export_command_writes_both_assets_of_a_publishable_game(
         "shifts": 0,
     }
     asset = GameAsset(GAME, SEASON, "2026-01-09", (1, 2), {}, {})
-    check_index(add_game(None, asset_paths(asset, out), _events(), RELEASE))
+    check_index(add_game(None, asset_paths(asset, out), _events(), RELEASE, checked=CHECK))
 
 
 def _index_args(store: str, assets: tuple[Path, Path], out: Path) -> list[str]:
@@ -497,3 +529,6 @@ def test_the_index_command_writes_the_index_of_the_season(
     index = json.loads(out.read_text(encoding="utf-8"))
     check_index(index)
     assert index["withheld"] == [{"game_id": 2025020711, "failed_checks": ["no_status"]}]
+    assert [(game["status"], game["checked_at"]) for game in index["games"]] == [
+        ("reconciled", CHECKED)
+    ]

@@ -34,13 +34,20 @@ The index names a **date range** and a **hash** for every asset, which the accep
 The two observation ids are the identity of one reconciliation, which #35 builds.
 Both ids go in the file name, so the name says which read the file holds.
 
-The name replaces three rules with one.
-The file name alone says which game and which read it holds, so a rebuild of a game writes a new name.
-The earlier asset keeps its name and its bytes, so a consumer that downloaded it still finds it.
-A retry that produces the same read writes the same bytes under the same name, and the publish step skips it.
+The two ids are the identity of one read only because the asset holds nothing else that the store makes again.
+Three store operations change a row under one pair:
 
-An asset name is therefore never a key that two different files can share.
-A published asset is never replaced, and the rule still holds.
+- A new boxscore revision changes the result of a settle check, so the same pair turns from `provisional` to `reconciled`.
+- A re-reconcile writes a new `checked_at` with the same pair.
+- `event_rebuild` rewrites the rows of an observation in place, because the observation keeps its `obs_id`.
+
+The status and the `checked_at` time therefore live in the index entry and not in the asset.
+The index is mutable already, and its entry carries the newest check of the pair.
+The rows of the events asset and of the shifts asset change under one pair only through a rebuild.
+
+A rebuild of a game rewrites its rows and keeps the pair, so a published asset of that pair holds the rows of the earlier parse.
+The design does not publish a rebuilt game under a new name.
+A rebuild after a publish is the case that the design does not cover yet, and it needs a content hash or a rebuild generation in the name.
 
 The shift asset repeats the two ids of its own read in its body, so a consumer that downloads one file knows the name its match must have.
 
@@ -130,7 +137,7 @@ A game is publishable when `event_status` says `reconciled` or `provisional`.
 An `incomplete` game is not published, and the index counts it under `withheld` with the count of each failed check, so a consumer sees what the release leaves out.
 
 `provisional` games are published because a consumer needs the data before the last revisit.
-The asset records the status and the `checked_at` time, so a consumer can prefer a later asset when one appears.
+The index entry records the status and the `checked_at` time of the newest check of that pair, so a consumer reads the status of a game from the index.
 
 ## The asset cap of one release
 
