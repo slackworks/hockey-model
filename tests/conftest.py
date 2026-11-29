@@ -237,6 +237,11 @@ def fakes(tmp_path: Path) -> Path:
         'if [[ "$*" == "run hockey-model report-index"* ]]; then\n'
         '  exec "$FAKE_REAL_UV" "$@"\n'
         "fi\n"
+        # The play-by-play steps are the real commands: they hold the schema checks and the
+        # asset names that the release keeps (#332).
+        'if [[ "$1 $2" == "run hockey-model" && "$3" == pbp-* ]]; then\n'
+        '  exec "$FAKE_REAL_UV" "$@"\n'
+        "fi\n"
         'if [[ "$*" == "run hockey-model backtest --games-out "* ]]; then\n'
         '  if [[ -n "${FAKE_BACKTEST_FAIL:-}" ]]; then echo "backtest boom" >&2; exit 4; fi\n'
         '  echo "game_id,elo" > "$5"; printf "%s\\n" "$FAKE_BACKTEST_JSON"\n'

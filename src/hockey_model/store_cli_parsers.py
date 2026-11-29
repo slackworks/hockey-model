@@ -5,6 +5,7 @@ from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 
+from hockey_model.store_cli_pbp import add_pbp_commands
 from hockey_model.store_group import add_store_group
 
 
@@ -255,3 +256,4 @@ def add_store_commands(add_parser: Callable[..., argparse.ArgumentParser]) -> No
             help="check a report against its schema and add its build to the index of the day",
         )
     )
+    add_pbp_commands(add_parser)
