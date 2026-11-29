@@ -6,14 +6,17 @@ from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 from seeding import add_game
 
-from hockey_model.sources.espn_summary import EspnSummary, parse_summary
+from hockey_model.reconcile_toi import StintStrength, merged_shift_counts, stint_strengths
+from hockey_model.sources.espn_summary import EspnSkaterToi, EspnSummary, parse_summary
 from hockey_model.sources.nhl import BOXSCORE_PARSER, parse_boxscore
 from hockey_model.sources.nhl_events import parse_pbp
 from hockey_model.sources.nhl_shifts import parse_shifts
+from hockey_model.stints import GOALIE
 from hockey_model.store import reconcile_game as reconcile_module
 from hockey_model.store.archive import OK, SHAPE_ERROR, Fetch, record_observation
 from hockey_model.store.boxscore_revisions import record_revision
@@ -21,6 +24,7 @@ from hockey_model.store.db import StoreError, connect
 from hockey_model.store.event_writes import write_espn, write_pbp, write_shifts
 from hockey_model.store.reconcile_game import reconcile_game, reconcile_games
 from hockey_model.store.source_reads import BOXSCORES, ESPN_SUMMARY, NHL_PBP, NHL_SHIFTS
+from hockey_model.store.stint_build import build_game_stints, game_inputs
 
 FIXTURES = Path(__file__).parent.parent / "fixtures"
 GAME = 2025020709
@@ -89,6 +93,8 @@ def test_a_complete_game_after_the_last_revisit_is_reconciled(conn: sqlite3.Conn
         "game_state": True,
         "espn_teams": True,
         "shift_lengths": True,
+        "shift_toi": True,
+        "strength_toi": True,
     }
 
 
@@ -486,3 +492,163 @@ def test_a_newer_refused_pair_removes_the_rows_of_the_older_pair(
     assert reconcile_game(conn, GAME, later) is None
     assert _status(conn) == []
     assert conn.execute("SELECT COUNT(*) FROM stints").fetchone() == (0,)
+
+
+def _note(conn: sqlite3.Connection, check: str) -> dict[str, Any]:
+    notes = json.loads(conn.execute("SELECT notes FROM latest_event_status").fetchone()[0])
+    return next(n for n in notes if n["check"] == check)
+
+
+def _detail(conn: sqlite3.Connection, check: str) -> dict[str, Any]:
+    return _note(conn, check)["detail"]
+
+
+def _named_roster(conn: sqlite3.Connection, names: list[tuple[int, str, str]]) -> None:
+    conn.executemany(
+        "INSERT INTO players (nhl_id, full_name, position, team, fetched_at) VALUES (?,?,?,?,?)",
+        [(nhl_id, name, None, team, LATE.isoformat()) for nhl_id, name, team in names],
+    )
+
+
+def _skater_of(conn: sqlite3.Connection, team: str) -> int:
+    """Return one skater of ``team`` that the shift chart names."""
+    found = conn.execute(
+        "SELECT DISTINCT s.player_id FROM shifts s JOIN pbp_roster r"
+        " ON r.game_id = s.game_id AND r.player_id = s.player_id"
+        " WHERE s.team = ? AND r.position != 'G' ORDER BY s.player_id LIMIT 1",
+        (team,),
+    ).fetchone()
+    assert found is not None
+    return found[0]
+
+
+def _stint_totals(conn: sqlite3.Connection) -> dict[int, StintStrength]:
+    """Return the time on ice by strength and the merged shift count that the stints give."""
+    inputs = game_inputs(conn, GAME)
+    assert inputs is not None
+    goalies = {player for player, position in inputs.positions.items() if position == GOALIE}
+    shifts = merged_shift_counts(inputs.intervals, goalies)
+    built = build_game_stints(conn, GAME)
+    assert built is not None
+    return stint_strengths(built.stints.stints, shifts)
+
+
+def _espn_row(
+    team: str, espn_id: int, name: str, mine: StintStrength, **over: int
+) -> EspnSkaterToi:
+    """Return an ESPN line of one skater, from the totals that the stints give."""
+    values = {
+        "toi": mine.es_seconds + mine.pp_seconds + mine.sh_seconds,
+        "pp_toi": mine.pp_seconds,
+        "sh_toi": mine.sh_seconds,
+        "es_toi": mine.es_seconds,
+        "shifts": mine.shifts,
+    }
+    values.update(over)
+    return EspnSkaterToi(team, espn_id, name, **values)
+
+
+def _named_game(conn: sqlite3.Connection) -> tuple[int, int]:
+    """Store a game whose home skater and away skater both have a name, and return their ids."""
+    _boxscore(conn)
+    _store(conn, LATE)
+    home, away = _skater_of(conn, "EDM"), _skater_of(conn, "LAK")
+    _named_roster(conn, [(home, "Connor McDavid", "EDM"), (away, "Anze Kopitar", "LAK")])
+    return home, away
+
+
+def test_the_strength_time_and_the_shift_count_of_the_stints_pass_the_check(
+    conn: sqlite3.Connection,
+) -> None:
+    home, away = _named_game(conn)
+    totals = _stint_totals(conn)
+    _espn(
+        conn,
+        EspnSummary(
+            (
+                _espn_row("EDM", 1, "Connor McDavid", totals[home]),
+                _espn_row("LAK", 2, "Anze Kopitar", totals[away]),
+            )
+        ),
+    )
+    result = reconcile_game(conn, GAME, LATE)
+    assert result is not None
+    assert _note(conn, "strength_toi") == {
+        "check": "strength_toi",
+        "passed": True,
+        "detail": {"tolerance": 5, "checked": 2},
+    }
+
+
+def test_a_strength_time_that_differs_fails_the_strength_check(conn: sqlite3.Connection) -> None:
+    home, _ = _named_game(conn)
+    mine = _stint_totals(conn)[home]
+    over = _espn_row("EDM", 1, "Connor McDavid", mine, es_toi=mine.es_seconds + 60)
+    _espn(conn, EspnSummary((over,)))
+    reconcile_game(conn, GAME, LATE)
+    detail = _detail(conn, "strength_toi")
+    assert detail["total"] == 1
+    assert detail["skaters"][0]["strength"] == "ES"
+    assert detail["skaters"][0]["player"] == home
+
+
+def test_a_shift_count_that_differs_by_more_than_one_fails_the_strength_check(
+    conn: sqlite3.Connection,
+) -> None:
+    home, _ = _named_game(conn)
+    mine = _stint_totals(conn)[home]
+    _espn(conn, EspnSummary((_espn_row("EDM", 1, "Connor McDavid", mine, shifts=mine.shifts + 2),)))
+    reconcile_game(conn, GAME, LATE)
+    entry = _note(conn, "strength_toi")["detail"]["skaters"][0]
+    assert entry["reason"] == "shifts"
+    assert entry["stints"] == mine.shifts
+    assert entry["espn"] == mine.shifts + 2
+
+
+def test_an_espn_name_that_no_skater_of_the_game_has_fails_the_strength_check(
+    conn: sqlite3.Connection,
+) -> None:
+    home, _ = _named_game(conn)
+    mine = _stint_totals(conn)[home]
+    rows = (
+        _espn_row("EDM", 1, "Connor McDavid", mine),
+        _espn_row("EDM", 2, "Ghost Player", mine),
+    )
+    _espn(conn, EspnSummary(rows))
+    reconcile_game(conn, GAME, LATE)
+    entry = _note(conn, "strength_toi")["detail"]["skaters"][0]
+    assert entry["name"] == "Ghost Player"
+    assert entry["reason"] == "no single skater of the team has the name"
+
+
+def test_a_shift_chart_with_no_roster_name_fails_the_strength_check(
+    conn: sqlite3.Connection,
+) -> None:
+    """No player catalog row gives a name, so no ESPN skater joins."""
+    _boxscore(conn)
+    _store(conn, LATE)
+    _espn(conn, parse_summary(_json("espn/summary_401803060.json"), "401803060"))
+    reconcile_game(conn, GAME, LATE)
+    assert _note(conn, "strength_toi") == {
+        "check": "strength_toi",
+        "passed": False,
+        "detail": {"reason": "no skater of the roster"},
+    }
+
+
+def test_a_shift_time_that_differs_from_the_boxscore_fails_the_shift_check(
+    conn: sqlite3.Connection,
+) -> None:
+    """The last shift of a skater goes, and the merged time of that skater is short."""
+    _boxscore(conn)
+    _store(conn, LATE)
+    player = _skater_of(conn, "EDM")
+    conn.execute(
+        "DELETE FROM shifts WHERE rowid = (SELECT MAX(rowid) FROM shifts WHERE player_id = ?)",
+        (player,),
+    )
+    reconcile_game(conn, GAME, LATE)
+    detail = _note(conn, "shift_toi")["detail"]
+    assert detail["total"] >= 1
+    assert player in {row["player"] for row in detail["skaters"]}
+    assert detail["skaters"][0]["difference"] < 0

@@ -34,6 +34,7 @@ from hockey_model.store.boxscore_revisions import (
 )
 from hockey_model.store.boxscore_revisit import REVISIT_AFTER_DAYS
 from hockey_model.store.db import StoreError
+from hockey_model.store.reconcile_toi_game import shift_toi, strength_toi
 from hockey_model.store.source_reads import ESPN_SUMMARY, NHL_PBP, NHL_SHIFTS
 from hockey_model.store.stint_build import (
     GameInputs,
@@ -194,8 +195,9 @@ def _checks(conn: sqlite3.Connection, built: GameStints, inputs: GameInputs) -> 
         ),
         _situation_check(conn, built),
         _state_check(conn, inputs),
+        shift_toi(conn, inputs),
     ]
-    return [*results, _espn_check(conn, inputs)]
+    return [*results, _espn_check(conn, inputs), strength_toi(conn, built)]
 
 
 def _write_status(

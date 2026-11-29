@@ -128,7 +128,7 @@ Each check writes its result into `event_status.notes`.
 1. Goals by team in the play-by-play, without shootout goals, equal the stored final score minus the shootout winner increment.
 2. Goals by player equal `skater_games.goals`.
 3. Each skater's merged shift time is within `TOI_TOLERANCE_S` of `skater_games.toi_seconds`. Measure the differences on the first 500 backfilled games, set the constant at the 99th percentile, rounded up to 5 seconds, and freeze it in that pull request.
-4. In the ESPN sample, stint time by strength is within `STRENGTH_TOI_TOLERANCE_S` of `PPTOI`, `SHTOI`, and `ESTOI`, and the merged shift count equals `SHFT`. Set the tolerance in the same way.
+4. In the ESPN sample, stint time by strength is within `STRENGTH_TOI_TOLERANCE_S` of `PPTOI`, `SHTOI`, and `ESTOI`, and the merged shift count is within `SHIFT_COUNT_TOLERANCE` of `SHFT`. The count is within one because the shift chart of the feed splits a shift at a period end into two parts, and ESPN counts that split as one shift. Set the two tolerances in the same way.
 5. A stint with fewer skaters than `situation_code` gives, at an event inside it, marks the game `incomplete`. No player is added.
 6. The two teams of the ESPN summary are the two teams of the NHL game that the observation key names. The parser checks that the summary lists two teams, and the refresh step maps an ESPN event to an NHL game, so a wrong map would store rows under the wrong game. A mismatch marks the game `incomplete`. Tracked in #35.
 
@@ -197,6 +197,15 @@ Delivery step 2 shipped with these changes from the plan above:
 - The ESPN team check (6) notes that it was skipped when no ESPN summary of the game is stored, and it fails when the newest summary was refused.
 - A run of `store reconcile` for a game that raises a store error deletes the stints and the status of that game. No status means that the game is unknown, and the old status must not outlive inputs that no longer reconcile. A run that succeeds keeps the rows of the newest pair only, so the tables do not grow with each revisit.
 - A game is settled when the play-by-play, the shift chart, and the newest boxscore revision were all read after the last revisit day.
+
+Delivery step 4 ran the backfill and measured checks 3 and 4:
+
+- `TOI_TOLERANCE_S` is 5, and `STRENGTH_TOI_TOLERANCE_S` is 5. On 57 games of the copy store, the 99th percentile of both differences is 0 seconds for check 3 and 2 seconds for check 4, and the largest difference is 4 seconds. The 99th percentile rounded up to 5 seconds is 5 for both.
+- `SHIFT_COUNT_TOLERANCE` is 1. The plain merged count of the stints equals `SHFT` on 2036 of 2046 joined skater rows of the 57 games. All 10 other rows differ by one, and each one has a shift that the feed splits at a period end. The alternatives measured worse: joining the two parts of a period break gives 1652 of 2046, a minimum shift length of 3 seconds gives 1951, and a gap of one second between windows gives 2039.
+- Check 3 reads the newest boxscore revision, not `skater_games.toi_seconds` as the text above names. A comparison of the two on 584,627 rows found no difference, and the revision is the row that the check can refuse when it is incomplete.
+- `strength_of` subtracts the extra attacker of a team with no goalie, so a 6-on-5 window is even strength. A 5-on-4 window against a pulled goalie is a power play for the team with no goalie.
+- The measurement runs on a copy of the store, `.tmp/step4/store.db`. A write to the shared store is denied to the worker.
+- Three games of the 57 fail check 4 with `no single skater of the team has the name`. Two skaters of one team share the name `A. Johansson` in the boxscore, and the play-by-play holds the full first names. The join has only the boxscore name, so those three games stay `provisional`. A draft issue is `drafts/issue-espn-name-join.md` in the coordinator run directory, because a worker cannot create an issue.
 
 Step 3 must keep the status in step with its inputs. The status depends on more than the key `(pbp_obs, shift_obs)` names: checks 1, 2, and 6 read the final score, the newest boxscore revision, and the newest ESPN summary. The key and the views do not name those, so a new boxscore revision, or a new ESPN fetch that is refused, leaves the old status in place until the next `store reconcile`. Step 3 keeps them in step this way: each refresh unit that writes a boxscore revision, a play-by-play, a shift chart, or an ESPN summary of a game calls `reconcile_game` for that game in the same transaction. The other option, to store the boxscore revision and the ESPN observation on `event_status` and name them in the views, adds two more key columns for what one call gives. Step 3 chooses the call, and its tests must show that a new boxscore revision changes a stored status.
 
