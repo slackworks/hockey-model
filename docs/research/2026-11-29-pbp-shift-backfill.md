@@ -17,7 +17,8 @@ The sample is narrower than the design asks for.
 The design names the first 500 backfilled games, which need a read of about 16,000 older games.
 At the time of this measurement the backfill of the copy store read 3,971 of 16,149 play-by-play feeds, and its shift pass had not started.
 A shift chart read of one game takes about 1.6 seconds, so the full sample needs about 7 more hours of reads.
-The two constants below come from the 57 games and are frozen here.
+The two constants below come from the 57 games.
+They are provisional: the design freezes a constant on the 500-game sample, and this sample is not that one.
 A later run that reads the wider sample must compare its 99th percentile with these values and state the result.
 
 ## Check 3: the merged shift time against the boxscore
@@ -76,8 +77,14 @@ The 10 rows show three causes, and they do not agree on one rule:
 | Both of these | 4 |
 | A 2-second window that no other window joins | 1 |
 
-The feed writes the part of a shift before a period end and the part after it as two rows, and ESPN counts that split as one shift.
-The 1-second gap is a second form of the same boundary effect: the feed writes a short window that ends on the period clock.
+Six of the 10 rows have a shift that the feed writes as one part before a period end and another after it.
+Three of those six have no other cause, and the other four also have a 1-second gap that the plain count leaves unmerged.
+Two rows have a 1-second gap and no period break, and one row is a 2-second window that no other window touches.
+
+ESPN does not count a period split as one shift on most rows.
+If it did, the merge across a period break would remove the difference, and that rule breaks 390 of the 2,046 rows instead.
+So the two-part shift is not the cause of the count gap, and this measurement does not explain the gap.
+The value of 1 is empirical: it covers every measured row, and the data gives no rule that removes the difference.
 
 The plain merged count is the best of the rules that were measured:
 
@@ -95,6 +102,7 @@ It also breaks 4 rows that the plain count gets right, so it trades one error fo
 The design says that the merged shift count equals `SHFT`, and the shift chart does not support an exact count on every row.
 `SHIFT_COUNT_TOLERANCE` is therefore 1, and a row that differs by more than one fails the check.
 All 10 measured rows are within that value.
+The value is provisional, because the design freezes it on the 500-game sample.
 
 ## Per-season status
 
@@ -124,7 +132,7 @@ The four failed checks have two causes, and neither cause is a fault in a check:
 1. Three games fail `strength_toi` with `no single skater of the team has the name`.
    Detroit dressed two skaters who the boxscore names `A. Johansson`, and the play-by-play holds their full first names, Albert and Anton.
    The join has only the boxscore name, so neither skater joins.
-   A draft issue for this defect is `drafts/issue-espn-name-join.md` in the coordinator run directory.
+   The defect is tracked in #386.
 2. One game fails `situation` at two events.
    At event 572, the game-end event of overtime, the code `0550` says 5-on-5 and the shift chart shows 4-on-4.
    At event 1147, a stoppage, the code `0531` says 5-on-3 and the shift chart shows 4-on-4 with both goalies on the ice.
