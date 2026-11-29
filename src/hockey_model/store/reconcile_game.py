@@ -25,7 +25,6 @@ from hockey_model.reconcile import (
     status_of,
 )
 from hockey_model.stints import GOALIE
-from hockey_model.store.archive import OK, SHAPE_ERROR
 from hockey_model.store.boxscore_revisions import (
     COMPLETE,
     LATEST,
@@ -34,8 +33,13 @@ from hockey_model.store.boxscore_revisions import (
 )
 from hockey_model.store.boxscore_revisit import REVISIT_AFTER_DAYS
 from hockey_model.store.db import StoreError
+from hockey_model.store.espn_summary_read import (
+    NO_SUMMARY,
+    newest_summary,
+    reason_for_no_rows,
+)
 from hockey_model.store.reconcile_toi_game import shift_toi, strength_toi
-from hockey_model.store.source_reads import ESPN_SUMMARY, NHL_PBP, NHL_SHIFTS
+from hockey_model.store.source_reads import NHL_PBP, NHL_SHIFTS
 from hockey_model.store.stint_build import (
     GameInputs,
     GameStints,
@@ -129,24 +133,14 @@ def _espn_check(conn: sqlite3.Connection, inputs: GameInputs) -> CheckResult:
     A game with no summary has no check to run, and the notes say so. A newest summary that was
     refused has no rows, and the check fails, because an older summary would hide the refusal.
     """
-    newest = conn.execute(
-        "SELECT o.obs_id FROM observations o"
-        " WHERE o.source = ? AND o.key = ? AND o.status IN (?, ?)"
-        " ORDER BY o.fetched_at DESC, o.obs_id DESC LIMIT 1",
-        (ESPN_SUMMARY, str(inputs.game_id), OK, SHAPE_ERROR),
-    ).fetchone()
+    newest = newest_summary(conn, inputs.game_id)
     if newest is None:
-        skipped = {
-            "skipped": "no ESPN summary is stored for the game, because no ESPN event matched it "
-            "or the summary is not read yet"
-        }
-        return CheckResult("espn_teams", True, skipped)
+        return CheckResult("espn_teams", True, {"skipped": NO_SUMMARY})
+    if not newest.usable:
+        return CheckResult("espn_teams", False, {"reason": reason_for_no_rows(newest)})
     teams = conn.execute(
-        "SELECT DISTINCT team FROM espn_skater_toi WHERE obs_id = ?", (newest[0],)
+        "SELECT DISTINCT team FROM espn_skater_toi WHERE obs_id = ?", (newest.obs_id,)
     ).fetchall()
-    if not teams:
-        reason = {"reason": "the newest ESPN summary has no rows"}
-        return CheckResult("espn_teams", False, reason)
     return check_espn_teams([team for (team,) in teams], inputs.home, inputs.away)
 
 

@@ -19,7 +19,6 @@ from hockey_model.reconcile_toi import (
     stint_strengths,
 )
 from hockey_model.stints import GOALIE, Interval, merge_intervals
-from hockey_model.store.archive import OK, SHAPE_ERROR
 from hockey_model.store.boxscore_revisions import (
     COMPLETE,
     LATEST,
@@ -27,19 +26,16 @@ from hockey_model.store.boxscore_revisions import (
     boxscore_rows,
 )
 from hockey_model.store.espn_join import join_skaters
-from hockey_model.store.source_reads import ESPN_SUMMARY
+from hockey_model.store.espn_summary_read import (
+    NO_SUMMARY,
+    newest_summary,
+    reason_for_no_rows,
+)
 from hockey_model.store.stint_build import GameInputs, GameStints
 
 _INCOMPLETE = "the newest boxscore revision is incomplete"
 _MISMATCHED = "the newest boxscore revision names another game or teams"
-_NO_SUMMARY = (
-    "no ESPN summary is stored for the game, because no ESPN event matched it "
-    "or the summary is not read yet"
-)
-# A read that failed or that the store refused is the newest read of the game. The check reports
-# it instead of an older summary, because an older summary hides the failure.
-_FAILED_READ = "the newest ESPN summary read did not give rows: status {status}"
-_NO_READ_SKATER = "the newest ESPN summary holds no skater row"
+_NO_BOXSCORE_TIME = "the newest boxscore revision gives no time on ice for a skater"
 
 
 def _merged_seconds(intervals: Iterable[Interval]) -> dict[int, int]:
@@ -72,10 +68,15 @@ def shift_toi(conn: sqlite3.Connection, inputs: GameInputs) -> CheckResult:
     if revision.identity == MISMATCHED:
         return CheckResult("shift_toi", False, {"reason": _MISMATCHED})
     seconds = _merged_seconds(inputs.intervals)
-    skaters = [
-        SkaterToi(line.nhl_id, seconds.pop(line.nhl_id, 0), line.toi_seconds)
-        for line in revision.skaters
-    ]
+    skaters: list[SkaterToi] = []
+    unnamed: list[int] = []
+    for line in revision.skaters:
+        if line.toi_seconds is None:
+            unnamed.append(line.nhl_id)
+        else:
+            skaters.append(SkaterToi(line.nhl_id, seconds.pop(line.nhl_id, 0), line.toi_seconds))
+    if unnamed:
+        return CheckResult("shift_toi", False, {"reason": _NO_BOXSCORE_TIME, "players": unnamed})
     goalies = _goalie_ids(inputs)
     skaters.extend(
         SkaterToi(player, time, 0)
@@ -83,17 +84,6 @@ def shift_toi(conn: sqlite3.Connection, inputs: GameInputs) -> CheckResult:
         if player not in goalies
     )
     return check_shift_toi(skaters)
-
-
-def _newest_summary(conn: sqlite3.Connection, game_id: int) -> tuple[int, str] | None:
-    """Return the obs_id and status of the newest ESPN read of the game, whatever its status."""
-    found = conn.execute(
-        "SELECT o.obs_id, o.status FROM observations o"
-        " WHERE o.source = ? AND o.key = ?"
-        " ORDER BY o.fetched_at DESC, o.obs_id DESC LIMIT 1",
-        (ESPN_SUMMARY, str(game_id)),
-    ).fetchone()
-    return None if found is None else (found[0], found[1])
 
 
 def _espn_rows(conn: sqlite3.Connection, obs_id: int) -> list[tuple]:
@@ -135,15 +125,12 @@ def strength_toi(conn: sqlite3.Connection, built: GameStints) -> CheckResult:
     does. A newest summary that was refused has no rows, and the check fails. A newest read that
     failed reports its status, so an older summary cannot hide the failure.
     """
-    newest = _newest_summary(conn, built.inputs.game_id)
+    newest = newest_summary(conn, built.inputs.game_id)
     if newest is None:
-        return CheckResult("strength_toi", True, {"skipped": _NO_SUMMARY})
-    obs_id, status = newest
-    if status not in (OK, SHAPE_ERROR):
-        return CheckResult("strength_toi", False, {"reason": _FAILED_READ.format(status=status)})
-    rows = _espn_rows(conn, obs_id)
-    if not rows:
-        return CheckResult("strength_toi", False, {"reason": _NO_READ_SKATER})
+        return CheckResult("strength_toi", True, {"skipped": NO_SUMMARY})
+    if not newest.usable:
+        return CheckResult("strength_toi", False, {"reason": reason_for_no_rows(newest)})
+    rows = _espn_rows(conn, newest.obs_id)
     inputs = built.inputs
     join, unjoined = join_skaters(
         [(espn_id, name, team) for espn_id, name, team, *_ in rows],

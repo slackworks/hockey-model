@@ -223,6 +223,22 @@ def test_a_refused_newest_espn_summary_fails_the_team_check(conn: sqlite3.Connec
     assert entry["detail"] == {"reason": "the newest ESPN summary has no rows"}
 
 
+def test_a_failed_newest_espn_read_does_not_fall_back_to_an_older_summary(
+    conn: sqlite3.Connection,
+) -> None:
+    """A read that failed is the newest read of the game, and the team check reports it."""
+    home, _ = _named_game(conn)
+    mine = _stint_totals(conn)[home]
+    _espn(conn, EspnSummary((_espn_row("EDM", 1, "Connor McDavid", mine),)))
+    _failed_espn(conn, LATE + timedelta(days=1))
+    reconcile_game(conn, GAME, LATE + timedelta(days=1))
+    note = _note(conn, "espn_teams")
+    assert note["passed"] is False
+    assert note["detail"] == {
+        "reason": "the newest ESPN summary read did not give rows: status http_error"
+    }
+
+
 def test_a_second_run_replaces_the_row_of_the_same_pair(conn: sqlite3.Connection) -> None:
     _boxscore(conn)
     _store(conn, LATE)
@@ -675,6 +691,23 @@ def test_a_shift_chart_with_no_roster_name_fails_the_strength_check(
     assert note["detail"]["total"] >= 1
     reasons = {entry["reason"] for entry in note["detail"]["skaters"]}
     assert reasons == {"no single skater of the team has the name"}
+
+
+def test_a_boxscore_line_with_no_time_on_ice_fails_the_shift_check(
+    conn: sqlite3.Connection,
+) -> None:
+    """The revision column is nullable, so a line without a time is a refused line, not a crash."""
+    _boxscore(conn)
+    _store(conn, LATE)
+    player = _skater_of(conn, "EDM")
+    conn.execute("UPDATE skater_game_revisions SET toi_seconds = NULL WHERE nhl_id = ?", (player,))
+    reconcile_game(conn, GAME, LATE)
+    note = _note(conn, "shift_toi")
+    assert note["passed"] is False
+    assert note["detail"] == {
+        "reason": "the newest boxscore revision gives no time on ice for a skater",
+        "players": [player],
+    }
 
 
 def test_a_shift_time_that_differs_from_the_boxscore_fails_the_shift_check(
