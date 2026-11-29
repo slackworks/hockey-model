@@ -144,8 +144,8 @@ def strength_of(stint: Stint) -> tuple[str, str]:
 
     A team with more skaters than the other team is on a power play, and the other team is short
     handed. A team with no goalie plays an extra attacker in place of it, so that skater does not
-    count: a 6-on-5 window is even strength, and a 5-on-4 window against a pulled goalie is a
-    power play for the team with no goalie.
+    count: a 6-on-5 window is even strength, and so is a 5-on-4 window that one team plays with no
+    goalie.
     """
     home = len(stint.home_skaters) - (0 if stint.home_goalies else 1)
     away = len(stint.away_skaters) - (0 if stint.away_goalies else 1)

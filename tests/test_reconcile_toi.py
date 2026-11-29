@@ -84,6 +84,12 @@ def test_both_pulled_goalies_do_not_change_the_strength() -> None:
     assert strength_of(stint) == ("ES", "ES")
 
 
+def test_a_goalie_pulled_against_four_skaters_is_even_strength() -> None:
+    """The team removed its attack skater, so 5 skaters with no goalie meet 4 skaters evenly."""
+    pulled = Stint(1, 0, 30, (1, 2, 3, 4, 5), (11, 12, 13, 14), (), (98,))
+    assert strength_of(pulled) == ("ES", "ES")
+
+
 def test_the_extra_attacker_of_a_pulled_goalie_does_not_count() -> None:
     """A team with no goalie has six skaters, and the sixth is the attacker who replaced it."""
     even = Stint(1, 0, 30, (1, 2, 3, 4, 5), (11, 12, 13, 14, 15, 16), (99,), ())
