@@ -115,7 +115,9 @@ class Reading:
     ESPN summary. ``derive`` runs after a good unit, in the same transaction, with the id of the
     observation that holds the bytes of the unit. A source with versioned rows writes them there.
     ``on_failure`` runs after a failed unit, in the transaction that writes its observation, so a
-    status that reads the newest observation sees the failure with it.
+    status that reads the newest observation sees the failure with it. ``settled`` says that the
+    resource has been final for a long time, so an expected absence is a failed read: the
+    abandon rule can then make it a known gap, and the next run does not ask for it again.
     """
 
     parser: str
@@ -124,6 +126,7 @@ class Reading:
     key: str | None = None
     derive: Callable[[sqlite3.Connection, int], None] | None = None
     on_failure: Callable[[sqlite3.Connection], None] | None = None
+    settled: bool = False
 
     def __post_init__(self) -> None:
         """Refuse a key that is not an NHL game id, so a short id never becomes a key."""

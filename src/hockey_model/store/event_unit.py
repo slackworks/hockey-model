@@ -26,12 +26,15 @@ def event_unit(
     game_id: int,
     parser: str,
     fetch: Callable[[HttpClient], Writer],
+    *,
+    settled: bool = False,
 ) -> tuple[Callable[[datetime], int], Reading]:
     """Return the unit that reads one game of ``source``, and how its bytes are archived.
 
     ``fetch`` makes the one request and returns the writer of the parsed rows. A feed that is
     not published yet adds one to ``run.unpublished``, so the caller does not count the read as
-    a failure.
+    a failure. ``settled`` is True for a game that ended long ago: its empty feed is a failed read
+    that counts toward a known gap, and it is no failure of the host.
     """
     held: list[Writer] = []
 
@@ -53,7 +56,10 @@ def event_unit(
         """Say that a feed is not published yet. Such a read never counts toward a known gap."""
         if isinstance(failure, SourcePendingError):
             run.unpublished += 1
-            return f"{source}: game {game_id}: {failure}; the next refresh reads it again"
+            again = "the next refresh reads it again"
+            if settled:
+                again = "two such reads make a known gap"
+            return f"{source}: game {game_id}: {failure}; {again}"
         return None
 
     # The URL of an ESPN summary names the ESPN event, so its key is the NHL game id.
@@ -64,6 +70,7 @@ def event_unit(
         expected_absence=not_yet,
         derive=derive,
         on_failure=lambda _conn: run.reconcile_in_unit(game_id),
+        settled=settled,
     )
 
 

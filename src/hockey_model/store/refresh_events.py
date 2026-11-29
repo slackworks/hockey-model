@@ -33,6 +33,15 @@ FIRST_READ_DAYS = max(REVISIT_AFTER_DAYS)
 # A refresh reconciles at most this many games that have events and no status.
 MAX_PENDING_RECONCILES = 100
 
+# The test that a final game ``g`` has no good read of a source. The query binds the source by
+# the name ``:source``, so no later placeholder can take its place. An import is no good read: it
+# holds no roster, so a native read must still follow it.
+NO_GOOD_READ = (
+    "NOT EXISTS (SELECT 1 FROM observations o WHERE o.source = :source"
+    " AND o.key = CAST(g.game_id AS TEXT) AND o.status = 'ok'"
+    " AND o.obs_id NOT IN (SELECT obs_id FROM observation_imports))"
+)
+
 
 @dataclass(frozen=True, slots=True)
 class _Kind:
@@ -66,21 +75,21 @@ def games_missing_events(run: RefreshRun, source: str) -> list[int]:
     """
     since = iso_utc(run.now - timedelta(days=FIRST_READ_DAYS))
     rows = run.conn.execute(
-        "SELECT g.game_id FROM latest_final_games g WHERE g.start_utc >= ?"
-        " AND NOT EXISTS (SELECT 1 FROM observations o WHERE o.source = ?"
-        " AND o.key = CAST(g.game_id AS TEXT) AND o.status = 'ok'"
-        " AND o.obs_id NOT IN (SELECT obs_id FROM observation_imports))"
-        " ORDER BY g.start_utc",
-        (since, source),
+        f"SELECT g.game_id FROM latest_final_games g WHERE g.start_utc >= :since"
+        f" AND {NO_GOOD_READ} ORDER BY g.start_utc",
+        {"since": since, "source": source},
     )
     return [int(game_id) for (game_id,) in rows]
 
 
-def read_events(run: RefreshRun, source: str, game_ids: Sequence[int]) -> None:
+def read_events(
+    run: RefreshRun, source: str, game_ids: Sequence[int], *, settled: bool = False
+) -> None:
     """Read ``source`` for each game in ``game_ids``. Each game is its own unit.
 
     The read stops after three failed units in a row, and when the time budget is spent. A game
-    whose last read failed a day ago or less is left for the next refresh.
+    whose last read failed a day ago or less is left for the next refresh. ``settled`` is True
+    for games that ended long ago, so an empty feed counts toward a known gap.
     """
     kind = _KINDS[source]
     url_of = kind.url
@@ -89,6 +98,7 @@ def read_events(run: RefreshRun, source: str, game_ids: Sequence[int]) -> None:
     gapped = waiting = 0
     for index, game_id in enumerate(game_ids):
         if must_stop(run, source, failures, len(game_ids) - index):
+            note_skips(run, source, gapped, waiting)
             return
         url = url_of(game_id)
         if url in gaps:
@@ -97,7 +107,7 @@ def read_events(run: RefreshRun, source: str, game_ids: Sequence[int]) -> None:
             waiting += 1
         else:
             unit, reading = event_unit(
-                run, source, game_id, kind.parser, partial(kind.fetch, game_id)
+                run, source, game_id, kind.parser, partial(kind.fetch, game_id), settled=settled
             )
             before = run.unpublished
             ok = run.attempt(source, url, unit, reading)

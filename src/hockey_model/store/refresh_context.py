@@ -2,7 +2,7 @@
 
 import sqlite3
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
@@ -78,6 +78,11 @@ class RefreshReport:
     # True when the time budget stopped a step. It says why the backfill is not complete, so a
     # caller does not blame the budget for a source failure that stopped the run first.
     timed_out: bool = False
+    # For each event source, the count of final games older than the window of a plain refresh
+    # that have no good read after this run (#369). An empty dict means that the count was not
+    # made. The count sets no first day, so it holds a final game before --backfill-from, which
+    # the backfill never reads: the count reaches zero only when those games gain a read.
+    events_unread: Mapping[str, int] = field(default_factory=dict)
 
 
 @dataclass
@@ -109,6 +114,8 @@ class RefreshRun:
     boxscores_read: set[int] = field(default_factory=set)
     # The time of the newest read of the clock, for the progress lines.
     last_stamp: datetime | None = None
+    # See ``RefreshReport.events_unread``.
+    events_unread: dict[str, int] = field(default_factory=dict)
 
     def stamp(self) -> datetime:
         """Return the time to store with a read: the clock when one is set, else ``now``."""
@@ -178,8 +185,9 @@ class RefreshRun:
 
         ``reading.expected_absence`` takes the failure and returns a note when the failure is a
         resource that does not exist yet. The note replaces the error, and no failed read is
-        stored, so the absence never becomes a known gap. The request still writes its
-        observation, with the status of the failure. The next refresh tries the unit again.
+        stored, so the absence never becomes a known gap, unless ``reading.settled`` is set.
+        The request still writes its observation, with the status of the failure. The next
+        refresh tries the unit again.
         The return value is False for an expected absence too, so a caller that counts failures
         counts it, and the callback must name one file only.
         """
@@ -213,6 +221,8 @@ class RefreshRun:
                 # the failed read and the error are absent, so the absence never becomes a gap.
                 with self.conn:
                     self._observe(capture, recorded.records, exc)
+                    if reading.settled:
+                        record_failed_read(self.conn, source, url, stamp, exc)
                     self._after_failure(reading)
                 self.notes.append(absent)
                 return False
@@ -262,4 +272,5 @@ class RefreshRun:
             tuple(self.credits),
             self.backfill_complete,
             self.timed_out,
+            dict(self.events_unread),
         )
