@@ -104,7 +104,8 @@ def pbp_index_command(args: argparse.Namespace) -> tuple[object, int]:
     """Add the game of the two assets to the index of the season.
 
     Both assets are read from disk and checked again, so a file that a person edited after
-    ``pbp-export`` stops the run. A game that the index already lists also stops the run.
+    ``pbp-export`` stops the run. A pair that the index lists replaces its entry, because the
+    status and its time change without changing the pair.
     """
     season = _season(args.events, args.season)
     payload = read_json_object(args.events, "pbp-index", "events asset")
