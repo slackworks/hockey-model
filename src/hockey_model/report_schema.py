@@ -7,30 +7,15 @@ beside this module and ship in the wheel. ``docs/design/report-contract.md`` say
 
 import json
 from collections.abc import Mapping
-from functools import cache
-from importlib import resources
 from pathlib import Path
 from typing import Any
 
-from hockey_model.json_schema import validate_json
+from hockey_model.json_schema import packaged_schema, read_json_object, validate_json
 from hockey_model.types import HockeyModelError
 
 SCHEMA_VERSION = 1
 REPORT_SCHEMA_FILE = "daily_report.schema.json"
 INDEX_SCHEMA_FILE = "report_index.schema.json"
-
-
-@cache
-def packaged_schema(file_name: str) -> dict[str, Any]:
-    """Return the JSON Schema that ships beside this package, read once."""
-    try:
-        text = resources.files("hockey_model").joinpath(file_name).read_text(encoding="utf-8")
-    except OSError as exc:
-        raise HockeyModelError(
-            f"cannot read the schema file {file_name} from the installed package: {exc}; "
-            "reinstall the hockey-model wheel"
-        ) from exc
-    return json.loads(text)
 
 
 def check_report(payload: Mapping[str, Any]) -> None:
@@ -99,21 +84,6 @@ def add_build(index: Mapping[str, Any] | None, report: Mapping[str, Any]) -> dic
     result = {"schema_version": SCHEMA_VERSION, "date": report["date"], "builds": builds}
     check_index(result)
     return result
-
-
-def read_json_object(path: Path, command: str, role: str) -> dict[str, Any]:
-    """Return the JSON object in the file ``path``. ``command`` and ``role`` name it in an error."""
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as error:
-        raise HockeyModelError(
-            f"{command}: cannot read the {role} {path}: {error}; pass the path of a JSON file"
-        ) from error
-    if not isinstance(payload, dict):
-        raise HockeyModelError(
-            f"{command}: the {role} {path} is not a JSON object; pass the path of a JSON file"
-        )
-    return payload
 
 
 def write_index(report_path: Path, day: str, existing: Path | None, out: Path) -> tuple[int, str]:

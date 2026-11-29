@@ -9,12 +9,10 @@ import hashlib
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
-from functools import cache
-from importlib import resources
 from pathlib import Path
 from typing import Any
 
-from hockey_model.json_schema import validate_json
+from hockey_model.json_schema import packaged_schema, read_json_object, validate_json
 from hockey_model.pbp_export import SCHEMA_VERSION, GameAsset, asset_name
 from hockey_model.types import HockeyModelError
 
@@ -37,19 +35,6 @@ class Release:
     withheld: tuple[tuple[int, tuple[str, ...]], ...]
 
 
-@cache
-def packaged_schema(file_name: str) -> dict[str, Any]:
-    """Return the JSON Schema that ships beside this package, read once."""
-    try:
-        text = resources.files("hockey_model").joinpath(file_name).read_text(encoding="utf-8")
-    except OSError as exc:
-        raise HockeyModelError(
-            f"cannot read the schema file {file_name} from the installed package: {exc}; "
-            "reinstall the hockey-model wheel"
-        ) from exc
-    return json.loads(text)
-
-
 def check_events(payload: Mapping[str, Any]) -> None:
     """Raise ``HockeyModelError`` unless ``payload`` is an events asset of this schema version."""
     validate_json(payload, packaged_schema(EVENTS_SCHEMA_FILE), EVENTS_SCHEMA_FILE)
@@ -68,21 +53,6 @@ def check_index(payload: Mapping[str, Any]) -> None:
 def sha256_file(path: Path) -> str:
     """Return the sha256 of the bytes of ``path``."""
     return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def read_json_object(path: Path, command: str, role: str) -> dict[str, Any]:
-    """Return the JSON object in the file ``path``. ``command`` and ``role`` name it in an error."""
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as error:
-        raise HockeyModelError(
-            f"{command}: cannot read the {role} {path}: {error}; pass the path of a JSON file"
-        ) from error
-    if not isinstance(payload, dict):
-        raise HockeyModelError(
-            f"{command}: the {role} {path} is not a JSON object; pass the path of a JSON file"
-        )
-    return payload
 
 
 def require_valid(events_path: Path, shifts_path: Path) -> tuple[dict[str, Any], dict[str, Any]]:
