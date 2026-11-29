@@ -32,8 +32,10 @@ def _store(
     game: int = GAME,
     obs: tuple[int, int] = OBS,
     played: str = PLAYED,
+    checked: str = CHECKED,
+    status: str = "reconciled",
 ) -> Path:
-    """Write a store that holds one reconciled game, and return its path."""
+    """Write a store that holds one publishable game, and return its path."""
     path = tmp_path / "store.db"
     connection = connect(path)
     try:
@@ -45,8 +47,8 @@ def _store(
             (obs[0], str(game), CHECKED, obs[1], str(game), CHECKED),
         )
         connection.execute(
-            "INSERT INTO event_status VALUES (?, ?, ?, 'reconciled', ?, '[]')",
-            (game, obs[0], obs[1], CHECKED),
+            "INSERT INTO event_status VALUES (?, ?, ?, ?, ?, '[]')",
+            (game, obs[0], obs[1], status, checked),
         )
         connection.commit()
     finally:
@@ -85,11 +87,13 @@ def _with_store(
     game: int = GAME,
     obs: tuple[int, int] = OBS,
     played: str = PLAYED,
+    status: str = "reconciled",
+    checked: str = CHECKED,
     faults: dict[str, str] | None = None,
     **extra: str,
 ) -> subprocess.CompletedProcess[str]:
     """Run the script against a store that holds the game of the test."""
-    _store(tmp_path, game, obs, played)
+    _store(tmp_path, game, obs, played, checked=checked, status=status)
     return _publish(fakes, tmp_path, game=game, faults=faults, **extra)
 
 
@@ -234,6 +238,41 @@ def test_publish_is_idempotent_for_a_read_that_the_index_already_lists(
     # Both assets are on the release with the bytes of this read, so the run uploads nothing and
     # the index it writes is the index that the release holds.
     assert not any(line.startswith("gh release upload") for line in _calls(tmp_path))
+
+
+def test_publish_of_a_settled_game_replaces_its_entry_in_the_index(
+    fakes: Path, tmp_path: Path
+) -> None:
+    """The store makes the status and its time again on one pair, and the index carries both."""
+    assets = _first_assets(fakes, tmp_path)
+    listed = _copy(
+        (
+            asset_name(SEASON, GAME, OBS, shifts=False),
+            asset_name(SEASON, GAME, OBS, shifts=True),
+            INDEX,
+        ),
+        assets,
+        tmp_path / "remote",
+    )
+    settled = "2026-01-26T02:00:00.000000+00:00"
+    result = _with_store(
+        fakes,
+        tmp_path,
+        status="provisional",
+        checked=settled,
+        FAKE_RELEASES=f"{TAG}\n",
+        FAKE_ASSETS=listed,
+        FAKE_REMOTE_DIR=str(tmp_path / "remote"),
+    )
+    assert result.returncode == 0, result.stderr
+    index = json.loads((tmp_path / "assets" / INDEX).read_text(encoding="utf-8"))
+    assert [(game["status"], game["checked_at"]) for game in index["games"]] == [
+        ("provisional", settled)
+    ]
+    # The bytes and the name of the two data assets are the same, so only the index goes up.
+    upload = [line for line in _calls(tmp_path) if line.startswith("gh release upload")]
+    assert len(upload) == 1, upload
+    assert f"/{INDEX} --clobber" in upload[0], upload
 
 
 def test_publish_adds_a_game_to_the_index_of_the_release(fakes: Path, tmp_path: Path) -> None:

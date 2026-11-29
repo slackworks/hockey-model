@@ -181,15 +181,14 @@ def add_game(
             for position, (game, obs) in enumerate(zip(games, listed, strict=True))
             if game["game_id"] == events["game_id"] and obs == read
         ]
-        entry = index_entry(events, *assets, checked)
-        # A reconcile of a listed pair updates its entry instead of adding a second one. The
+        # A reconcile of a listed pair replaces its entry instead of adding a second one. The
         # store makes the status and its time again without changing the pair, and the index
-        # carries both, so the entry of a listed read is the one record that can change. An
-        # entry that is already there stays, and the run writes the index that the release holds.
-        if not (same and entry == games[same[0]]):
-            for position in reversed(same):
-                del games[position]
-            games.append(entry)
+        # carries both, so the entry of a listed read is the one record that can change. The
+        # sort below puts a replaced entry back in its place, so an equal entry gives an equal
+        # index, and the run writes the index that the release holds.
+        for position in reversed(same):
+            del games[position]
+        games.append(index_entry(events, *assets, checked))
     # The release holds every asset that an earlier run uploaded, and some of them are not in the
     # index: a partial run, a lost index update, or a rebuilt read. So the count comes from the
     # release and not from the list that this command extends.
@@ -203,6 +202,7 @@ def add_game(
         key=lambda game: (game["game_date"], game["game_id"], game["pbp_obs"], game["shift_obs"])
     )
     dates = [game["game_date"] for game in games]
+    published = {game["game_id"] for game in games}
     result = {
         "schema_version": SCHEMA_VERSION,
         "season": release.season,
@@ -210,9 +210,13 @@ def add_game(
         "first_game_date": dates[0],
         "last_game_date": dates[-1],
         "games": games,
+        # A game that this run read to a publishable status is not withheld. A store that reports
+        # the same game twice, or an index that already listed the game, must not leave the read
+        # in both lists: a consumer that adds up the two lists would count it twice.
         "withheld": [
             {"game_id": game_id, "failed_checks": list(checks)}
             for game_id, checks in release.withheld
+            if game_id not in published
         ],
     }
     check_index(result)

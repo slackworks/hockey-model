@@ -54,7 +54,12 @@ A publish of a pair that the index lists with the same values writes the index t
 A rebuild of a game rewrites its rows and keeps the pair, so a published asset of that pair holds the rows of the earlier parse.
 The design does not publish a rebuilt game under a new name.
 A rebuild after a publish is the case that the design does not cover yet, and it needs a content hash or a rebuild generation in the name.
-Until then a publish of a rebuilt game stops on "other bytes", and an operator decides by hand whether the release keeps the earlier parse or drops the asset.
+Until then a publish of a rebuilt game stops on "other bytes".
+The message names both choices: leave the old asset as published, or delete it by hand and publish the game again.
+
+A game that turns `incomplete` does not stay in `games`.
+A publish removes the entry of the listed pair, and the game appears only under `withheld`.
+A game that this run reads to a publishable status leaves `withheld`, because a list that names the same game twice misleads a consumer.
 
 The shift asset repeats the two ids of its own read in its body, so a consumer that downloads one file knows the name its match must have.
 

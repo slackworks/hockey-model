@@ -310,7 +310,7 @@ status_of() {
     echo same
     return 0
   fi
-  echo "publish-pbp: $name is already on $tag with other bytes; a published asset is never replaced. The name holds the read and not the bytes, so a rebuilt or reconciled game gives the same name. Check the release by hand: skip this game, or delete the asset if the release must get the new bytes." >&2
+  echo "publish-pbp: $name is already on $tag with other bytes; a published asset is never replaced. Choose one: leave the asset as published, or delete it by hand on $tag and run the publish again." >&2
   return 1
 }
 

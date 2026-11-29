@@ -258,12 +258,26 @@ def test_a_second_game_adds_its_entry_and_keeps_the_first(tmp_path: Path) -> Non
     assert (second["first_game_date"], second["last_game_date"]) == ("2026-01-09", "2026-01-10")
 
 
-def test_a_read_that_the_index_already_lists_stays_as_it_is(tmp_path: Path) -> None:
-    """A second export of one reconciliation writes the same name, the same bytes, and no entry."""
+def test_a_read_that_the_index_already_lists_keeps_one_entry(tmp_path: Path) -> None:
+    """A second export of one reconciliation gives the same entry, not a copy of it."""
     assets = _assets(tmp_path)
     first = add_game(None, assets, _events(), RELEASE, checked=CHECK)
     second = add_game(first, assets, _events(), RELEASE, checked=CHECK)
     assert second["games"] == first["games"]
+
+
+def test_a_read_that_the_index_withholds_leaves_the_withheld_list(tmp_path: Path) -> None:
+    """A game that a later store read turns publishable is not in both lists at once."""
+    held = Release(SEASON, "2026-11-29T12:00:00.000000+00:00", ((GAME, ("situation",)),), 0)
+    result = add_game(None, _assets(tmp_path), _events(), held, checked=CHECK)
+    assert [game["game_id"] for game in result["games"]] == [GAME]
+    assert result["withheld"] == []
+
+
+def test_the_withheld_list_keeps_a_game_that_the_index_does_not_hold(tmp_path: Path) -> None:
+    """The refusal of one game leaves the other game of the store out of the index."""
+    result = add_game(None, _assets(tmp_path), _events(), RELEASE, checked=CHECK)
+    assert result["withheld"] == [{"game_id": 2025020711, "failed_checks": ["situation"]}]
 
 
 def test_a_reconcile_of_a_listed_read_updates_its_entry(tmp_path: Path) -> None:
