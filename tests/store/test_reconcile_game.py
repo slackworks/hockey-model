@@ -343,6 +343,25 @@ def test_a_boxscore_revision_that_is_not_sound_fails_the_player_check_with_a_rea
     assert entry["detail"] == {"reason": reason}
 
 
+def test_a_boxscore_revision_with_no_goal_count_fails_the_player_check_with_a_reason(
+    conn: sqlite3.Connection,
+) -> None:
+    """The goals column is nullable, so a read that gives no count must not abort the run."""
+    _boxscore(conn)
+    _store(conn, LATE)
+    conn.execute("UPDATE skater_game_revisions SET goals = NULL")
+    reconcile_game(conn, GAME, LATE)
+    note = _note(conn, "goals_by_player")
+    assert note["passed"] is False
+    assert note["detail"]["reason"] == "the newest boxscore revision gives no goal count"
+    assert note["detail"]["players"] == [
+        nhl_id
+        for (nhl_id,) in conn.execute(
+            "SELECT nhl_id FROM skater_game_revisions ORDER BY nhl_id"
+        ).fetchall()
+    ]
+
+
 def test_an_unverified_boxscore_revision_is_read_and_the_check_can_pass(
     conn: sqlite3.Connection,
 ) -> None:

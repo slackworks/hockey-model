@@ -53,6 +53,8 @@ from hockey_model.types import HockeyModelError
 # An NHL game id is ten ASCII digits. isdigit() also accepts other scripts.
 _GAME_KEY = re.compile(r"[0-9]{10}")
 
+_NO_BOXSCORE_GOALS = "the newest boxscore revision gives no goal count"
+
 
 @dataclass(frozen=True, slots=True)
 class GameStatus:
@@ -106,6 +108,11 @@ def _player_check(conn: sqlite3.Connection, inputs: GameInputs) -> CheckResult:
     for _, scorer in _goals(conn, inputs.pbp_obs):
         if scorer is not None and inputs.positions.get(scorer) != GOALIE:
             scored[scorer] = scored.get(scorer, 0) + 1
+    uncounted = [s.nhl_id for s in revision.skaters if s.goals is None]
+    if uncounted:
+        return CheckResult(
+            "goals_by_player", False, {"reason": _NO_BOXSCORE_GOALS, "players": uncounted}
+        )
     boxed = {s.nhl_id: s.goals for s in revision.skaters if s.goals > 0}
     return check_goals_by_player(scored, boxed)
 
