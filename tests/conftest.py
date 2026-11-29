@@ -238,8 +238,13 @@ def fakes(tmp_path: Path) -> Path:
         '  exec "$FAKE_REAL_UV" "$@"\n'
         "fi\n"
         # The play-by-play steps are the real commands: they hold the schema checks and the
-        # asset names that the release keeps (#332).
+        # asset names that the release keeps (#332). FAKE_PBP_EXPORT answers the export with a
+        # payload of the test, so a test reaches the checks that read what the export printed.
         'if [[ "$1 $2" == "run hockey-model" && "$3" == pbp-* ]]; then\n'
+        '  if [[ "$3" == "pbp-export" && -n "${FAKE_PBP_EXPORT:-}" ]]; then\n'
+        '    printf "%s\\n" "$FAKE_PBP_EXPORT"\n'
+        "    exit 0\n"
+        "  fi\n"
         '  exec "$FAKE_REAL_UV" "$@"\n'
         "fi\n"
         'if [[ "$*" == "run hockey-model backtest --games-out "* ]]; then\n'

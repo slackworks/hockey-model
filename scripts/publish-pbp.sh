@@ -178,7 +178,8 @@ answer="$(GH_TOKEN="$read_token" release_status "$tag")"
 case "$answer" in
 published | missing) ;;
 *)
-  echo "publish-pbp: the release lookup for $tag failed: ${answer#failed: }" >&2
+  echo "publish-pbp: the release lookup for $tag failed: ${answer#failed: }." \
+    "Nothing was uploaded." >&2
   exit 1
   ;;
 esac

@@ -55,8 +55,14 @@ def _store(
 
 
 def _publish(
-    fakes: Path, tmp_path: Path, game: int = GAME, **extra: str
+    fakes: Path,
+    tmp_path: Path,
+    *,
+    game: int = GAME,
+    faults: dict[str, str] | None = None,
+    **extra: str,
 ) -> subprocess.CompletedProcess[str]:
+    """Run the script for one game. ``faults`` sets the fake variables of a failure test."""
     args = (
         "--db",
         str(tmp_path / "store.db"),
@@ -67,20 +73,24 @@ def _publish(
         "--assets",
         str(tmp_path / "assets"),
     )
-    return _run("publish-pbp.sh", _env(fakes, tmp_path, **extra), *args)
+    env = _env(fakes, tmp_path, **extra)
+    env.update(faults or {})
+    return _run("publish-pbp.sh", env, *args)
 
 
 def _with_store(
     fakes: Path,
     tmp_path: Path,
+    *,
     game: int = GAME,
     obs: tuple[int, int] = OBS,
     played: str = PLAYED,
+    faults: dict[str, str] | None = None,
     **extra: str,
 ) -> subprocess.CompletedProcess[str]:
     """Run the script against a store that holds the game of the test."""
     _store(tmp_path, game, obs, played)
-    return _publish(fakes, tmp_path, game, **extra)
+    return _publish(fakes, tmp_path, game=game, faults=faults, **extra)
 
 
 def test_publish_creates_the_release_with_both_assets_and_the_index(
@@ -206,9 +216,9 @@ def test_publish_adds_a_game_to_the_index_of_the_release(fakes: Path, tmp_path: 
     result = _with_store(
         fakes,
         tmp_path / "second",
-        second,
-        second_obs,
-        "2026-01-12T01:00:00+00:00",
+        game=second,
+        obs=second_obs,
+        played="2026-01-12T01:00:00+00:00",
         FAKE_RELEASES=f"{TAG}\n",
         FAKE_ASSETS=listed,
         FAKE_REMOTE_DIR=str(tmp_path / "remote"),
@@ -219,6 +229,106 @@ def test_publish_adds_a_game_to_the_index_of_the_release(fakes: Path, tmp_path: 
         (GAME, OBS[0]),
         (second, second_obs[0]),
     ]
+
+
+def test_publish_refuses_a_release_lookup_that_failed(fakes: Path, tmp_path: Path) -> None:
+    """A token that cannot read the repository is not a missing release, so nothing is created."""
+    result = _with_store(fakes, tmp_path, FAKE_GH_FAIL="1")
+    assert result.returncode == 1
+    assert f"the release lookup for {TAG} failed" in result.stderr
+    assert "Nothing was uploaded" in result.stderr
+    assert not any(line.startswith("gh release create") for line in _calls(tmp_path))
+
+
+@pytest.mark.parametrize(
+    ("env", "message"),
+    [
+        ({"FAKE_DOWNLOAD_FAIL": "1"}, f"cannot download {INDEX} from {TAG}"),
+        ({"FAKE_DOWNLOAD_EMPTY": "1"}, f"the download of {INDEX} from {TAG} is empty"),
+    ],
+)
+def test_a_failed_index_download_names_the_index_and_uploads_nothing(
+    fakes: Path, tmp_path: Path, env: dict[str, str], message: str
+) -> None:
+    """The index of an earlier game is the base of this one, so a failed read stops the run."""
+    _store(tmp_path)
+    result = _publish(fakes, tmp_path, faults=env, FAKE_RELEASES=f"{TAG}\n", FAKE_ASSETS=INDEX)
+    assert result.returncode == 1
+    assert message in result.stderr
+    assert "Nothing was uploaded" in result.stderr
+    assert not any(line.startswith("gh release upload") for line in _calls(tmp_path))
+
+
+@pytest.mark.parametrize(
+    ("env", "message"),
+    [
+        ({"FAKE_DOWNLOAD_FAIL": "1"}, "cannot download"),
+        ({"FAKE_DOWNLOAD_EMPTY": "1"}, "is empty"),
+    ],
+)
+def test_a_failed_asset_download_is_not_read_as_different_bytes(
+    fakes: Path, tmp_path: Path, env: dict[str, str], message: str
+) -> None:
+    """A failed compare leaves the bytes unknown, so it never reports a replaced asset."""
+    remote = tmp_path / "remote"
+    remote.mkdir()
+    events = asset_name(SEASON, GAME, OBS, shifts=False)
+    shifts = asset_name(SEASON, GAME, OBS, shifts=True)
+    (remote / events).write_text("{}\n", encoding="utf-8")
+    (remote / shifts).write_text("{}\n", encoding="utf-8")
+    result = _with_store(
+        fakes,
+        tmp_path,
+        FAKE_RELEASES=f"{TAG}\n",
+        FAKE_ASSETS=f"{events}\n{shifts}",
+        FAKE_REMOTE_DIR=str(remote),
+        faults=env,
+    )
+    assert result.returncode == 1
+    assert message in result.stderr
+    assert "a published asset is never replaced" not in result.stderr
+    assert not any(line.startswith("gh release upload") for line in _calls(tmp_path))
+
+
+@pytest.mark.parametrize(
+    ("printed", "message"),
+    [
+        ("{}", f"the export of game {GAME} printed no file"),
+        ('{"files": ["only-one.json"]}', f"the export of game {GAME} printed no shift file"),
+    ],
+)
+def test_publish_refuses_an_export_that_printed_no_file(
+    fakes: Path, tmp_path: Path, printed: str, message: str
+) -> None:
+    """The script reads its paths from the export, so a payload without them stops it."""
+    _store(tmp_path)
+    result = _publish(fakes, tmp_path, FAKE_PBP_EXPORT=printed)
+    assert result.returncode == 1
+    assert message in result.stderr
+    assert "Nothing was uploaded" in result.stderr
+    assert not any(line.startswith("gh ") for line in _calls(tmp_path))
+
+
+@pytest.mark.parametrize(
+    ("field", "message"),
+    [
+        ("pbp_obs", "names no play-by-play observation"),
+        ("shift_obs", "names no shift observation"),
+    ],
+)
+def test_publish_refuses_an_asset_that_names_no_observation(
+    fakes: Path, tmp_path: Path, field: str, message: str
+) -> None:
+    """The observation pair names both assets, so an asset without it stops the run."""
+    payload = {"game_id": GAME, "pbp_obs": OBS[0], "shift_obs": OBS[1]}
+    del payload[field]
+    path = tmp_path / asset_name(SEASON, GAME, OBS, shifts=False)
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    _store(tmp_path)
+    result = _publish(fakes, tmp_path, FAKE_PBP_EXPORT=json.dumps({"files": [str(path), ""]}))
+    assert result.returncode == 1
+    assert message in result.stderr
+    assert not any(line.startswith("gh ") for line in _calls(tmp_path))
 
 
 def test_publish_stops_when_an_asset_is_on_the_release_with_other_bytes(
