@@ -289,6 +289,25 @@ def test_publish_names_a_failed_upload_as_a_partial_update(fakes: Path, tmp_path
     assert "The release may be partly updated" in result.stderr
 
 
+def test_publish_stops_before_a_draft_that_holds_the_tag(fakes: Path, tmp_path: Path) -> None:
+    """GitHub answers 404 for the tag of a draft, so a create would fail on a tag that exists."""
+    result = _with_store(fakes, tmp_path, FAKE_DRAFTS=TAG)
+    assert result.returncode == 1
+    assert f"a draft release for {TAG} exists; publish it or delete it" in result.stderr
+    assert "Nothing was uploaded" in result.stderr
+    assert "release create" not in _calls(tmp_path)
+
+
+def test_publish_deletes_the_draft_that_a_failed_create_leaves(fakes: Path, tmp_path: Path) -> None:
+    """A draft under the tag makes every retry fail, so the failed create removes it."""
+    result = _with_store(fakes, tmp_path, FAKE_WRITE_FAIL="create", FAKE_DRAFT_AFTER_CREATE=TAG)
+    assert result.returncode == 1
+    assert "the creation of the release failed" in result.stderr
+    assert f"deleted the draft of {TAG}" in result.stderr
+    deletes = [call for call in _calls(tmp_path) if call.startswith("gh release delete")]
+    assert deletes == [f"gh release delete {TAG} --yes"]
+
+
 def test_publish_writes_the_index_that_lists_the_game(fakes: Path, tmp_path: Path) -> None:
     """The index on disk names the asset that the release holds, with its hash."""
     result = _with_store(fakes, tmp_path)

@@ -122,6 +122,25 @@ release_write() {
   fi
 }
 
+# A failed create can leave a draft under the tag (#350). GitHub answers 404 for the tag of a
+# draft, so a retry would read the draft as a missing release and fail on a create that can
+# never succeed. The tag was absent before the create, so a draft of it now is that draft.
+clean_draft() {
+  local drafts
+  if ! drafts="$(GH_TOKEN="$read_token" gh release list --limit 100 --json tagName,isDraft \
+    --jq '.[] | select(.isDraft) | .tagName')"; then
+    echo "publish-pbp: cannot list the drafts; delete any draft of $tag by hand." >&2
+    return 0
+  fi
+  if grep -qxF "$tag" <<<"$drafts"; then
+    if GH_TOKEN="$read_token" gh release delete "$tag" --yes; then
+      echo "publish-pbp: deleted the draft of $tag that the failed create left." >&2
+    else
+      echo "publish-pbp: cannot delete the draft of $tag; delete it by hand." >&2
+    fi
+  fi
+}
+
 mkdir -p "$assets"
 
 # Both commands check each asset against its schema, so a refused asset stops the run here.
@@ -163,6 +182,18 @@ published | missing) ;;
   exit 1
   ;;
 esac
+# release_status cannot see a draft, so a draft of the tag reads as missing. A create would
+# then fail on the tag, so the run stops and names the two ways out (#350).
+if [[ "$answer" == "missing" ]]; then
+  if ! listed="$(GH_TOKEN="$read_token" gh release list --limit 100 --json tagName,isDraft)"; then
+    echo "publish-pbp: cannot list the releases to check for a draft of $tag; gh's error is above. Nothing was uploaded." >&2
+    exit 1
+  fi
+  if jq -e --arg tag "$tag" 'any(.[]; .tagName == $tag and .isDraft)' <<<"$listed" >/dev/null; then
+    echo "publish-pbp: a draft release for $tag exists; publish it or delete it, then run this command again. Nothing was uploaded." >&2
+    exit 1
+  fi
+fi
 
 existing=""
 if [[ "$answer" == "published" ]]; then
@@ -251,9 +282,16 @@ if [[ "$answer" == "missing" ]]; then
   if [[ "$events_state" == "new" ]]; then files+=("$events_file"); fi
   if [[ "$shifts_state" == "new" ]]; then files+=("$shifts_file"); fi
   files+=("$index")
-  release_write "the creation of the release" release create "$tag" "${files[@]}" \
+  # The draft is cleaned on the create's own failure, because the message of release_write
+  # cannot say that a draft holds the tag.
+  if ! GH_TOKEN="$read_token" gh release create "$tag" "${files[@]}" \
     --title "NHL play-by-play and shifts $season" \
-    --notes "Play-by-play and shift data of the $season NHL season. Read $index_name for every asset, its game date, and its sha256. docs/design/pbp-shift-publish.md describes the assets."
+    --notes "Play-by-play and shift data of the $season NHL season. Read $index_name for every asset, its game date, and its sha256. docs/design/pbp-shift-publish.md describes the assets."; then
+    echo "publish-pbp: the creation of the release failed on $tag; gh's error is above." >&2
+    clean_draft
+    echo "publish-pbp: the create may have left a draft of $tag, and it is removed above when it did. Run this command again." >&2
+    exit 1
+  fi
   echo "publish-pbp: created the release $tag with game $game and $games listed game(s)." >&2
   exit 0
 fi
