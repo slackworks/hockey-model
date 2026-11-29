@@ -43,8 +43,9 @@ def _merged_seconds(intervals: Iterable[Interval]) -> dict[int, int]:
     merged, _ = merge_intervals(intervals)
     seconds: dict[int, int] = {}
     for interval in merged:
-        seconds[interval.player_id] = seconds.get(interval.player_id, 0) + interval.end
-        seconds[interval.player_id] -= interval.start
+        seconds[interval.player_id] = (
+            seconds.get(interval.player_id, 0) + interval.end - interval.start
+        )
     return seconds
 
 
