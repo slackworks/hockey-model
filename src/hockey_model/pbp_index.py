@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from hockey_model.json_schema import packaged_schema, read_json_object, validate_json
-from hockey_model.pbp_export import SCHEMA_VERSION, GameAsset, asset_name
+from hockey_model.pbp_export import NO_STATUS, SCHEMA_VERSION, GameAsset, asset_name
 from hockey_model.types import HockeyModelError
 
 EVENTS_SCHEMA_FILE = "pbp_events.schema.json"
@@ -28,7 +28,11 @@ ASSETS_PER_READ = 2
 
 @dataclass(frozen=True, slots=True)
 class Release:
-    """The facts of one release that an index write needs."""
+    """The facts of one release that an index write needs.
+
+    ``withheld`` is one pair for each game of the season that the store does not publish, and its
+    check list is ``("no_status",)`` for a game with no status row.
+    """
 
     season: int
     generated_at: str
@@ -152,6 +156,21 @@ def index_entry(
     }
 
 
+def _without_incomplete_reconciles(
+    games: list[dict[str, Any]], release: Release
+) -> list[dict[str, Any]]:
+    """Return the entries of ``games`` apart from those whose newest reconciliation failed.
+
+    The store is the authority on a status, so the entry of a listed game leaves the list when a
+    later reconciliation of that game is ``incomplete``. The assets of the game stay on the
+    release, because a published asset never changes, and the game then appears under ``withheld``.
+    A game with no status row keeps its entry, because a rebuild invalidation leaves that state
+    for a short time, and the release holds the game over those hours.
+    """
+    failed = {game_id for game_id, checks in release.withheld if checks != (NO_STATUS,)}
+    return [game for game in games if game["game_id"] not in failed]
+
+
 def add_game(
     index: Mapping[str, Any] | None,
     assets: tuple[Path, Path],
@@ -189,6 +208,7 @@ def add_game(
         for position in reversed(same):
             del games[position]
         games.append(index_entry(events, *assets, checked))
+        games = _without_incomplete_reconciles(games, release)
     # The release holds every asset that an earlier run uploaded, and some of them are not in the
     # index: a partial run, a lost index update, or a rebuilt read. So the count comes from the
     # release and not from the list that this command extends.
@@ -210,9 +230,10 @@ def add_game(
         "first_game_date": dates[0],
         "last_game_date": dates[-1],
         "games": games,
-        # A game that this run read to a publishable status is not withheld. A store that reports
-        # the same game twice, or an index that already listed the game, must not leave the read
-        # in both lists: a consumer that adds up the two lists would count it twice.
+        # A game that this run read to a publishable status holds an entry above, so a store that
+        # still withholds it must not also list it here: a consumer that adds up the two lists
+        # would count it twice. A game that the store withholds holds no entry above, because the
+        # filter before this one removed it.
         "withheld": [
             {"game_id": game_id, "failed_checks": list(checks)}
             for game_id, checks in release.withheld

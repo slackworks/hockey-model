@@ -24,6 +24,10 @@ SCHEMA_VERSION = 2
 # published because a consumer needs the data before the last revisit.
 PUBLISHED_STATUSES = ("reconciled", "provisional")
 
+# The check list of a game that the store holds no status row for. It is not a failed check, so
+# an index tells that state apart from an incomplete reconciliation.
+NO_STATUS = "no_status"
+
 EVENT_FIELDS = (
     "event_id",
     "sort_order",
@@ -317,7 +321,7 @@ def _failed_checks(row: dict[str, Any]) -> tuple[str, ...]:
     for a message that does not.
     """
     if row["status"] is None:
-        return ("no_status",)
+        return (NO_STATUS,)
     try:
         results = json.loads(row["notes"])
         failed = [entry["check"] for entry in results if not entry["passed"]]

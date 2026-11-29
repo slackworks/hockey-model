@@ -58,8 +58,10 @@ Until then a publish of a rebuilt game stops on "other bytes".
 The message names both choices: leave the old asset as published, or delete it by hand and publish the game again.
 
 A game that turns `incomplete` does not stay in `games`.
-A publish removes the entry of the listed pair, and the game appears only under `withheld`.
+The store is the authority on a status, so a publish removes every entry of a listed game whose newest reconciliation is `incomplete`, and the game appears only under `withheld`.
+Its assets stay on the release, because a published asset never changes.
 A game that this run reads to a publishable status leaves `withheld`, because a list that names the same game twice misleads a consumer.
+A game with no status row keeps its entry, because `event_rebuild` invalidates the status for a few hours, and an entry must not move out and back in that time.
 
 The shift asset repeats the two ids of its own read in its body, so a consumer that downloads one file knows the name its match must have.
 

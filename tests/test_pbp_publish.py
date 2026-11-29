@@ -307,6 +307,48 @@ def test_publish_adds_a_game_to_the_index_of_the_release(fakes: Path, tmp_path: 
     ]
 
 
+def test_publish_of_another_game_moves_a_listed_game_to_withheld(
+    fakes: Path, tmp_path: Path
+) -> None:
+    """The store's newest status wins over a listed entry, and the assets of the game stay up.
+
+    The release lists game 2025020709 as reconciled. The store then turns that game to
+    ``incomplete`` and a publish of the next game runs. The index drops the entry of the listed
+    game and names it under ``withheld``, and the upload sends only the next game's assets.
+    """
+    second = GAME + 1
+    second_obs = (3, 4)
+    store = tmp_path / "second"
+    assets = _first_assets(fakes, tmp_path)
+    listed = _copy(
+        (
+            asset_name(SEASON, GAME, OBS, shifts=False),
+            asset_name(SEASON, GAME, OBS, shifts=True),
+            INDEX,
+        ),
+        assets,
+        tmp_path / "remote",
+    )
+    _store(store, status="incomplete")
+    _store(store, game=second, obs=second_obs, played="2026-01-12T01:00:00+00:00")
+    result = _publish(
+        fakes,
+        store,
+        game=second,
+        FAKE_RELEASES=f"{TAG}\n",
+        FAKE_ASSETS=listed,
+        FAKE_REMOTE_DIR=str(tmp_path / "remote"),
+    )
+    assert result.returncode == 0, result.stderr
+    index = json.loads((store / "assets" / INDEX).read_text(encoding="utf-8"))
+    assert [game["game_id"] for game in index["games"]] == [second]
+    assert index["withheld"] == [{"game_id": GAME, "failed_checks": []}]
+    # The listed game keeps its two assets, and this run uploads only the index and the next game.
+    uploads = [line for line in _calls(store) if line.startswith("gh release upload")]
+    assert len(uploads) == 3, uploads
+    assert not any(asset_name(SEASON, GAME, OBS, shifts=False) in line for line in uploads)
+
+
 def test_publish_refuses_a_release_lookup_that_failed(fakes: Path, tmp_path: Path) -> None:
     """A token that cannot read the repository is not a missing release, so nothing is created."""
     result = _with_store(fakes, tmp_path, FAKE_GH_FAIL="1")
