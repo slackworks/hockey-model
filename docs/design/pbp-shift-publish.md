@@ -104,13 +104,19 @@ The season comes from the store, which names it for every game.
 
 The publish job runs one at a time per season, in a group such as `hockey-model-pbp-<season>`, because the index is a read-modify-write of one asset.
 
-The "never replace a published asset" rule is a check, and not an atomic write.
-The script reads the asset list of the release, finds a name absent, and uploads.
-Two publishes of one season that run at the same time both read the name as absent, and both upload.
-The second upload replaces the bytes of the first, and both runs report success.
+A data asset cannot be replaced.
+The script uploads a new data asset with no `--clobber`, and the server refuses a name that the release holds with a 422 `already_exists`.
+So two runs of one game cannot both succeed, and the server enforces the "never replace a published asset" rule.
+
+The hazard is a lost update on the index.
+The script reads the index, adds one game, and uploads it with `--clobber`.
+Two publishes of different games that run at the same time both read index v1.
+Each adds its own game, and the second upload drops the entry of the first.
+Both runs report success, and the asset of the first game stays on the release with no index entry.
 
 GitHub offers no compare-and-swap upload, so the rule holds only while one publish runs per season.
 The concurrency group is the control, and it is a must.
+No workflow ships that group yet: the group takes effect when a workflow calls `scripts/publish-pbp.sh`, and #390 blocks the first publish until it exists.
 
 ### The trust boundary
 

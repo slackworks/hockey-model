@@ -231,7 +231,8 @@ def test_publish_is_idempotent_for_a_read_that_the_index_already_lists(
         FAKE_REMOTE_DIR=str(tmp_path / "remote"),
     )
     assert result.returncode == 0, result.stderr
-    assert f"already lists game {GAME}, read {OBS[0]}-{OBS[1]}" in result.stderr
+    # Both assets are on the release with the bytes of this read, so the run uploads nothing and
+    # the index it writes is the index that the release holds.
     assert not any(line.startswith("gh release upload") for line in _calls(tmp_path))
 
 

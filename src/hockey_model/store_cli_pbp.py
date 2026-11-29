@@ -56,12 +56,13 @@ def pbp_export_command(args: argparse.Namespace) -> tuple[object, int]:
     }, 0
 
 
-def _release(conn, season: int, generated_at: datetime) -> Release:
-    """Return the release facts of ``season``: when it was built, and what it withholds."""
+def _release(conn, season: int, generated_at: datetime, asset_count: int) -> Release:
+    """Return the release facts of ``season``: its build time, its withheld games, and its count."""
     return Release(
         season=season,
         generated_at=iso_utc(generated_at),
         withheld=tuple(withheld_games(conn, season)),
+        asset_count=asset_count,
     )
 
 
@@ -109,7 +110,7 @@ def pbp_index_command(args: argparse.Namespace) -> tuple[object, int]:
     payload = read_json_object(args.events, "pbp-index", "events asset")
     conn = connect(Path(args.db).expanduser() if args.db else db_path_from_env(os.environ))
     try:
-        release = _release(conn, season, datetime.now(UTC))
+        release = _release(conn, season, datetime.now(UTC), args.release_assets)
         checked = _checked(conn, payload["game_id"])
     finally:
         conn.close()
@@ -153,4 +154,11 @@ def add_pbp_commands(add_parser) -> None:
     index.add_argument("--events", type=Path, required=True, metavar="PATH")
     index.add_argument("--shifts", type=Path, required=True, metavar="PATH")
     index.add_argument("--existing", type=Path, default=None, metavar="PATH")
+    index.add_argument(
+        "--release-assets",
+        type=int,
+        default=0,
+        metavar="COUNT",
+        help="the number of assets that the release already holds; the cap check uses it",
+    )
     index.add_argument("--out", type=Path, required=True, metavar="PATH")

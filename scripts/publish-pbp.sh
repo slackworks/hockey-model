@@ -153,6 +153,15 @@ list_has_matching() {
   local names="$1" pattern="$2"
   [[ -n "$names" ]] && grep -qE "$pattern" <<<"$names"
 }
+# The count of the names in a list. An empty list holds no name.
+list_lines() {
+  local names="$1"
+  if [[ -z "$names" ]]; then
+    echo 0
+    return 0
+  fi
+  grep -c '' <<<"$names"
+}
 
 # Both commands check each asset against its schema, so a refused asset stops the run here.
 if ! exported="$(uv run hockey-model pbp-export --db "$db" --game "$game" \
@@ -207,7 +216,9 @@ if [[ "$answer" == "missing" ]]; then
   fi
 fi
 
+# A missing release holds no asset and no index, so both stay empty and the count stays zero.
 existing=""
+existing_assets=""
 if [[ "$answer" == "published" ]]; then
   existing_assets="$(GH_TOKEN="$read_token" gh release view "$tag" --json assets \
     --jq '.assets[].name' | sort)" || {
@@ -242,18 +253,18 @@ if [[ "$answer" == "published" ]]; then
 fi
 
 # Every asset of one read goes up before the index that names it, so an entry in the index is
-# proof that both assets are on the release. A retry after a finished publish ends here.
-if [[ -n "$existing" ]] && jq -e --argjson game "$game" --argjson pbp "$pbp_obs" \
-  --argjson shift "$shift_obs" \
-  'any((.games // [])[]; .game_id == $game and .pbp_obs == $pbp and .shift_obs == $shift)' \
-  "$existing" >/dev/null; then
-  echo "publish-pbp: $tag already lists game $game, read $pbp_obs-$shift_obs. Nothing was uploaded." >&2
-  exit 0
-fi
-
+# proof that both assets are on the release. A retry after a finished publish ends here, and it
+# finds the new index equal to the old one. A reconcile of a listed pair makes a new index that
+# carries the new status, so that run goes on and uploads the index alone (#332 review).
 index="$assets/$index_name"
+# The release holds orphan assets that the index does not list, so the cap check counts the
+# assets of the release and not the entries of the index.
+release_assets=0
+if [[ -n "$existing_assets" ]]; then
+  release_assets="$(list_lines "$existing_assets")"
+fi
 index_args=(--db "$db" --season "$season" --events "$events_file" --shifts "$shifts_file"
-  --out "$index")
+  --out "$index" --release-assets "$release_assets")
 if [[ -n "$existing" ]]; then
   index_args+=(--existing "$existing")
 fi
@@ -264,6 +275,16 @@ fi
 if ! games="$(jq -er '.games | select(type == "number")' <<<"$indexed")"; then
   echo "publish-pbp: pbp-index printed no game count; it printed: $indexed. Nothing was uploaded." >&2
   exit 1
+fi
+
+# The index of an earlier game was the base of this one, so a run that wrote the same games and
+# the same withheld list has nothing to do: every asset of this read is up and listed. That is
+# the retry of a finished publish. Only the check time of the index differs then.
+if [[ -n "$existing" ]] && jq -e --slurp \
+  '(.[0].games == .[1].games) and (.[0].withheld == .[1].withheld)' "$index" "$existing" \
+  >/dev/null 2>&1; then
+  echo "publish-pbp: $tag already lists game $game, read $pbp_obs-$shift_obs. Nothing was uploaded." >&2
+  exit 0
 fi
 
 # A new name is uploaded. A name that the release holds with the same bytes is skipped. A name
@@ -289,7 +310,7 @@ status_of() {
     echo same
     return 0
   fi
-  echo "publish-pbp: $name is already on $tag with other bytes; a published asset is never replaced. Export the game again, so the command names a new observation pair, or check the release by hand." >&2
+  echo "publish-pbp: $name is already on $tag with other bytes; a published asset is never replaced. The name holds the read and not the bytes, so a rebuilt or reconciled game gives the same name. Check the release by hand: skip this game, or delete the asset if the release must get the new bytes." >&2
   return 1
 }
 

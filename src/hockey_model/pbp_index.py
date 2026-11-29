@@ -33,6 +33,7 @@ class Release:
     season: int
     generated_at: str
     withheld: tuple[tuple[int, tuple[str, ...]], ...]
+    asset_count: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,11 +161,11 @@ def add_game(
 ) -> dict[str, Any]:
     """Return the index of the release with the asset of ``events`` added.
 
-    The release keeps every read of every game. An entry with the same reconciliation stops the
-    run, because that asset is already listed. The date range covers every listed game.
+    The release keeps every read of every game. An entry whose reconciliation is already listed
+    and whose fields are equal stays as it is. The date range covers every listed game.
     """
     if index is None:
-        games: list[dict[str, Any]] = []
+        games: list[dict[str, Any]] = [index_entry(events, *assets, checked)]
     else:
         check_index(index)
         if index["season"] != release.season:
@@ -175,20 +176,28 @@ def add_game(
         games = list(index["games"])
         read = (events["pbp_obs"], events["shift_obs"])
         listed = [(game["pbp_obs"], game["shift_obs"]) for game in games]
-        if any(
-            game["game_id"] == events["game_id"] and obs == read
-            for game, obs in zip(games, listed, strict=True)
-        ):
-            raise HockeyModelError(
-                f"pbp-index: season {release.season} already lists the reconciliation {read} of "
-                f"game {events['game_id']}; an asset is published once"
-            )
-    games.append(index_entry(events, *assets, checked))
-    if len(games) * ASSETS_PER_READ + 1 > MAX_RELEASE_ASSETS:
+        same = [
+            position
+            for position, (game, obs) in enumerate(zip(games, listed, strict=True))
+            if game["game_id"] == events["game_id"] and obs == read
+        ]
+        entry = index_entry(events, *assets, checked)
+        # A reconcile of a listed pair updates its entry instead of adding a second one. The
+        # store makes the status and its time again without changing the pair, and the index
+        # carries both, so the entry of a listed read is the one record that can change. An
+        # entry that is already there stays, and the run writes the index that the release holds.
+        if not (same and entry == games[same[0]]):
+            for position in reversed(same):
+                del games[position]
+            games.append(entry)
+    # The release holds every asset that an earlier run uploaded, and some of them are not in the
+    # index: a partial run, a lost index update, or a rebuilt read. So the count comes from the
+    # release and not from the list that this command extends.
+    if release.asset_count + ASSETS_PER_READ + 1 > MAX_RELEASE_ASSETS:
         raise HockeyModelError(
-            f"pbp-index: season {release.season} would list {len(games)} reads, and one release "
-            f"holds at most {(MAX_RELEASE_ASSETS - 1) // ASSETS_PER_READ}; split the season into "
-            "a second release"
+            f"pbp-index: season {release.season} holds {release.asset_count} assets, and one more "
+            f"read needs {ASSETS_PER_READ + 1}. One release holds at most {MAX_RELEASE_ASSETS}; "
+            "split the season into a second release"
         )
     games.sort(
         key=lambda game: (game["game_date"], game["game_id"], game["pbp_obs"], game["shift_obs"])
