@@ -212,7 +212,16 @@ def test_a_refused_newest_espn_summary_fails_the_team_check(conn: sqlite3.Connec
     )
     _espn(conn, wrong)
     when = LATE + timedelta(hours=1)
-    refused = Fetch(ESPN_SUMMARY, "u", when, SHAPE_ERROR, "espn_summary:1", str(GAME), b"{}")
+    refused = Fetch(
+        ESPN_SUMMARY,
+        "u",
+        when,
+        SHAPE_ERROR,
+        "espn_summary:1",
+        str(GAME),
+        b"{}",
+        error="the summary names no skater",
+    )
     record_observation(conn, refused)
     result = reconcile_game(conn, GAME, LATE)
     assert result is not None
@@ -220,7 +229,23 @@ def test_a_refused_newest_espn_summary_fails_the_team_check(conn: sqlite3.Connec
     notes = json.loads(conn.execute("SELECT notes FROM event_status").fetchone()[0])
     entry = next(n for n in notes if n["check"] == "espn_teams")
     assert entry["passed"] is False
-    assert entry["detail"] == {"reason": "the newest ESPN summary has no rows"}
+    assert entry["detail"] == {
+        "reason": "the newest ESPN summary was refused (the summary names no skater)"
+    }
+
+
+def test_a_refusal_with_no_recorded_cause_says_so(conn: sqlite3.Connection) -> None:
+    """A refusal that names no fault is not silent about the gap."""
+    home, _ = _named_game(conn)
+    _espn(conn, EspnSummary((_espn_row("EDM", 1, "Connor McDavid", _stint_totals(conn)[home]),)))
+    when = LATE + timedelta(hours=1)
+    record_observation(
+        conn, Fetch(ESPN_SUMMARY, "u", when, SHAPE_ERROR, "espn_summary:1", str(GAME), b"{}")
+    )
+    reconcile_game(conn, GAME, LATE)
+    note = _note(conn, "espn_teams")
+    assert note["passed"] is False
+    assert note["detail"] == {"reason": "the newest ESPN summary was refused (no reason recorded)"}
 
 
 def test_a_failed_newest_espn_read_does_not_fall_back_to_an_older_summary(
@@ -235,7 +260,8 @@ def test_a_failed_newest_espn_read_does_not_fall_back_to_an_older_summary(
     note = _note(conn, "espn_teams")
     assert note["passed"] is False
     assert note["detail"] == {
-        "reason": "the newest ESPN summary read did not give rows: status http_error"
+        "reason": "the newest ESPN summary read did not give rows: status http_error "
+        "(503 from the source)"
     }
 
 
@@ -515,17 +541,6 @@ def _note(conn: sqlite3.Connection, check: str) -> dict[str, Any]:
     return next(n for n in notes if n["check"] == check)
 
 
-def _detail(conn: sqlite3.Connection, check: str) -> dict[str, Any]:
-    return _note(conn, check)["detail"]
-
-
-def _named_roster(conn: sqlite3.Connection, names: list[tuple[int, str, str]]) -> None:
-    conn.executemany(
-        "INSERT INTO players (nhl_id, full_name, position, team, fetched_at) VALUES (?,?,?,?,?)",
-        [(nhl_id, name, None, team, LATE.isoformat()) for nhl_id, name, team in names],
-    )
-
-
 def _skater_of(conn: sqlite3.Connection, team: str) -> int:
     """Return one skater of ``team`` that the shift chart names."""
     found = conn.execute(
@@ -569,7 +584,13 @@ def _named_game(conn: sqlite3.Connection) -> tuple[int, int]:
     _boxscore(conn)
     _store(conn, LATE)
     home, away = _skater_of(conn, "EDM"), _skater_of(conn, "LAK")
-    _named_roster(conn, [(home, "Connor McDavid", "EDM"), (away, "Anze Kopitar", "LAK")])
+    conn.executemany(
+        "INSERT INTO players (nhl_id, full_name, position, team, fetched_at) VALUES (?,?,?,?,?)",
+        [
+            (home, "Connor McDavid", None, "EDM", LATE.isoformat()),
+            (away, "Anze Kopitar", None, "LAK", LATE.isoformat()),
+        ],
+    )
     return home, away
 
 
@@ -602,7 +623,7 @@ def test_a_strength_time_that_differs_fails_the_strength_check(conn: sqlite3.Con
     over = _espn_row("EDM", 1, "Connor McDavid", mine, es_toi=mine.es_seconds + 60)
     _espn(conn, EspnSummary((over,)))
     reconcile_game(conn, GAME, LATE)
-    detail = _detail(conn, "strength_toi")
+    detail = _note(conn, "strength_toi")["detail"]
     assert detail["total"] == 1
     assert detail["skaters"][0]["strength"] == "ES"
     assert detail["skaters"][0]["player"] == home
