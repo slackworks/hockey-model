@@ -430,7 +430,7 @@ Three JSON Schemas describe them, and they ship in the wheel: `src/hockey_model/
 
 `PBP_OBS` and `SHIFT_OBS` are the two observation ids of one reconciliation.
 A published asset is never replaced: a later reconciliation of the same game writes a new name, so a consumer finds both reads and keeps the one it wants.
-A game with a status of `reconciled` or `provisional` is published, and the asset records which one.
+A game with a status of `reconciled` or `provisional` is published, and its index entry records which one.
 
 A consumer lists the index, filters on `game_date`, and downloads the `file` and `shifts_file` of each entry.
 The index entry carries the date range as `first_game_date` and `last_game_date`, and the sha256 of both files.
@@ -465,7 +465,8 @@ One event row of the events asset:
 ```
 
 The row itself needs no `game_id`, `obs_id`, or `source_fetched_at`: the asset holds one game and one read, and its name and its top-level fields carry both.
-The top level of the events asset holds `game_id`, `game_date`, `status`, `checked_at`, `pbp_obs`, `shift_obs`, `source`, `source_obs_id`, `source_fetched_at`, `shifts_file`, `events`, and `roster`.
+The top level of the events asset holds `game_id`, `game_date`, `pbp_obs`, `shift_obs`, `source`, `source_obs_id`, `source_fetched_at`, `shifts_file`, `events`, and `roster`.
+The index entry holds the `status` and the `checked_at` of the newest check of that pair, because a store operation makes both again without changing the pair.
 
 ### Install for a consumer
 

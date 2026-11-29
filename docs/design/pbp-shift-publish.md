@@ -45,9 +45,14 @@ The status and the `checked_at` time therefore live in the index entry and not i
 The index is mutable already, and its entry carries the newest check of the pair.
 The rows of the events asset and of the shifts asset change under one pair only through a rebuild.
 
+A publish of a pair that the index already lists replaces its entry, because the newest check of the pair may have another status or time.
+The assets do not go up again, because their names and their bytes are the same.
+A publish of a pair that the index lists with the same values writes the index that the release holds and exits 0.
+
 A rebuild of a game rewrites its rows and keeps the pair, so a published asset of that pair holds the rows of the earlier parse.
 The design does not publish a rebuilt game under a new name.
 A rebuild after a publish is the case that the design does not cover yet, and it needs a content hash or a rebuild generation in the name.
+Until then a publish of a rebuilt game stops on "other bytes", and an operator decides by hand whether the release keeps the earlier parse or drops the asset.
 
 The shift asset repeats the two ids of its own read in its body, so a consumer that downloads one file knows the name its match must have.
 
@@ -93,7 +98,7 @@ A failed check stops the run before any upload, and it names the schema and the 
 ## Where the check runs
 
 1. `pbp-export` writes the asset of one game and checks it against the schema. An invalid asset exits non-zero and leaves no file.
-2. `pbp-index` checks each asset again and writes the index. It reads the index that is already on the release and adds the new entry, the same read-modify-write that `report-index` does.
+2. `pbp-index` checks each asset again and writes the index. It reads the index that is already on the release, adds the new entry, and replaces the entry of a listed pair whose newest check changed. It is the same read-modify-write that `report-index` does.
 3. `scripts/publish-pbp.sh` uploads an asset only when the release does not already hold it. A file with the same name and other bytes stops the run, which `publish-release.sh` already does for the wheel.
 
 The season comes from the store, which names it for every game.
@@ -136,6 +141,7 @@ The rule is that `--assets` is a private directory of the job, and no other proc
 A publish that fails after it uploads an asset keeps that asset.
 A retry uploads only what the release lacks.
 A retry that finds its own read in the index uploads nothing and exits 0, because the index names every asset of the release and an asset goes up before the index that names it.
+A retry after a failed index upload finds the release with its data assets and no index, and it stops: a new index would list only the games of that run.
 
 ## Ordering the assets are written in
 
