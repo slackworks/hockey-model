@@ -141,3 +141,46 @@ def test_a_joined_skater_is_one_that_played_the_game(rows: list[tuple[int, str, 
     join, _ = join_skaters(rows, ROSTER, (HOME, AWAY))
     roster_ids = {nhl_id for nhl_id, _, _ in ROSTER}
     assert set(join.values()) <= roster_ids
+
+
+# A shared surname on both teams, so a join that ignores the team label finds two skaters.
+SHARED = [
+    (1, "Jordan Smith", HOME),
+    (2, "Jordan Smith", AWAY),
+    (3, "Alex Jones", HOME),
+    (4, "Sam Brown", AWAY),
+]
+
+any_names = st.sampled_from(
+    ["Jordan Smith", "A. Jones", "Sam Brown", "Alex Jones", "J. Smith", "Nobody Here"]
+)
+any_rows = st.lists(
+    st.tuples(st.integers(1, 6), any_names, st.sampled_from([HOME, AWAY, "CGY"])),
+    max_size=8,
+    unique_by=lambda row: row[0],
+)
+
+
+@given(any_rows)
+def test_a_join_never_crosses_the_team_of_the_espn_row(
+    rows: list[tuple[int, str, str]],
+) -> None:
+    """Two skaters of one name on two teams stay apart, so the join holds the team of the row."""
+    join, _ = join_skaters(rows, SHARED, (HOME, AWAY))
+    team_of = {nhl_id: team for nhl_id, _, team in SHARED}
+    team_of_row = {espn_id: team for espn_id, _, team in rows}
+    for espn_id, nhl_id in join.items():
+        assert team_of[nhl_id] == team_of_row[espn_id]
+
+
+@given(any_rows)
+def test_each_espn_row_is_joined_once_or_unjoined_once(
+    rows: list[tuple[int, str, str]],
+) -> None:
+    """No row is lost and no row is in both lists, so the check sees every skater once."""
+    join, unjoined = join_skaters(rows, SHARED, (HOME, AWAY))
+    joined = set(join)
+    reported = {entry["espn_id"] for entry in unjoined}
+    assert joined & reported == set()
+    assert joined | reported == {espn_id for espn_id, _, _ in rows}
+    assert len(unjoined) == len(reported)
