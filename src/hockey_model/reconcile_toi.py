@@ -18,8 +18,9 @@ from hockey_model.stints import Interval, Stint, merge_intervals
 TOI_TOLERANCE_S = 5
 STRENGTH_TOI_TOLERANCE_S = 5
 
-# The shift chart of the NHL feed splits a shift at a period end, and ESPN counts the two parts
-# as one shift. The count of the stints is therefore off by one on a skater with such a split.
+# The shift chart of the NHL feed writes a short window beside a period end, and ESPN counts that
+# window as part of the shift next to it. The count of the stints is therefore off by one on a
+# skater with such a window.
 SHIFT_COUNT_TOLERANCE = 1
 
 EVEN_STRENGTH = "ES"
@@ -194,8 +195,8 @@ def merged_shift_counts(intervals: Iterable[Interval], goalies: Iterable[int]) -
     """Return the count of merged shifts of each skater in ``intervals``.
 
     A goalie is left out, because the ESPN summary of this check holds skaters only. The feed
-    splits a shift at a period end, so the two windows count here as two shifts while ESPN
-    counts them as one. ``SHIFT_COUNT_TOLERANCE`` absorbs the difference.
+    writes a short window beside a period end, so it counts here as a shift while ESPN counts it
+    as part of the shift next to it. ``SHIFT_COUNT_TOLERANCE`` absorbs the difference.
     """
     skip = set(goalies)
     counts: dict[int, int] = {}

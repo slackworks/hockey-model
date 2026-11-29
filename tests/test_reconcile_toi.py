@@ -124,7 +124,7 @@ def test_the_merged_shift_count_leaves_out_the_goalies() -> None:
 def test_a_shift_that_the_feed_splits_at_a_period_end_counts_twice() -> None:
     """The feed splits the shift, so the stints count two where ESPN counts one.
 
-    docs/research/2026-11-29-pbp-shift-backfill.md measured 10 of 2,046 joined skater rows with
+    docs/research/2026-11-29-pbp-shift-backfill.md measured 6 of 2,046 joined skater rows with
     such a split, and each of them differs from the ESPN count by one.
     """
     intervals = [Interval(1, HOME, 1, 1188, 1200), Interval(1, HOME, 2, 1200, 1257)]

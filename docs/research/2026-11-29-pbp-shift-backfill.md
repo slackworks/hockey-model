@@ -32,11 +32,14 @@ Each skater's merged shift time is compared with the time on ice of the newest b
 | 95th percentile | 0 |
 | 99th percentile | 0 |
 | Largest difference | 4 |
+| Lines with a difference | 10 |
 | Lines over the constant | 0 |
 
 `TOI_TOLERANCE_S` is 5.
-The 99th percentile rounded up to 5 seconds is 5.
-The largest difference of 4 seconds sits inside the constant, so no line fails.
+The measurement keeps the constant on the 5-second grid that the design names, and 5 is the smallest value of that grid.
+The 99th percentile is 0, and a percentile is not a bound on the tail.
+The largest difference is 4 seconds, so 5 covers every measured line and no line fails.
+A constant of 0 would fail the 10 lines that have any difference, and it would give no room for a clock boundary.
 
 The check reads the newest boxscore revision, not `skater_games.toi_seconds` that the design names.
 A comparison of the two tables over 584,627 rows found no difference, so the two choices give the same number.
@@ -55,26 +58,43 @@ Each ESPN skater is joined to the roster of the game, then its even-strength, po
 `STRENGTH_TOI_TOLERANCE_S` is 5.
 The 99th percentile of all three strengths is 2 seconds, and 5 is that value rounded up to 5 seconds.
 
+The table counts a row at a strength only when ESPN shows a nonzero time there.
+The check also compares a row where ESPN shows zero, because that row still has a count of stints to explain.
+There are 9 such power-play rows and 6 such short-handed rows, and every one of them is within the constant: the largest difference is 4 seconds and 2 seconds.
+An even-strength row always has a time in the summary, so the table holds all 2,046 of them.
+
 ### The shift count
 
 The count is exact on 2,036 of the 2,046 joined skater rows.
-The other 10 rows differ by one, and each of the 10 has a shift that the feed splits at a period end.
-The feed writes the part of a shift before the period end and the part after it as two rows, and ESPN counts that split as one shift.
+Each of the other 10 rows is one above the ESPN count.
+The 10 rows show three causes, and they do not agree on one rule:
+
+| Cause | Rows |
+| --- | --- |
+| A window that ends at a period end, and another that starts at the next period start | 2 |
+| A window that a merge across a gap of 1 second joins | 3 |
+| Both of these | 4 |
+| A 2-second window that no other window joins | 1 |
+
+The feed writes the part of a shift before a period end and the part after it as two rows, and ESPN counts that split as one shift.
+The 1-second gap is a second form of the same boundary effect: the feed writes a short window that ends on the period clock.
 
 The plain merged count is the best of the rules that were measured:
 
-| Rule | Rows that agree |
-| --- | --- |
-| Plain merged count | 2,036 of 2,046 |
-| Plain count, with a merge of two windows that join at a period break | 1,652 of 2,046 |
-| Plain count, with a minimum shift length of 3 seconds | 1,951 of 2,046 |
-| Plain count, with a merge across a gap of 1 second inside a period | 2,039 of 2,046 |
-| Plain count, with a merge across a gap of 2 seconds | 2,023 of 2,046 |
+| Rule | Rows that agree | Rows it fixes | Rows it breaks |
+| --- | --- | --- | --- |
+| Plain merged count | 2,036 of 2,046 | 0 | 0 |
+| Merge two windows that join at a period break | 1,652 of 2,046 | 6 | 390 |
+| Minimum shift length of 3 seconds | 1,951 of 2,046 | 7 | 92 |
+| Merge across a gap of 1 second inside a period | 2,039 of 2,046 | 7 | 4 |
+| Merge across a gap of 2 seconds inside a period | 2,023 of 2,046 | 6 | 19 |
 
-The gap rule of 1 second agrees on more rows, but it agrees on a different set of rows: it fixes 3 rows and breaks 1.
+The gap rule of 1 second agrees on more rows, and it fixes 7 of the 10.
+It also breaks 4 rows that the plain count gets right, so it trades one error for another and does not remove the count difference.
+
 The design says that the merged shift count equals `SHFT`, and the shift chart does not support an exact count on every row.
 `SHIFT_COUNT_TOLERANCE` is therefore 1, and a row that differs by more than one fails the check.
-The split at a period end is the only cause that the 10 rows show.
+All 10 measured rows are within that value.
 
 ## Per-season status
 
