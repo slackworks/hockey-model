@@ -11,7 +11,8 @@ from collections.abc import Sequence
 from hockey_model.types import Player
 
 
-def _plain(text: str) -> str:
+def plain_name(text: str) -> str:
+    """Return ``text`` without its accents, in lower case, for a comparison of two names."""
     decomposed = unicodedata.normalize("NFKD", text)
     return "".join(c for c in decomposed if not unicodedata.combining(c)).casefold()
 
@@ -25,7 +26,7 @@ def name_key(name: str) -> tuple[str, str] | None:
     The last word is the surname. A multi-word surname still matches, because both
     spellings of a name end in the same word.
     """
-    words = [w for w in _plain(name).replace(".", " ").replace("-", " ").split() if w]
+    words = [w for w in plain_name(name).replace(".", " ").replace("-", " ").split() if w]
     while len(words) > 1 and words[-1] in _SUFFIXES:
         words.pop()
     if len(words) < 2:  # noqa: PLR2004  # a name needs a first name or initial and a surname
