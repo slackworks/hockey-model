@@ -28,6 +28,8 @@ Each release carries three kinds of asset:
 A file per game keeps one asset small, so a consumer that needs one game downloads one file.
 A consumer that needs a date range reads the index, picks the games it wants, and downloads them.
 The index names a **date range** and a **hash** for every asset, which the acceptance criteria of #332 name.
+The index holds one row per game read.
+A game with more than one read has one row for each, and each row names its own assets.
 
 ### The name carries the read
 
@@ -121,7 +123,8 @@ Both runs report success, and the asset of the first game stays on the release w
 
 GitHub offers no compare-and-swap upload, so the rule holds only while one publish runs per season.
 The concurrency group is the control, and it is a must.
-No workflow ships that group yet: the group takes effect when a workflow calls `scripts/publish-pbp.sh`, and #390 blocks the first publish until it exists.
+No workflow ships that group yet: the group takes effect when a workflow calls `scripts/publish-pbp.sh`.
+That workflow is a requirement of the first publish.
 
 ### The trust boundary
 
