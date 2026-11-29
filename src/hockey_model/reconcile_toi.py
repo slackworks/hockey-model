@@ -7,6 +7,7 @@ roster of the game before it calls these functions.
 Design: docs/design/pbp-shift-dataset.md
 """
 
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
@@ -201,10 +202,5 @@ def merged_shift_counts(intervals: Iterable[Interval], goalies: Iterable[int]) -
     as part of the shift next to it. ``SHIFT_COUNT_TOLERANCE`` absorbs the difference.
     """
     skip = set(goalies)
-    counts: dict[int, int] = {}
     merged, _ = merge_intervals(intervals)
-    for interval in merged:
-        if interval.player_id in skip:
-            continue
-        counts[interval.player_id] = counts.get(interval.player_id, 0) + 1
-    return counts
+    return Counter(i.player_id for i in merged if i.player_id not in skip)
