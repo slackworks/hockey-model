@@ -1,12 +1,15 @@
 """Tests for the published play-by-play and shift assets of one game (#332)."""
 
 import json
+import re
 import sqlite3
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 from seeding import add_game
 
 from hockey_model.pbp_export import (
@@ -228,3 +231,37 @@ def test_no_game_of_another_season_is_listed(conn: sqlite3.Connection) -> None:
     assert withheld_games(conn, 20192020) == []
     conn.execute("UPDATE event_status SET status = 'incomplete'")
     assert withheld_games(conn, 20252026)
+
+
+def test_an_asset_name_has_the_shape_of_one_published_name() -> None:
+    """The name carries every field, so a consumer reads the game and the read from it."""
+    events_name = asset_name(20252026, 2025020709, (12, 13), shifts=False)
+    shifts_name = asset_name(20252026, 2025020709, (12, 13), shifts=True)
+    assert re.fullmatch(r"pbp-[0-9]{8}-[0-9]{10}-[0-9]+-[0-9]+\.json", events_name)
+    assert re.fullmatch(r"pbp-[0-9]{8}-[0-9]{10}-[0-9]+-[0-9]+-shifts\.json", shifts_name)
+
+
+@settings(max_examples=50, deadline=None)
+@given(
+    st.integers(19000102, 21001231),
+    st.integers(1, 9999999999),
+    st.integers(1, 100000),
+    st.integers(1, 100000),
+    st.sampled_from([(False, True), (True, False)]),
+)
+def test_two_different_fields_never_share_an_asset_name(
+    season: int, game_id: int, pbp: int, shift: int, kinds: tuple[bool, bool]
+) -> None:
+    """A name is the identity of one asset, so two different inputs never share one name.
+
+    A shared name would let a later read replace a published asset, which the release refuses.
+    """
+    names = {
+        asset_name(season, game_id, (pbp, shift), shifts=kinds[0]),
+        asset_name(season, game_id, (pbp, shift), shifts=kinds[1]),
+        asset_name(season, game_id, (pbp, shift + 1), shifts=False),
+        asset_name(season, game_id, (pbp + 1, shift), shifts=False),
+        asset_name(season, game_id + 1, (pbp, shift), shifts=False),
+        asset_name(season - 1, game_id, (pbp, shift), shifts=False),
+    }
+    assert len(names) == 6
