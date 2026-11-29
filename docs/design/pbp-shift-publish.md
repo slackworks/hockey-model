@@ -93,7 +93,32 @@ The season comes from the store, which names it for every game.
 `--season` on `pbp-index` is a check, and the command refuses a value that names another season.
 `scripts/publish-pbp.sh` still takes `--season`, because it names the release tag and the index file before it opens the store.
 
+### The concurrency window
+
 The publish job runs one at a time per season, in a group such as `hockey-model-pbp-<season>`, because the index is a read-modify-write of one asset.
+
+The "never replace a published asset" rule is a check, and not an atomic write.
+The script reads the asset list of the release, finds a name absent, and uploads.
+Two publishes of one season that run at the same time both read the name as absent, and both upload.
+The second upload replaces the bytes of the first, and both runs report success.
+
+GitHub offers no compare-and-swap upload, so the rule holds only while one publish runs per season.
+The concurrency group is the control, and it is a must.
+
+### The trust boundary
+
+A publish takes `--db` and `--assets` from its operator.
+The schema check reads the files in `--assets`, and the upload sends those same files.
+The two steps are separate calls, so the check does not bind the bytes that the upload sends.
+
+The job therefore trusts both paths:
+
+- A `--db` that names a store the operator did not build publishes the rows of that store.
+- An `--assets` directory that another process can write lets that process swap a file between the check and the upload.
+
+The boundary is the publish job itself.
+An attacker who reaches either path already controls the job, and wins nothing more.
+The rule is that `--assets` is a private directory of the job, and no other process writes to it.
 
 A publish that fails after it uploads an asset keeps that asset.
 A retry uploads only what the release lacks.
