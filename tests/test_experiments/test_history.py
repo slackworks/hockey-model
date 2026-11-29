@@ -137,6 +137,15 @@ _CHANGED = {
     "failure_outcome": "another outcome",
     "candidate_features": ["rest"],
     "look_number": 2,
+    "consumer": {
+        "repository": "phaedrus1992/sportsbettr",
+        "issue": "https://github.com/phaedrus1992/sportsbettr/issues/1420",
+        "protocol": "the protocol",
+        "protocol_sha256": "0" * 64,
+        "game_manifest": "0123456789abcdef 1 2026-10-01T00:00:00Z\n",
+        "game_manifest_sha256": "1" * 64,
+    },
+    "model_version": "0123456789abcdef",
 }
 
 

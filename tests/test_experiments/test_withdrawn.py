@@ -259,4 +259,5 @@ def test_the_real_registry_replaces_0001_with_0002_as_look_one() -> None:
     assert first.status == STATUS_WITHDRAWN and first.result is None
     assert second.status == STATUS_REGISTERED and second.look_number == 1
     assert look_problem(second, earlier=[first]) is None
+    assert second.promotion_criterion is not None
     assert "97.5th percentile" in second.promotion_criterion

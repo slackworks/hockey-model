@@ -9,12 +9,14 @@ from __future__ import annotations
 from hockey_model.backtest.runner import MODEL_ACTUAL, BacktestReport, ScoredRun
 from hockey_model.experiments.looks import CONFIRMATION
 from hockey_model.experiments.models import (
+    CONSUMER,
     RESULT_STATUSES,
     STATUS_INCONCLUSIVE,
     STATUS_PROMOTED,
     STATUS_REGISTERED,
     STATUS_REJECTED,
     ExperimentRecord,
+    confirmation_result,
 )
 from hockey_model.types import HockeyModelError
 
@@ -64,32 +66,34 @@ def status_problem(record: ExperimentRecord) -> str | None:
     for it, so it may hold no status that a result earns.
     """
     if record.cohort != CONFIRMATION:
-        return _exploration_status_problem(record)
-    if record.result is None:
+        return _other_status_problem(record)
+    result = confirmation_result(record.result)
+    if result is None:
         return None
     try:
-        earned = status_for_interval(record, record.result.interval)
+        earned = status_for_interval(record, result.interval)
     except HockeyModelError as exc:
         return f"the result cannot decide a status: {exc}"
     if earned == record.status:
         return None
-    low, high = record.result.interval
+    low, high = result.interval
     return (
         f"the stored status {record.status!r} does not support its result: the interval "
         f"{low!r} to {high!r} earns {earned!r}; set the status to {earned!r}"
     )
 
 
-def _exploration_status_problem(record: ExperimentRecord) -> str | None:
-    """Return why an exploration record may not hold a result status, or None.
+def _other_status_problem(record: ExperimentRecord) -> str | None:
+    """Return why an exploration record holds a result status, or None.
 
-    Only a confirmation run decides a feature. A status beside an exploration result would read
-    as a decision that no confirmation interval made.
+    An exploration run cannot promote a feature, because no confirmation interval decided
+    anything for it. A consumer record is not checked here: the other repository runs its look,
+    and it answers yes or no about the forecast, so ``promoted`` and ``rejected`` do apply.
     """
-    if record.status not in RESULT_STATUSES:
+    if record.cohort == CONSUMER or record.status not in RESULT_STATUSES:
         return None
     return (
-        f"an exploration record cannot hold the status {record.status!r}, because only a "
+        f"an {record.cohort} record cannot hold the status {record.status!r}, because only a "
         f"confirmation run decides a feature; set the status to {STATUS_REGISTERED!r} and "
         "register a confirmation record for the decision"
     )
@@ -141,11 +145,12 @@ def require_run_interval(record: ExperimentRecord, report: BacktestReport) -> Sc
 
 def inconclusive_notes(record: ExperimentRecord) -> tuple[str, ...]:
     """Say why a run is inconclusive when the interval is wider than the expected effect."""
-    if record.status != STATUS_INCONCLUSIVE or record.result is None:
+    result = confirmation_result(record.result)
+    if record.status != STATUS_INCONCLUSIVE or result is None:
         return ()
     if record.expected_effect is None:
         return ()
-    low, high = require_ordered(record.result.interval)
+    low, high = require_ordered(result.interval)
     return (
         f"The interval half-width {(high - low) / 2:.4f} is above the expected effect "
         f"{abs(record.expected_effect):.4f}, so the run is inconclusive and the look is spent.",

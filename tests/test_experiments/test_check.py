@@ -35,7 +35,11 @@ from hockey_model.experiments.history import (
     check_one_shot,
     registration_commit,
 )
-from hockey_model.experiments.models import ExperimentRecord, HockeyModelError
+from hockey_model.experiments.models import (
+    ExperimentRecord,
+    HockeyModelError,
+    confirmation_result,
+)
 
 # A record that already spent its look.
 _SPENT = {
@@ -536,12 +540,13 @@ class TestRunExperiment:
 
         saved = ExperimentRecord.load(registry_dir / "0002-forward.json")
         assert saved.status != "registered"
-        assert saved.result is not None
-        assert saved.result.games == ENOUGH_GAMES
-        assert saved.result.interval[0] <= saved.result.difference <= saved.result.interval[1]
+        interval = confirmation_result(saved.result)
+        assert interval is not None
+        assert interval.games == ENOUGH_GAMES
+        assert interval.interval[0] <= interval.difference <= interval.interval[1]
         csv_path = registry_dir / "results" / "0002-forward-games.csv"
         assert csv_path.exists()
-        assert saved.result.csv_hash == hashlib.sha256(csv_path.read_bytes()).hexdigest()
+        assert interval.csv_hash == hashlib.sha256(csv_path.read_bytes()).hexdigest()
         checked = check_all(repo_root=registry_dir.parent)
         assert checked["ok"] is True
         assert checked["records"][0]["has_result"] is True
@@ -691,8 +696,9 @@ class TestRunExperiment:
         record = register(registry_dir, {"id": "0002-forward"})
         run_experiment(record.id, store, repo_root=registry_dir.parent)
         saved = ExperimentRecord.load(registry_dir / "0002-forward.json")
-        assert saved.result is not None
-        assert saved.result.csv_path == "experiments/results/0002-forward-games.csv"
+        interval = confirmation_result(saved.result)
+        assert interval is not None
+        assert interval.csv_path == "experiments/results/0002-forward-games.csv"
 
     def test_a_failed_export_leaves_the_look_unspent(self, registry_dir: Path, store):
         """If the caller's export cannot be written, the record is not changed."""

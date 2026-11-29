@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from fractions import Fraction
 
 from hockey_model.backtest.metrics import BOOTSTRAP_RESAMPLES
-from hockey_model.experiments.models import STATUS_WITHDRAWN, ExperimentRecord
+from hockey_model.experiments.models import CONFIRMATION, STATUS_WITHDRAWN, ExperimentRecord
 from hockey_model.game_model.seasons import INTERVAL_TAIL
 from hockey_model.types import HockeyModelError
 
@@ -17,7 +17,6 @@ from hockey_model.types import HockeyModelError
 BASE_TAIL = INTERVAL_TAIL
 # The tail of the last look leaves at least this many resampled means outside each end.
 MIN_TAIL_RESAMPLES = 5
-CONFIRMATION = "confirmation"
 
 
 def _supported_looks() -> int:

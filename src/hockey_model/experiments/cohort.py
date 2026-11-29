@@ -3,57 +3,104 @@
 Design: docs/design/promotion-bar.md
 """
 
-import re
 import sqlite3
 from dataclasses import replace
-from datetime import date, datetime, timedelta
+from datetime import datetime
 
 from hockey_model.experiments.looks import promotion_tail
 from hockey_model.experiments.models import ExperimentRecord
-from hockey_model.experiments.schemas import DATE_PATTERN
-from hockey_model.game_day import game_day_of, game_day_window
+from hockey_model.experiments.spend import cutoff_instant
+from hockey_model.game_day import game_day_of
 from hockey_model.game_model.seasons import SeasonPlan, confirmation_plan, in_cohort, season_of
 from hockey_model.store.reads import LATEST_GAME, final_games_before
 from hockey_model.types import HockeyModelError
 
-_CUTOFF_SHAPE = re.compile(DATE_PATTERN)
 
+def plan_for(record: ExperimentRecord, spent_after: datetime | None = None) -> SeasonPlan:
+    """Return the plan of a confirmation record, with the interval tail of its look.
 
-def cutoff_instant(record: ExperimentRecord) -> datetime:
-    """Return the instant after which games are in the cohort.
-
-    ``data_cutoff`` means "data through this day": the candidate may have used any game of that
-    Eastern game day (see game_day.py). The instant is the last microsecond of that game day,
-    and the cohort holds the games that start after it. Game starts are stored in UTC.
+    ``spent_after`` is the latest cutoff of another registered record, when one exists. The
+    cohort then starts after that instant, so the look reads no game that a consumer look or an
+    earlier look already reads.
     """
-    problem = (
-        f"experiment {record.id!r}: data_cutoff {record.data_cutoff!r} is not a YYYY-MM-DD date"
+    own = cutoff_instant(record)
+    plan = confirmation_plan(max(own, spent_after or own))
+    return replace(plan, interval_tail=promotion_tail(_look_of(record)))
+
+
+def _look_of(record: ExperimentRecord) -> int:
+    """Return the look number of a confirmation record, which the kind check has filled in."""
+    if record.look_number is None:
+        raise HockeyModelError(
+            f"experiment {record.id!r}: a confirmation record needs a look_number"
+        )
+    return record.look_number
+
+
+def minimum_games(record: ExperimentRecord) -> int:
+    """Return the game floor that a confirmation record registered."""
+    if record.min_games is None:
+        raise HockeyModelError(
+            f"experiment {record.id!r}: a confirmation record needs a min_games; register the "
+            "smallest cohort that can decide the hypothesis"
+        )
+    return record.min_games
+
+
+def require_spent_games(
+    conn: sqlite3.Connection, record: ExperimentRecord, spent_after: datetime | None
+) -> None:
+    """Refuse a look that would score a game which another registered record already reads.
+
+    The record's own cutoff sets the first game of its cohort, and ``spent_after`` sets the
+    first game that no other record reads. A game between the two is one this look would score
+    and another record already read, so it refuses. The check runs before any file is written,
+    so a refused look stays unspent. The games come from the store, so a record registered after
+    the games finished still meets this rule.
+    """
+    if spent_after is None:
+        return
+    own = cutoff_instant(record)
+    if spent_after <= own:
+        return
+    reused = [
+        game.start
+        for game in final_games_before(conn, LATEST_GAME)
+        if in_cohort(game, confirmation_plan(own)) and game.start <= spent_after
+    ]
+    if not reused:
+        return
+    first = min(reused)
+    raise HockeyModelError(
+        f"experiment {record.id!r}: {len(reused)} games of its cohort start at or before "
+        f"{spent_after.isoformat()}, and another registered record already reads them; set "
+        f"data_cutoff to a day whose games start after {first.date().isoformat()}"
     )
-    if not _CUTOFF_SHAPE.fullmatch(record.data_cutoff):
-        raise HockeyModelError(problem)
-    try:
-        closes = game_day_window(date.fromisoformat(record.data_cutoff))[1]
-        return closes - timedelta(microseconds=1)
-    except ValueError as exc:
-        raise HockeyModelError(problem) from exc
-
-
-def plan_for(record: ExperimentRecord) -> SeasonPlan:
-    """Return the plan of a confirmation record, with the interval tail of its look."""
-    plan = confirmation_plan(cutoff_instant(record))
-    return replace(plan, interval_tail=promotion_tail(record.look_number))
 
 
 def floor_notes(record: ExperimentRecord, plan: SeasonPlan) -> list[str]:
-    """Say so when the confirmation floor moved the first scored season."""
+    """Say so when another record's cutoff moved the start of the scored cohort.
+
+    The note names both causes, because either one alone can move the start: the season floor
+    puts the cohort at a later season, and another spending record's cutoff pushes it later by
+    whole days within the same season.
+    """
+    notes: list[str] = []
+    own = cutoff_instant(record)
     cutoff = plan.cutoff
     natural = season_of(game_day_of(cutoff)) if cutoff is not None else plan.scored[0]
-    if natural == plan.scored[0]:
-        return []
-    return [
-        f"data_cutoff {record.data_cutoff} falls in season {natural}, before the confirmation "
-        f"start; the cohort begins at season {plan.scored[0]}."
-    ]
+    if natural != plan.scored[0]:
+        notes.append(
+            f"data_cutoff {record.data_cutoff} falls in season {natural}, before the confirmation "
+            f"start; the cohort begins at season {plan.scored[0]}."
+        )
+    if cutoff is not None and cutoff > own:
+        notes.append(
+            f"another spending record already reads the games through "
+            f"{cutoff.date().isoformat()}, so the cohort starts after that instant and not after "
+            f"data_cutoff {record.data_cutoff}."
+        )
+    return notes
 
 
 def require_cohort_size(
@@ -61,10 +108,11 @@ def require_cohort_size(
 ) -> int:
     """Return the cohort size, and refuse a confirmation run before it reaches ``min_games``."""
     games = [g for g in final_games_before(conn, LATEST_GAME) if in_cohort(g, plan)]
-    if len(games) < record.min_games:
+    minimum = minimum_games(record)
+    if len(games) < minimum:
         raise HockeyModelError(
             f"experiment {record.id!r}: the confirmation cohort has {len(games)} games, "
-            f"below the registered minimum of {record.min_games}; run "
+            f"below the registered minimum of {minimum}; run "
             "`hockey-model refresh` and try again after more cohort games finish"
         )
     return len(games)

@@ -333,6 +333,19 @@ The promotion bar of a confirmation record follows its look number `k`: the inte
 A record that will not run is set to the status `withdrawn`. It spends no look, holds no result, and cannot return to another status.
 See [docs/design/promotion-bar.md](docs/design/promotion-bar.md).
 
+The games of a confirmation look become exploration data after the look.
+The next confirmation run scores only games that start after the latest `data_cutoff` of any registered confirmation or consumer record, and it refuses a cohort that holds a game at or before that day.
+
+A `consumer` record is a confirmation look that another repository runs, such as `phaedrus1992/sportsbettr#1420`.
+It holds the repository, the issue, the frozen protocol and its hash, the game manifest and its hash, and the `model_version` that wrote the scored forecasts.
+It spends games and spends no look, because it does not promote a hockey-model feature.
+No market price enters hockey-model, so its result is a link to the report in the other repository and a hash of it.
+Its `status` is `promoted` when the forecast added value to the price and `rejected` when it did not.
+It carries no baseline, no primary metric, and no candidate features.
+Its status is never `inconclusive`, because the other repository answers yes or no about the forecast.
+`hockey-model experiments run` refuses a consumer record, because the other repository runs the look.
+The issue, the game manifest, and the result link are checked for their meaning, not only their shape: a start that is not a real UTC date and time is refused, as is a path outside the consumer repository.
+
 Run the registry commands from the repository root.
 The records live in `experiments/`, relative to the working directory. The schema
 that validates them is `src/hockey_model/experiments/schemas.py`.
