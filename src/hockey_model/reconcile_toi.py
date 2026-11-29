@@ -60,6 +60,18 @@ class StintStrength:
     shifts: int
 
 
+def _result(
+    name: str, differing: Sequence[Mapping[str, object]], tolerance_s: int, checked: int
+) -> CheckResult:
+    """Return the result of a check: a pass when it found no difference, else the listed ones."""
+    detail: dict[str, object] = {"tolerance": tolerance_s, "checked": checked}
+    if differing:
+        detail["total"] = len(differing)
+        detail["skaters"] = list(differing)[:MAX_LISTED]
+        return CheckResult(name, False, detail)
+    return CheckResult(name, True, detail)
+
+
 def check_shift_toi(
     skaters: Sequence[SkaterToi], tolerance_s: int = TOI_TOLERANCE_S
 ) -> CheckResult:
@@ -81,12 +93,7 @@ def check_shift_toi(
         for s in skaters
         if abs(s.shift_seconds - s.boxscore_seconds) > tolerance_s
     ]
-    detail: dict[str, object] = {"tolerance": tolerance_s, "checked": len(skaters)}
-    if differing:
-        detail["total"] = len(differing)
-        detail["skaters"] = differing[:MAX_LISTED]
-        return CheckResult("shift_toi", False, detail)
-    return CheckResult("shift_toi", True, detail)
+    return _result("shift_toi", differing, tolerance_s, len(skaters))
 
 
 def _strength_failures(row: EspnStrength, mine: StintStrength, tolerance_s: int) -> list[dict]:
@@ -131,12 +138,7 @@ def check_strength_toi(
                 differing.append({"player": row.player, "reason": "no shift of the skater"})
             continue
         differing.extend(_strength_failures(row, mine, tolerance_s))
-    detail: dict[str, object] = {"tolerance": tolerance_s, "checked": len(espn)}
-    if differing:
-        detail["total"] = len(differing)
-        detail["skaters"] = differing[:MAX_LISTED]
-        return CheckResult("strength_toi", False, detail)
-    return CheckResult("strength_toi", True, detail)
+    return _result("strength_toi", differing, tolerance_s, len(espn))
 
 
 def strength_of(stint: Stint) -> tuple[str, str]:
