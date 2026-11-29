@@ -198,9 +198,12 @@ Delivery step 2 shipped with these changes from the plan above:
 - A run of `store reconcile` for a game that raises a store error deletes the stints and the status of that game. No status means that the game is unknown, and the old status must not outlive inputs that no longer reconcile. A run that succeeds keeps the rows of the newest pair only, so the tables do not grow with each revisit.
 - A game is settled when the play-by-play, the shift chart, and the newest boxscore revision were all read after the last revisit day.
 
-Delivery step 4 ran the backfill and measured checks 3 and 4:
+Delivery step 4 ran the backfill and measured checks 3 and 4.
+The report is `docs/research/2026-11-29-pbp-shift-backfill.md`.
 
 - `TOI_TOLERANCE_S` is 5, and `STRENGTH_TOI_TOLERANCE_S` is 5. On 57 games of the copy store, the 99th percentile of both differences is 0 seconds for check 3 and 2 seconds for check 4, and the largest difference is 4 seconds. The 99th percentile rounded up to 5 seconds is 5 for both.
+- The sample is narrower than the 500 games that the design names, because the shift pass of the backfill had not started. The report states the counts and the rules that a later run must repeat on the wider sample.
+- One game fails check 5 at two events. At the game-end event of overtime, the code `0550` says 5-on-5 and the shift chart gives 4-on-4. At a stoppage, the code `0531` says 5-on-3 and the shift chart gives 4-on-4. The code of a game-end event describes the strength at the last whistle, not the players at the last second, so the game stays `provisional`.
 - `SHIFT_COUNT_TOLERANCE` is 1. The plain merged count of the stints equals `SHFT` on 2036 of 2046 joined skater rows of the 57 games. All 10 other rows differ by one, and each one has a shift that the feed splits at a period end. The alternatives measured worse: joining the two parts of a period break gives 1652 of 2046, a minimum shift length of 3 seconds gives 1951, and a gap of one second between windows gives 2039.
 - Check 3 reads the newest boxscore revision, not `skater_games.toi_seconds` as the text above names. A comparison of the two on 584,627 rows found no difference, and the revision is the row that the check can refuse when it is incomplete.
 - `strength_of` subtracts the extra attacker of a team with no goalie, so a 6-on-5 window is even strength. A 5-on-4 window against a pulled goalie is a power play for the team with no goalie.
