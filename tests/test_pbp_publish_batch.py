@@ -109,18 +109,23 @@ def test_the_run_writes_the_index_once_and_it_lists_every_game(
     ]
 
 
-def test_a_game_that_the_store_cannot_publish_is_named_and_the_others_still_go(
+def test_all_games_skips_the_games_that_the_season_has_not_finished(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A failed game must not lose the games that the same run published, and it exits non-zero."""
-    games = {GAMES[0]: "reconciled", GAMES[1]: None, GAMES[2]: "provisional"}
+    """A run in the middle of a season must exit 0, because the rest of the season is withheld.
+
+    An unplayed game holds no status, and a finished game is ``incomplete`` until store reconcile
+    passes it. The export refuses both, so ``--all-games`` must not select them: a flag that
+    exits 1 on a healthy store makes a real export failure look the same.
+    """
+    games = {GAMES[0]: "reconciled", GAMES[1]: None, GAMES[2]: "incomplete"}
     store = _store(tmp_path, games)
-    assert cli.main(_publish_args(store, tmp_path, "--all-games", "--season", str(SEASON))) == 1
+    assert cli.main(_publish_args(store, tmp_path, "--all-games", "--season", str(SEASON))) == 0
     printed = json.loads(capsys.readouterr().out)
-    assert printed["published"] == [GAMES[0], GAMES[2]]
-    assert [item["game_id"] for item in printed["failed"]] == [GAMES[1]]
-    assert "has no reconciliation status" in printed["failed"][0]["reason"]
-    assert [game["game_id"] for game in _index_of(tmp_path)["games"]] == [GAMES[0], GAMES[2]]
+    assert (printed["published"], printed["failed"]) == ([GAMES[0]], [])
+    index = _index_of(tmp_path)
+    assert [game["game_id"] for game in index["games"]] == [GAMES[0]]
+    assert [game["game_id"] for game in index["withheld"]] == [GAMES[1], GAMES[2]]
 
 
 def test_a_damaged_store_row_fails_only_its_own_game(
@@ -157,22 +162,28 @@ def test_a_failed_game_is_named_before_the_index_write_refuses(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """The cap check can refuse the run after the export, so the log names a failed game first."""
-    store = _store(tmp_path, {GAMES[0]: "reconciled", GAMES[1]: None})
-    listing = tmp_path / "release.txt"
-    listing.write_text(_fillers(1000), encoding="utf-8")
-    args = [*_publish_args(store, tmp_path, "--all-games"), "--season", str(SEASON)]
-    args += ["--release-list", str(listing)]
+    store = _store(tmp_path, {GAMES[0]: "reconciled", GAMES[1]: "reconciled"})
+    listing = tmp_path / "games.txt"
+    listing.write_text(f"{GAMES[0]}\n2025020799\n", encoding="utf-8")
+    release = tmp_path / "release.txt"
+    release.write_text(_fillers(1000), encoding="utf-8")
+    args = _publish_args(store, tmp_path, "--games-file", str(listing), "--season", str(SEASON))
+    args += ["--release-list", str(release)]
     assert cli.main(args) == 2
     error = capsys.readouterr().err
-    assert f"game {GAMES[1]} failed: has no reconciliation status" in error
+    assert "game 2025020799 failed: read the game before its export" in error
     assert "One release holds at most" in error
 
 
 def test_a_run_that_publishes_no_game_writes_no_index(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """Every named game failed, so the index has no entry to add and the run writes none."""
     store = _store(tmp_path, {GAMES[0]: None, GAMES[1]: None})
-    assert cli.main(_publish_args(store, tmp_path, "--all-games", "--season", str(SEASON))) != 0
+    listing = tmp_path / "games.txt"
+    listing.write_text(f"{GAMES[0]}\n{GAMES[1]}\n", encoding="utf-8")
+    args = _publish_args(store, tmp_path, "--games-file", str(listing))
+    assert cli.main(args) == 2
     error = capsys.readouterr().err
     assert "publishes none of the 2 game(s)" in error
     assert f"game {GAMES[1]}: has no reconciliation status" in error
@@ -329,13 +340,14 @@ def test_the_two_game_flags_are_refused_together(
     assert not (tmp_path / "assets" / INDEX).exists()
 
 
-def test_a_season_with_no_game_in_the_store_is_refused(
+def test_a_season_with_no_publishable_game_is_refused(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """A season that the store does not hold, and a season that has not started, both refuse."""
     store = _store(tmp_path)
     args = _publish_args(store, tmp_path, "--all-games", "--season", "20242025")
     assert cli.main(args) != 0
-    assert "the store holds no game of season 20242025" in capsys.readouterr().err
+    assert "the store holds no publishable game of season 20242025" in capsys.readouterr().err
 
 
 def test_a_season_flag_that_names_another_season_is_refused(

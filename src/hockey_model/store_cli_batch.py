@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from hockey_model.pbp_export import GameAsset, export_game
+from hockey_model.pbp_export import PUBLISHED_STATUSES, GameAsset, export_game
 from hockey_model.pbp_index import (
     Checked,
     asset_paths,
@@ -123,15 +123,27 @@ def _games_file(path: Path) -> list[int]:
 
 
 def _season_games(conn, season: int) -> list[int]:
-    """Return every game that the store holds for ``season``, oldest first."""
+    """Return every game of ``season`` that the store can publish, oldest first.
+
+    ``latest_games`` holds a game that is scheduled or live, and a finished game is
+    ``incomplete`` until store reconcile passes it. The export refuses each of those, so a run
+    that named them would exit 1 on a store that is healthy. The withheld list of the index
+    reports them, so this selects only a publishable status.
+    """
+    marks = ", ".join("?" for _ in PUBLISHED_STATUSES)
     rows = conn.execute(
-        "SELECT game_id FROM latest_games WHERE season = ? ORDER BY start_utc, game_id",
-        (season,),
+        "SELECT g.game_id FROM latest_games g"
+        " JOIN latest_event_status t ON t.game_id = g.game_id"
+        f" WHERE g.season = ? AND t.status IN ({marks})"
+        " ORDER BY g.start_utc, g.game_id",
+        (season, *PUBLISHED_STATUSES),
     ).fetchall()
     if not rows:
         raise HockeyModelError(
-            f"pbp-publish: the store holds no game of season {season}; read the season with "
-            "`hockey-model refresh --backfill-from`, or name the games with --games-file"
+            f"pbp-publish: the store holds no publishable game of season {season}. A scheduled, "
+            "live, or incomplete game is not publishable, and the index lists it under withheld. "
+            "Read the season with `hockey-model refresh --backfill-from`, or name the games with "
+            "--games-file"
         )
     return [row[0] for row in rows]
 
