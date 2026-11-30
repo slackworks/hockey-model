@@ -24,13 +24,14 @@
 # older days wait. The message names --budget-seconds: raise BACKFILL_BUDGET_S. A run
 # after the marker reads a slice of the event backlog, newest first, inside its own budget
 # (EVENTS_BUDGET_S, default 120), so the count of unread events falls without a backfill
-# run. A value of 0 in either budget variable leaves its flag off: EVENTS_BUDGET_S=0 reads no
-# backlog game, and BACKFILL_BUDGET_S=0 gives the backfill no budget at all. The log names the
-# year that the slice reads. The backtest files and a prepared-DATE
-# marker go next to the store, where daily-report.sh finds them. The backtest and the fit build
-# their feature rows one season at a time in up to BACKTEST_WORKERS processes (default 4, the
-# cores of a GitHub runner), and the output does not change with the count. Any failed step
-# stops the script with its exit code, so a failed run writes no marker.
+# run. BACKFILL_BUDGET_S must be above 0, because refresh refuses a budget of 0 and this
+# script always passes the flag. Only EVENTS_BUDGET_S=0 turns its slice off, and it does so
+# by leaving the flag off. The log names the year that the slice reads. The backtest files
+# and a prepared-DATE marker go next to the store, where daily-report.sh finds them. The
+# backtest and the fit build their feature rows one season at a time in up to
+# BACKTEST_WORKERS processes (default 4, the cores of a GitHub runner), and the output does
+# not change with the count. Any failed step stops the script with its exit code, so a
+# failed run writes no marker.
 set -euo pipefail
 
 day=""
