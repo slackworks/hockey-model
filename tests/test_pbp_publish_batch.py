@@ -13,7 +13,7 @@ from seeding import add_game as seed_game
 import hockey_model.store_cli_batch as batch_module
 from hockey_model import cli
 from hockey_model.pbp_export import asset_name
-from hockey_model.pbp_index import write_index
+from hockey_model.pbp_index import uploads_of, write_index
 from hockey_model.store.db import connect
 from hockey_model.types import HockeyModelError
 
@@ -237,6 +237,15 @@ def test_a_games_file_line_that_starts_with_zero_is_refused(
     listing.write_text(f"{GAMES[0]}\n0123456789\n", encoding="utf-8")
     assert cli.main(_publish_args(store, tmp_path, "--games-file", str(listing))) != 0
     assert "line 2 is '0123456789', which starts with 0" in capsys.readouterr().err
+
+
+def test_the_cap_count_of_a_release_never_drops_as_a_name_is_added() -> None:
+    """A name on the release adds no slot, so holding one more name never counts more uploads."""
+    written = {"a.json", "b.json", "c.json"}
+    index_name = "index.json"
+    held = ["x.json"]
+    more = [*held, "a.json"]
+    assert uploads_of(written, more, index_name) <= uploads_of(written, held, index_name)
 
 
 def test_a_games_file_line_that_is_not_a_game_id_names_itself(
