@@ -170,12 +170,17 @@ class RefreshRun:
         return progress.step("refresh", f"{kind}[{label}]", total=total, budget=self.seconds_left())
 
     def seconds_left(self) -> float | None:
-        """Return the seconds of the time budget that are left, or None when there is none."""
-        if self.deadline is None:
+        """Return the seconds of the time budget that are left, or None when there is none.
+
+        The event budget of a plain refresh is the budget of its event steps, so the progress
+        line of a backlog read shows the time that it has left (#392).
+        """
+        end = self.deadline if self.deadline is not None else self.events_deadline
+        if end is None:
             return None
         # The last stamp is the time of the latest read. The clock is not read again here, so a
         # progress line does not change the times that a refresh stores.
-        return max(0.0, (self.deadline - (self.last_stamp or self.now)).total_seconds())
+        return max(0.0, (end - (self.last_stamp or self.now)).total_seconds())
 
     def out_of_time(self) -> bool:
         """Return True once the time budget of this refresh is spent."""

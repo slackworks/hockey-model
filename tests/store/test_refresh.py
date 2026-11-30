@@ -367,6 +367,12 @@ def test_a_budget_needs_a_clock(conn: sqlite3.Connection) -> None:
         refresh(conn, FakeClient(), now=NOW, budget=timedelta(minutes=1))
 
 
+def test_an_events_budget_needs_a_clock(conn: sqlite3.Connection) -> None:
+    """A refresh with no clock reads the same time on every read, so the budget never ends."""
+    with pytest.raises(ValueError, match="needs a clock"):
+        refresh(conn, FakeClient(), now=NOW, events_budget=timedelta(minutes=1))
+
+
 def test_a_backfill_with_a_failed_day_is_not_complete(conn: sqlite3.Connection) -> None:
     report = refresh(
         conn,

@@ -61,8 +61,8 @@ def test_the_worklist_holds_each_older_unread_game_once_and_newest_first(
     with tempfile.TemporaryDirectory() as tmp:
         conn = _store(tmp, games)
         run = RefreshRun(conn, FakeClient(), NOW, first_day)
-        found = unread_before_window(run, NHL_PBP, first_day)
-        everything = unread_before_window(run, NHL_PBP, None)
+        found = [game_id for game_id, _ in unread_before_window(run, NHL_PBP, first_day)]
+        everything = [game_id for game_id, _ in unread_before_window(run, NHL_PBP, None)]
         conn.close()
     starts = _starts(games)
     read = {2024020000 + n for n, (_hours, was_read) in enumerate(games, start=1) if was_read}
@@ -85,7 +85,12 @@ def test_a_backfill_asks_for_the_worklist_in_its_order_and_a_plain_refresh_for_n
         conn = _store(tmp, games)
         plain = FakeClient()
         event_backfill(RefreshRun(conn, plain, NOW))
-        wanted = unread_before_window(RefreshRun(conn, FakeClient(), NOW), NHL_PBP, first_day)
+        wanted = [
+            game_id
+            for game_id, _ in unread_before_window(
+                RefreshRun(conn, FakeClient(), NOW), NHL_PBP, first_day
+            )
+        ]
         client = FakeClient()
         run = RefreshRun(conn, client, NOW, first_day)
         event_backfill(run)
