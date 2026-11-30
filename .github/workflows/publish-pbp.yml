@@ -41,6 +41,25 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The checks that need only the repository run first, so a typo stops the run before the
+      # restore. The list is read once, and both later steps read the same file, so the games
+      # that a run reconciles are the games that it publishes. Both checks read the dispatch
+      # inputs through the environment, because a shell reads an expression in a run line as
+      # code.
+      - name: Read the game ids
+        env:
+          GAMES: ${{ inputs.games }}
+          SEASON_SHAPE: ${{ inputs.season }}
+        run: |
+          if [[ ! "$SEASON_SHAPE" =~ ^[0-9]{8}$ ]]; then
+            echo "::error::The season '$SEASON_SHAPE' is not eight digits, such as 20252026." >&2
+            exit 1
+          fi
+          bash scripts/pbp-games.sh --input "$GAMES" > "$RUNNER_TEMP/games.txt"
+          if [[ ! -s "$RUNNER_TEMP/games.txt" ]]; then
+            echo "::error::The game list is empty, so this run has nothing to publish." >&2
+            exit 1
+          fi
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
       - run: uv sync --locked
       # The store comes from the prepare run that saved it last. A key of this run never matches,
@@ -58,8 +77,11 @@ jobs:
           echo "::error::No store cache found for this branch. Run daily-prepare on main first." >&2
           exit 1
       # The newest save wins, and a prepare saves even when the backfill stops early. A store
-      # with no .backfilled marker is partial, and a reconcile of a partial store publishes
-      # provisional rows, so the run refuses it and names the key it read.
+      # with no .backfilled marker is partial, so it holds old games that the backfill has not
+      # reached. A game imported from sportsbettr has one read, and that read keeps the import
+      # time. A game whose reads are all before its revisit day has the status provisional before
+      # any check runs, and a provisional game is publishable. A partial store therefore
+      # publishes it. The run refuses the store instead, and names its cache key.
       - name: Refuse a partial store
         env:
           STORE_KEY: ${{ steps.restore.outputs.cache-matched-key }}
@@ -70,24 +92,6 @@ jobs:
             exit 1
           fi
           echo "the store came from the cache entry $STORE_KEY"
-      # The list is read once, and both steps below read the same file, so the games that a run
-      # reconciles are the games that it publishes. A refused id stops the run before the store
-      # changes and before the release changes. The season shape is checked here as well, so a
-      # typo stops the run before the restore and the reconcile.
-      - name: Read the game ids
-        env:
-          GAMES: ${{ inputs.games }}
-          SEASON_SHAPE: ${{ inputs.season }}
-        run: |
-          if [[ ! "$SEASON_SHAPE" =~ ^[0-9]{8}$ ]]; then
-            echo "::error::The season '$SEASON_SHAPE' is not eight digits, such as 20252026." >&2
-            exit 1
-          fi
-          bash scripts/pbp-games.sh --input "$GAMES" > "$RUNNER_TEMP/games.txt"
-          if [[ ! -s "$RUNNER_TEMP/games.txt" ]]; then
-            echo "::error::The game list is empty, so this run has nothing to publish." >&2
-            exit 1
-          fi
       # No token here: store reconcile is package code, and it needs no credential. A named game
       # that is skipped or that reconciles to incomplete exits 1, so every game of the list is
       # publishable, or the run stops before the release changes.

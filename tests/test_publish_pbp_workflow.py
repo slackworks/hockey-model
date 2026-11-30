@@ -87,12 +87,17 @@ def test_a_missing_store_cache_stops_the_run() -> None:
     guard = text.split("- name: Name a missing store cache", 1)[1].split("- name:", 1)[0]
     assert "steps.restore.outputs.cache-matched-key == ''" in guard
     assert "exit 1" in guard
-    # The guard runs before the list is read, so no later step sees an empty store path.
-    assert text.index("Name a missing store cache") < text.index("Read the game ids")
+
+
+def test_a_typo_stops_the_run_before_the_restore() -> None:
+    """The season and the list need only the repo, so a typo must not pay for a restore."""
+    text = _text()
+    assert text.index("Read the game ids") < text.index("id: restore")
+    assert text.index("Read the game ids") < text.index("Name a missing store cache")
 
 
 def test_a_partial_store_stops_the_run_and_the_log_names_its_entry() -> None:
-    """A partial store publishes provisional games, so the run must refuse it and name it."""
+    """A partial store publishes an old game as provisional, so the run must refuse it."""
     step = _job().split("- name: Refuse a partial store", 1)[1].split("- name:", 1)[0]
     assert "store.db.backfilled" in step
     assert '-f "$STORE_MARKER"' in step

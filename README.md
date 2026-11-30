@@ -424,8 +424,12 @@ Three JSON Schemas describe them, and they ship in the wheel: `src/hockey_model/
 
 `.github/workflows/publish-pbp.yml` publishes named games (#391).
 Dispatch it with a season and one game id, or a short list of ids.
-The run restores the store that the newest `daily-prepare` run saved, reconciles each named game, and publishes it.
+The run checks the season, reads the game list, restores the store that the newest `daily-prepare` run saved, reconciles each named game, and publishes it.
+A store with no finished backfill is refused, and the run names the cache entry that it read.
 The workflow holds the concurrency group `hockey-model-pbp-SEASON`, so one publish runs at a time for a season: the index is a read-modify-write of one asset, and two at once lose an entry with no error.
+GitHub keeps one waiting run for a group, so a second dispatch of a season drops the run that waits.
+A dropped run's games are not published, and the list of runs shows it as cancelled.
+Dispatch those games again by hand.
 The release token comes from the `PBP_RELEASE_TOKEN` secret, which must hold a token with `Contents` write on this repository.
 A publish from a terminal has no control on the group, so dispatch the workflow instead.
 
