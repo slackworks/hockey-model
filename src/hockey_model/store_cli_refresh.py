@@ -44,8 +44,13 @@ def _budget_seconds(args: argparse.Namespace) -> timedelta | None:
     if args.budget_seconds is not None and args.backfill_from is None:
         raise HockeyModelError(
             "refresh: --budget-seconds needs --backfill-from; a plain refresh that stops early "
-            "would exit 0 and report nothing. Pass --events-budget-seconds to bound the event "
-            "backlog of a plain refresh"
+            "would exit 0 and report nothing. A plain refresh bounds its event backlog with "
+            "--events-budget-seconds"
+        )
+    if args.events_budget_seconds is not None and args.backfill_from is not None:
+        raise HockeyModelError(
+            "refresh: --backfill-from reads the whole event backlog; drop "
+            "--events-budget-seconds, and bound the backfill with --budget-seconds"
         )
     for flag, value in (
         ("--budget-seconds", args.budget_seconds),

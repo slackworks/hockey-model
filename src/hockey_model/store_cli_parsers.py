@@ -44,7 +44,7 @@ def _add_refresh(parser: argparse.ArgumentParser) -> None:
         metavar="N",
         help="a plain refresh reads the play-by-play and the shift chart of the older games"
         " newest first, and stops after N seconds; the next run reads more. Separate from"
-        " --budget-seconds, which stops a backfill",
+        " --budget-seconds, which stops a backfill, and it takes no --backfill-from",
     )
     parser.add_argument(
         "--starters-only",
