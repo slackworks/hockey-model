@@ -4,6 +4,7 @@ import argparse
 import json
 import sqlite3
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -163,3 +164,38 @@ def test_a_named_game_that_is_skipped_exits_one(tmp_path: Path) -> None:
     assert code == 1
     assert isinstance(payload, dict)
     assert len(payload["skipped"]) == 1
+
+
+def test_a_named_game_that_turns_incomplete_exits_one(tmp_path: Path) -> None:
+    """A publish keeps an incomplete game off the release, so a run that names one must stop."""
+    path = tmp_path / "cli.db"
+    store = connect(path)
+    add_game(store, GAME, START.isoformat(), home="EDM", away="LAK", score=(3, 4))
+    pbp = parse_pbp(_load("pbp"), GAME)
+    # A feed read in play holds a part of the game, so the state check fails and the game cannot
+    # be published.
+    live = replace(pbp, game_state="LIVE")
+    write_pbp(store, _obs(store, NHL_PBP, GAME), live)
+    write_shifts(store, _obs(store, NHL_SHIFTS, GAME), parse_shifts(_load("shifts"), GAME))
+    store.commit()
+    store.close()
+    payload, code = run_store_command(_args(path, GAME))
+    assert code == 1
+    assert isinstance(payload, dict)
+    assert payload["incomplete"] == 1
+
+
+def test_a_run_over_every_game_reports_an_incomplete_game_and_exits_zero(tmp_path: Path) -> None:
+    """A game with bad inputs is not a fault of the run that found it."""
+    path = tmp_path / "cli.db"
+    store = connect(path)
+    add_game(store, GAME, START.isoformat(), home="EDM", away="LAK", score=(3, 4))
+    live = replace(parse_pbp(_load("pbp"), GAME), game_state="LIVE")
+    write_pbp(store, _obs(store, NHL_PBP, GAME), live)
+    write_shifts(store, _obs(store, NHL_SHIFTS, GAME), parse_shifts(_load("shifts"), GAME))
+    store.commit()
+    store.close()
+    payload, code = run_store_command(_args(path))
+    assert code == 0
+    assert isinstance(payload, dict)
+    assert payload["incomplete"] == 1
