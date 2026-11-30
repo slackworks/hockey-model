@@ -201,15 +201,6 @@ list_has_matching() {
   local names="$1" pattern="$2"
   [[ -n "$names" ]] && grep -qE "$pattern" <<<"$names"
 }
-# The file names come from asset_name, which is pbp-<digits>-<digits>-<digits>-<digits>.json, so
-# none of them holds a newline. The check reads the list before the join, because a joined path
-# would split into two names when the loop reads one path per line.
-no_newline() {
-  if ! jq -e 'all(.[]; type == "string" and (contains("\n") | not))' <<<"$1" >/dev/null; then
-    echo "publish-pbp: the path of an exported file holds a newline, so its name cannot be read. Nothing was uploaded to $tag." >&2
-    return 1
-  fi
-}
 
 # The index is a read-modify-write of one asset, so an existing one is downloaded first and the
 # command adds every game of this run to it. The download runs before the export, so a release
@@ -315,13 +306,16 @@ if [[ "$season_of" != "$season" ]]; then
   echo "publish-pbp: the run published season $season_of, not $season; its error is above. Nothing was uploaded to $tag." >&2
   exit 1
 fi
-if ! export_list="$(jq -cer '.files | select(type == "array")' <<<"$published")"; then
-  echo "publish-pbp: the run printed no file list; it printed: $published. Nothing was uploaded to $tag." >&2
+# asset_name makes pbp-<digits>-<digits>-<digits>-<digits>.json, so a path holds no newline. The
+# check reads the list before the join, because a joined path would split into two names when the
+# loop reads one path per line.
+if ! jq -e '.files | select(type == "array") | all(.[]; type == "string" and (contains("\n") | not))' \
+  <<<"$published" >/dev/null; then
+  echo "publish-pbp: the run printed no file list, or a path that holds a newline; it printed: $published. Nothing was uploaded to $tag." >&2
   exit 1
 fi
-no_newline "$export_list" || exit 1
-export_files="$(jq -r 'join("\n")' <<<"$export_list")"
-if [[ -z "$export_files" ]] || [[ "$export_list" == "[]" ]]; then
+export_files="$(jq -r '.files | if length == 0 then "" else join("\n") end' <<<"$published")"
+if [[ -z "$export_files" ]]; then
   echo "publish-pbp: the run published no game, so it wrote no file; its error is above. Nothing was uploaded to $tag." >&2
   exit 1
 fi

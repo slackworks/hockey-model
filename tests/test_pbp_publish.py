@@ -478,8 +478,8 @@ def test_publish_refuses_a_run_payload_without_its_counts(
     [
         (_payload(files=None), "the run printed no file list"),
         (_payload(files=[]), "the run published no game, so it wrote no file"),
-        (_payload(files=["two\nnames.json"]), "the path of an exported file holds a newline"),
-        (_payload(files=[3]), "the path of an exported file holds a newline"),
+        (_payload(files=["two\nnames.json"]), "a path that holds a newline"),
+        (_payload(files=[3]), "a path that holds a newline"),
     ],
 )
 def test_publish_refuses_a_run_payload_without_a_file(
