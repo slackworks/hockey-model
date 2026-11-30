@@ -9,6 +9,7 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from mutation_copy import require_path
 from report_script_support import _calls, _env, _run
+from workflow_support import assert_actions_pinned, assert_no_run_interpolation
 
 ROOT = Path(__file__).resolve().parents[1]
 RELEASE = require_path(ROOT / ".github" / "workflows" / "release.yml")
@@ -242,18 +243,12 @@ def test_only_the_publish_job_can_write() -> None:
 def test_the_tag_reaches_the_shell_through_an_environment_variable() -> None:
     text = RELEASE.read_text(encoding="utf-8")
     assert "github.ref_name" in text
-    for line in text.splitlines():
-        if line.lstrip().startswith("run:") or line.lstrip().startswith("- run:"):
-            assert "${{" not in line, f"a run line interpolates an expression: {line.strip()}"
+    assert_no_run_interpolation(text)
     assert "TAG: ${{ github.ref_name }}" in _job("verify")
 
 
 def test_every_action_is_pinned_to_a_commit_with_a_version_comment() -> None:
-    uses = re.findall(r"^\s*- uses: (\S+)(.*)$", RELEASE.read_text(encoding="utf-8"), re.M)
-    assert uses
-    for ref, rest in uses:
-        assert re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", ref), ref
-        assert re.search(r"# v[0-9]+\.[0-9]+\.[0-9]+", rest), ref
+    assert_actions_pinned(RELEASE.read_text(encoding="utf-8"))
 
 
 def test_the_publish_job_runs_the_publish_script_and_no_package_index() -> None:

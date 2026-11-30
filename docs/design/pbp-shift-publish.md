@@ -130,8 +130,51 @@ Both runs report success, and the asset of the first game stays on the release w
 
 GitHub offers no compare-and-swap upload, so the rule holds only while one publish runs per season.
 The concurrency group is the control, and it is a must.
-No workflow ships that group yet: the group takes effect when a workflow calls `scripts/publish-pbp.sh`.
-That workflow is a requirement of the first publish.
+
+### The publish workflow
+
+`.github/workflows/publish-pbp.yml` holds the group (#391).
+It runs on a manual dispatch that names a season and one game, or a short list of games.
+The group is `hockey-model-pbp-<season>`, and `cancel-in-progress` is false.
+It is on the workflow and not on a job, so no second job of a run starts beside the publish.
+
+The run checks the season shape and reads the game list first, because those two checks need only the repository.
+A typo in either one stops the run before the restore.
+The run then restores the store that the newest prepare run saved on main, reconciles each named game, and publishes each one.
+`scripts/pbp-games.sh` reads the input once, and the reconcile step and the publish step both read its list, so a run publishes the games that it reconciled.
+The store is not saved again: the next prepare reconciles the game anyway.
+
+The reconcile of a named game is the check that every game of the list is publishable.
+`store reconcile --game` exits 1 for a game that it skips or that it reads to `incomplete`, so one unpublishable game stops the run before the first upload.
+A run over every game reports its counts and exits 0, because a game with bad inputs is not a fault of the run that found it.
+
+Every prepare job saves the store even when it fails or stops early, and the restore takes the newest save, so the newest save can come from a prepare that stopped before the backfill finished.
+A store with no `.backfilled` marker is partial, so it holds old games that the backfill has not reached.
+The status of a game whose reads are all before its revisit day is `provisional` before any check runs, as `_is_settled` decides (`src/hockey_model/store/reconcile_game.py`).
+`provisional` is a published status, so a partial store publishes an old game without reading its check result.
+A game imported from sportsbettr has one read, and that read keeps the import time, so it is the common case.
+The run therefore refuses a store that has no marker, and it names the cache entry that it read.
+
+The marker means that a backfill finished once.
+`scripts/daily-prepare.sh` writes it once, after a backfill reaches 2014-10-01, and every later prepare runs a plain refresh and leaves it in place.
+It does not mean that the save came from a good prepare: the prepare after it runs a plain refresh, and its job saves even when that refresh fails.
+A store whose later refresh failed still passes the gate, and it is still complete up to its last good refresh.
+Read the marker as the end of one backfill, and not as the health of the store.
+
+The release token comes from the `PBP_RELEASE_TOKEN` secret, and it is set on the publish step alone.
+The reconcile step runs package code and carries no token.
+
+GitHub keeps one waiting job for a group, and a newer waiting job replaces the older one.
+A publish that waits behind another is therefore dropped, and it shows as cancelled in the list of runs.
+Dispatch one run at a time for a season.
+A dropped run's games are not published, and nothing says so beyond the cancelled run in the list.
+Dispatch a dropped run's games again by hand.
+The lost work is small, because a dispatch is manual and rare.
+
+A whole season does not go through this workflow today.
+`scripts/publish-pbp.sh` publishes one game per call, so a season publish is one call for each game, and each call re-reads and re-uploads the index.
+One call that adds every named game to the index once is #393.
+The asset cap of a full season is #388.
 
 ### The trust boundary
 

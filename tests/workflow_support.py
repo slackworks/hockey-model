@@ -7,6 +7,22 @@ text read can hold.
 import re
 
 
+def assert_actions_pinned(text: str) -> None:
+    """Fail when an action is not a 40-hex commit with a version comment beside it."""
+    uses = re.findall(r"^\s*- uses: (\S+)(.*)$", text, re.MULTILINE)
+    assert uses, "the workflow uses no action"
+    for ref, rest in uses:
+        assert re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", ref), ref
+        assert re.search(r"# v[0-9]+\.[0-9]+\.[0-9]+", rest), ref
+
+
+def assert_no_run_interpolation(text: str) -> None:
+    """Fail when a run line holds ``${{ }}``, which a shell reads as an injection (``run:``)."""
+    for line in text.splitlines():
+        if line.lstrip().startswith(("run:", "- run:")):
+            assert "${{" not in line, f"a run line interpolates an expression: {line.strip()}"
+
+
 def job_text(text: str, name: str) -> str:
     """Return the lines of one job, from its heading to the next job heading, minus comments."""
     match = re.search(
