@@ -6,6 +6,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 from seeding import add_game as seed_game
 
 import hockey_model.store_cli_batch as batch_module
@@ -213,6 +215,17 @@ def test_the_games_file_publishes_the_games_that_it_names(
     printed = json.loads(capsys.readouterr().out)
     assert printed["published"] == [GAMES[2], GAMES[0]]
     assert printed["season"] == SEASON
+
+
+@settings(max_examples=25, deadline=None)
+@given(st.integers(10**9, 10**10 - 1))
+def test_a_game_id_that_the_batch_keeps_is_the_one_that_the_file_names(
+    tmp_path_factory: pytest.TempPathFactory, game_id: int
+) -> None:
+    """A game id that the batch keeps names that same game, so a valid id never narrows."""
+    listing = tmp_path_factory.mktemp("ids") / "games.txt"
+    listing.write_text(f"{game_id}\n", encoding="utf-8")
+    assert batch_module._games_file(listing) == [game_id]
 
 
 def test_a_games_file_line_that_starts_with_zero_is_refused(
