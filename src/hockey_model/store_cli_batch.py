@@ -218,9 +218,14 @@ def _season_of(exported: Sequence[_Exported]) -> int:
     return seasons[0]
 
 
+def _connect(args: argparse.Namespace):
+    """Return a connection to the store that ``--db`` names, or to the store of the environment."""
+    return connect(Path(args.db).expanduser() if args.db else db_path_from_env(os.environ))
+
+
 def _batch(args: argparse.Namespace) -> _Batch:
     """Export every wanted game of one run, and refuse a run that exported no game."""
-    conn = connect(Path(args.db).expanduser() if args.db else db_path_from_env(os.environ))
+    conn = _connect(args)
     try:
         games = _wanted(args, conn)
         exported, failed = _export_all(conn, games, args.out_dir)
@@ -243,7 +248,7 @@ def _batch(args: argparse.Namespace) -> _Batch:
 
 def _index_write(batch: _Batch, args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     """Write the index of the season once, with the entry of every game that this run exported."""
-    conn = connect(Path(args.db).expanduser() if args.db else db_path_from_env(os.environ))
+    conn = _connect(args)
     try:
         names = release_names(args.release_list)
         written = [path.name for item in batch.exported for path in (item.events, item.shifts)]
