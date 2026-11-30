@@ -228,6 +228,18 @@ def test_a_game_id_that_the_batch_keeps_is_the_one_that_the_file_names(
     assert batch_module._games_file(listing) == [game_id]
 
 
+@settings(max_examples=25, deadline=None)
+@given(st.lists(st.integers(10**9, 10**10 - 1), min_size=1, max_size=8))
+def test_a_game_that_the_file_names_twice_is_kept_one_time(
+    tmp_path_factory: pytest.TempPathFactory, games: list[int]
+) -> None:
+    """A repeated id reads one game, so the run keeps it once and keeps the order of the file."""
+    listing = tmp_path_factory.mktemp("repeat") / "games.txt"
+    listing.write_text("".join(f"{game}\n" for game in games), encoding="utf-8")
+    args = argparse.Namespace(all_games=False, games_file=listing, game=None)
+    assert batch_module._wanted(args, None) == list(dict.fromkeys(games))
+
+
 def test_a_games_file_line_that_starts_with_zero_is_refused(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
