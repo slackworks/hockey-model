@@ -908,3 +908,29 @@ def test_the_progress_line_of_the_backlog_names_the_event_budget(conn: sqlite3.C
         progress.LOGGER.removeHandler(handler)
         progress.LOGGER.setLevel(level)
     assert any("budget_left=" in line for line in lines if "start" in line)
+
+
+def test_a_known_gap_at_the_head_of_one_source_does_not_starve_the_other(
+    conn: sqlite3.Connection,
+) -> None:
+    """The turn and the year follow the newest due game, not the newest unread game (#395).
+
+    The newest shift chart is a known gap. The play-by-play of that game is good, and four older
+    games have no read of either source. The gap holds no turn, so the play-by-play reads.
+    """
+    _game(conn, 2024020500, OLD)
+    gap = shifts_url(2024020500)
+    failing: dict[str, bytes | Exception] = {gap: SourceError("nhl", gap, "HTTP 503")}
+    # Two failed reads a day apart make the shift chart a known gap.
+    for days in (1, 3):
+        _run(conn, FakeClient(failing), NOW + timedelta(days=days))
+    for n, game_id in enumerate((2024020400, 2024020300, 2024020200, 2024020100), start=1):
+        _game(conn, game_id, OLD - timedelta(days=10 * n))
+    reads: list[str] = []
+    for day in range(10, 14):
+        client = FakeClient()
+        run = _event_run(conn, client, seconds=180, now=NOW + timedelta(days=day))
+        reads += [url for url in client.urls if "play-by-play" in url]
+        assert run.events_year == 20252026
+    assert reads
+    assert [url for url in reads if url == pbp_url(2024020500)] == []

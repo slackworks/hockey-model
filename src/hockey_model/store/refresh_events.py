@@ -11,6 +11,7 @@ import sqlite3
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
+from enum import Enum
 from functools import partial
 
 from hockey_model import progress as progress_log
@@ -82,6 +83,34 @@ def games_missing_events(run: RefreshRun, source: str) -> list[int]:
     return [int(game_id) for (game_id,) in rows]
 
 
+class _Held(Enum):
+    """Why a game has no read now: a known gap, or a read that failed too recently."""
+
+    GAP = "gap"
+    WAITING = "waiting"
+
+
+def due_event(
+    run: RefreshRun,
+    source: str,
+    game_id: int,
+    gaps: frozenset[str] | None = None,
+) -> str | _Held:
+    """Return the read URL of a game, or why no read of it starts now.
+
+    A known gap returns ``_Held.GAP``. A read that failed less than ``RETRY_FAILED_AFTER`` ago
+    returns ``_Held.WAITING``. A caller that orders its work by game applies the same rule as
+    ``read_events`` this way (#392). ``gaps`` is the answer of ``run.skipped(source)``, which
+    a caller that asks about many games reads once.
+    """
+    url = _KINDS[source].url(game_id)
+    if url in (run.skipped(source) if gaps is None else gaps):
+        return _Held.GAP
+    if failed_since(run.conn, source, url, run.now - RETRY_FAILED_AFTER):
+        return _Held.WAITING
+    return url
+
+
 def read_events(
     run: RefreshRun,
     source: str,
@@ -96,7 +125,6 @@ def read_events(
     for games that ended long ago, so an empty feed counts toward a known gap.
     """
     kind = _KINDS[source]
-    url_of = kind.url
     gaps = run.skipped(source)
     failures = 0
     gapped = waiting = 0
@@ -104,17 +132,17 @@ def read_events(
         if must_stop(run, source, failures, len(game_ids) - index):
             note_skips(run, source, gapped, waiting)
             return
-        url = url_of(game_id)
-        if url in gaps:
+        due = due_event(run, source, game_id, gaps)
+        if due is _Held.GAP:
             gapped += 1
-        elif failed_since(run.conn, source, url, run.now - RETRY_FAILED_AFTER):
+        elif due is _Held.WAITING:
             waiting += 1
         else:
             unit, reading = event_unit(
                 run, source, game_id, kind.parser, partial(kind.fetch, game_id), settled=settled
             )
             before = run.unpublished
-            ok = run.attempt(source, url, unit, reading)
+            ok = run.attempt(source, due, unit, reading)
             # The host answered for a feed that is not published yet, so the read is no failure.
             failures = failures if run.unpublished > before else (0 if ok else failures + 1)
         progress_log.advance()
