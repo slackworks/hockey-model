@@ -121,6 +121,51 @@ def test_a_game_that_the_store_cannot_publish_is_named_and_the_others_still_go(
     assert [game["game_id"] for game in _index_of(tmp_path)["games"]] == [GAMES[0], GAMES[2]]
 
 
+def test_a_damaged_store_row_fails_only_its_own_game(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A TypeError from an export must not lose the games that the same run published.
+
+    A skater list that holds a JSON scalar parses and then fails in the export, which is the
+    fault that a catch of the named error types alone would miss. It must name its game and
+    leave every other game of the run in the index.
+    """
+    store = _store(tmp_path)
+    # The second game holds an observation pair of 3-4, which _observed writes.
+    damaged = (
+        "INSERT INTO stints (game_id, pbp_obs, shift_obs, stint, period, start_second,"
+        " end_second, home_skaters, away_skaters, home_goalies, away_goalies)"
+        " VALUES (?, 3, 4, 1, 1, 0, 30, '5', '[11, 12]', '[]', '[21]')"
+    )
+    connection = connect(store)
+    try:
+        connection.execute(damaged, (GAMES[1],))
+        connection.commit()
+    finally:
+        connection.close()
+    assert cli.main(_publish_args(store, tmp_path, "--all-games", "--season", str(SEASON))) == 1
+    printed = json.loads(capsys.readouterr().out)
+    assert printed["published"] == [GAMES[0], GAMES[2]]
+    assert [item["game_id"] for item in printed["failed"]] == [GAMES[1]]
+    assert "TypeError" in printed["failed"][0]["reason"]
+    assert [game["game_id"] for game in _index_of(tmp_path)["games"]] == [GAMES[0], GAMES[2]]
+
+
+def test_a_failed_game_is_named_before_the_index_write_refuses(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The cap check can refuse the run after the export, so the log names a failed game first."""
+    store = _store(tmp_path, {GAMES[0]: "reconciled", GAMES[1]: None})
+    listing = tmp_path / "release.txt"
+    listing.write_text(_fillers(1000), encoding="utf-8")
+    args = [*_publish_args(store, tmp_path, "--all-games"), "--season", str(SEASON)]
+    args += ["--release-list", str(listing)]
+    assert cli.main(args) == 2
+    error = capsys.readouterr().err
+    assert f"game {GAMES[1]} failed: has no reconciliation status" in error
+    assert "One release holds at most" in error
+
+
 def test_a_run_that_publishes_no_game_writes_no_index(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

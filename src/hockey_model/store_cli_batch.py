@@ -13,7 +13,7 @@ release that holds no asset, so the list is also the count of the release.
 import argparse
 import os
 import re
-import sqlite3
+import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -213,14 +213,22 @@ def _export_all(conn, games: list[int], out_dir: Path) -> tuple[list[_Exported],
     One failed game does not stop the run. The caller uploads the files of the games that
     passed, writes the index once, and exits non-zero for the ones that failed. A damaged store
     row fails its own game, and the other games of the run still go up.
+
+    The catch is every exception, because the boundary is one game of a run that a person waits
+    for. A fault of the output directory is caught here too, and it fails each remaining game
+    with the same reason rather than losing the files of the games that are already written.
+
+    Each failure prints at once, because the index write can refuse the run after the export.
     """
     exported: list[_Exported] = []
     failed: list[_Failed] = []
     for game_id in games:
         try:
             exported.append(_export_one(conn, game_id, out_dir))
-        except (HockeyModelError, ValueError, sqlite3.Error) as exc:
-            failed.append(_Failed(game_id, _reason(exc, game_id)))
+        except Exception as exc:  # noqa: BLE001  # one game must not lose the others
+            reason = _reason(exc, game_id)
+            failed.append(_Failed(game_id, reason))
+            print(f"pbp-publish: game {game_id} failed: {reason}", file=sys.stderr)
     return exported, failed
 
 
