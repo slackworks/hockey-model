@@ -215,6 +215,17 @@ def test_the_games_file_publishes_the_games_that_it_names(
     assert printed["season"] == SEASON
 
 
+def test_a_games_file_line_that_starts_with_zero_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A leading zero passes the ten-digit shape and names a different game after int()."""
+    store = _store(tmp_path)
+    listing = tmp_path / "games.txt"
+    listing.write_text(f"{GAMES[0]}\n0123456789\n", encoding="utf-8")
+    assert cli.main(_publish_args(store, tmp_path, "--games-file", str(listing))) != 0
+    assert "line 2 is '0123456789', which starts with 0" in capsys.readouterr().err
+
+
 def test_a_games_file_line_that_is_not_a_game_id_names_itself(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

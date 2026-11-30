@@ -106,6 +106,12 @@ def _games_file(path: Path) -> list[int]:
                 f"pbp-publish: {path} line {number} is '{text}', which is not a ten-digit NHL "
                 "game id; put one game id on each line"
             )
+        if text.startswith("0"):
+            # Every NHL game id starts with the last digit of its season year, so 0 is no season.
+            raise HockeyModelError(
+                f"pbp-publish: {path} line {number} is '{text}', which starts with 0 and is not "
+                "an NHL game id; put the id as the release names it"
+            )
         games.append(int(text))
     if not games:
         raise HockeyModelError(
