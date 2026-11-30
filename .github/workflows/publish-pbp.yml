@@ -105,9 +105,11 @@ jobs:
           while read -r game; do
             uv run hockey-model store reconcile --game "$game"
           done < "$RUNNER_TEMP/games.txt"
-      # Only this step holds the release token, and the script gives it to the release calls alone.
+      # Only this step holds the release token, and the script gives it to the release calls
+      # alone. The script writes the index one time for the whole list, so the reserve of the
+      # group covers one index read-modify-write and not one for each game.
       # The sync above ran without it, and the frozen environment stops a build under the token.
-      - name: Publish each game
+      - name: Publish the games
         env:
           GH_TOKEN: ${{ secrets.PBP_RELEASE_TOKEN }}
           HOCKEY_MODEL_DB: ${{ runner.temp }}/hockey-model/store.db
@@ -116,8 +118,9 @@ jobs:
           PBP_ASSETS: ${{ runner.temp }}/pbp-assets
           UV_NO_SYNC: "1"
           UV_FROZEN: "1"
+        # One call for the whole list, so the index is a single write. A loop of one game per
+        # call would download, rewrite, and upload the index once per game, and the Actions
+        # shell stops at the first game that fails, which loses the games that follow it.
         run: |
-          while read -r game; do
-            bash scripts/publish-pbp.sh --db "$HOCKEY_MODEL_DB" --season "$SEASON" \
-              --game "$game" --assets "$PBP_ASSETS"
-          done < "$RUNNER_TEMP/games.txt"
+          bash scripts/publish-pbp.sh --db "$HOCKEY_MODEL_DB" --season "$SEASON" \
+            --games-file "$RUNNER_TEMP/games.txt" --assets "$PBP_ASSETS"
