@@ -8,6 +8,7 @@ Design: docs/design/pbp-shift-publish.md
 
 import json
 import sqlite3
+import sys
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
@@ -27,6 +28,10 @@ PUBLISHED_STATUSES = ("reconciled", "provisional")
 # The check list of a game that the store holds no status row for. It is not a failed check, so
 # an index tells that state apart from an incomplete reconciliation.
 NO_STATUS = "no_status"
+
+# The check list of a game whose status notes cannot be read. The game stays withheld, because
+# its reconciliation says nothing that the release can publish.
+UNREADABLE_NOTES = "unreadable_notes"
 
 EVENT_FIELDS = (
     "event_id",
@@ -317,8 +322,9 @@ def withheld_games(conn: sqlite3.Connection, season: int) -> list[tuple[int, tup
 def _failed_checks(row: dict[str, Any]) -> tuple[str, ...]:
     """Return the name of each check that a status row records as failed.
 
-    A notes value of the wrong shape names the game too, because a season holds too many games
-    for a message that does not.
+    A notes value of the wrong shape withholds the game under its own check name, because the
+    other games of the season still publish and the index needs a list that holds every game.
+    The game id goes to stderr, so the operator reconciles the game that the row names.
     """
     if row["status"] is None:
         return (NO_STATUS,)
@@ -326,8 +332,10 @@ def _failed_checks(row: dict[str, Any]) -> tuple[str, ...]:
         results = json.loads(row["notes"])
         failed = [entry["check"] for entry in results if not entry["passed"]]
     except (ValueError, TypeError, KeyError) as exc:
-        raise HockeyModelError(
+        print(
             f"pbp-export: game {row['game_id']} has status notes that are not a list of checks "
-            f"({exc}); run store reconcile"
-        ) from exc
+            f"({exc}); run store reconcile for that game",
+            file=sys.stderr,
+        )
+        return (UNREADABLE_NOTES,)
     return tuple(failed)
