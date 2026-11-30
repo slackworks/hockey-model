@@ -366,6 +366,31 @@ def test_a_listed_game_that_the_store_turns_incomplete_leaves_the_index(tmp_path
     ]
 
 
+def test_a_read_of_this_run_that_the_store_withholds_stays_out_of_the_index(tmp_path: Path) -> None:
+    """The store is the authority on a game that this run read as well as on a listed one.
+
+    The season run exports for minutes, and store reconcile writes in that time. A game that
+    turns ``incomplete`` after its export must not hold an entry and a withheld row at once.
+    """
+    other_events, other_shifts = _assets(tmp_path, OTHER_GAME)
+    _write(other_events, _events(OTHER_GAME, game_date="2026-01-10"))
+    _write(other_shifts, _shifts(OTHER_GAME, game_date="2026-01-10"))
+    other = _events(OTHER_GAME, game_date="2026-01-10")
+    store_withheld = _release(((GAME, ("situation",)),))
+    reads = [(_assets(tmp_path), _events(), CHECK), ((other_events, other_shifts), other, CHECK)]
+    result = add_games(None, reads, store_withheld)
+    assert [game["game_id"] for game in result["games"]] == [OTHER_GAME]
+    assert result["withheld"] == [{"game_id": GAME, "failed_checks": ["situation"]}]
+
+
+def test_an_index_whose_every_game_is_withheld_is_refused(tmp_path: Path) -> None:
+    """The index carries a date range, so it cannot hold no game at all."""
+    store_withheld = _release(((GAME, ("situation",)),))
+    with pytest.raises(HockeyModelError) as caught:
+        add_games(None, [(_assets(tmp_path), _events(), CHECK)], store_withheld)
+    assert "the store withholds every game" in str(caught.value)
+
+
 def test_a_listed_game_with_no_status_row_keeps_its_entry(tmp_path: Path) -> None:
     """A rebuild invalidation leaves ``no_status`` for a short time, and it must not churn.
 

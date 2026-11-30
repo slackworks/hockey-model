@@ -237,7 +237,7 @@ def add_games(
                 f"pbp-index: the index is for season {index['season']}, not {release.season}; "
                 "pass the index of the same release"
             )
-        games = _without_incomplete_reconciles(list(index["games"]), release)
+        games = list(index["games"])
     # A reconcile of a listed pair replaces its entry instead of adding a second one. The store
     # makes the status and its time again without changing the pair, and the index carries both,
     # so the entry of a listed read is the one record that can change. The sort below puts a
@@ -247,7 +247,10 @@ def add_games(
     for assets, events, checked in reads:
         key = (events["game_id"], events["pbp_obs"], events["shift_obs"])
         listed[key] = index_entry(events, *assets, checked)
-    games = list(listed.values())
+    # The filter runs after the merge, because the store moved past a read of this run too: the
+    # export loop of a season takes minutes, and store reconcile writes while it runs. A read
+    # whose game the store now withholds would otherwise hold an entry and a withheld row.
+    games = _without_incomplete_reconciles(list(listed.values()), release)
     # The release holds every asset that an earlier run uploaded, and some of them are not in the
     # index: a partial run, a lost index update, or a rebuilt read. So the count comes from the
     # release and not from the list that this command extends.
@@ -260,6 +263,12 @@ def add_games(
     games.sort(
         key=lambda game: (game["game_date"], game["game_id"], game["pbp_obs"], game["shift_obs"])
     )
+    if not games:
+        raise HockeyModelError(
+            "pbp-index: the store withholds every game that the index would list, so the index "
+            "has no game and no date range; run store reconcile for the games that it names in "
+            "the withheld list"
+        )
     dates = [game["game_date"] for game in games]
     published = {game["game_id"] for game in games}
     result = {
