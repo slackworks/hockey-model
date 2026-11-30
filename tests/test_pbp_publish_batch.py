@@ -331,6 +331,10 @@ def test_a_season_flag_that_names_another_season_is_refused(
             HockeyModelError("pbp-export: game 2025020799 has no reconciliation status"),
             "has no reconciliation status",
         ),
+        (
+            HockeyModelError("pbp-publish: cannot read the game list games.txt: gone"),
+            "cannot read the game list games.txt: gone",
+        ),
     ],
 )
 def test_a_failure_reason_names_the_game_once(exc: Exception, reason: str) -> None:

@@ -74,7 +74,9 @@ def _reason(exc: BaseException, game_id: int) -> str:
     if not isinstance(exc, HockeyModelError):
         first = message.splitlines()[0] if message else ""
         return f"{type(exc).__name__}: {first}" if first else type(exc).__name__
-    text = message.removeprefix("pbp-export: ")
+    text = message
+    for command in ("pbp-export: ", "pbp-index: ", "pbp-publish: "):
+        text = text.removeprefix(command)
     for prefix in (f"the store holds no game {game_id}", f"game {game_id} "):
         if text.startswith(prefix):
             text = text[len(prefix) :].lstrip("; ").strip()
