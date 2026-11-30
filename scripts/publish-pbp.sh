@@ -350,13 +350,20 @@ flush_log
 index="$assets/$index_name"
 # The index of an earlier game was the base of this one, so a run that wrote the same games and
 # the same withheld list has nothing to do: every asset of this run is up and listed. That is
-# the retry of a finished publish. Only the check time of the index differs then.
-if [[ -z "$failed_games" ]] && [[ -n "$existing" ]] && jq -e --slurp \
-  '(.[0].games == .[1].games) and (.[0].withheld == .[1].withheld)' "$index" "$existing" \
-  >/dev/null 2>&1; then
-  echo "publish-pbp: $tag already lists the games of this run. Nothing was uploaded." >&2
-  printf "%s\n" "$published"
-  exit "$publish_code"
+# the retry of a finished publish. Only the check time of the index differs then. A jq failure
+# is not "the two differ": it means one of the files cannot be read, and the upload must not go on.
+if [[ -z "$failed_games" ]] && [[ -n "$existing" ]]; then
+  if same="$(jq -r --slurp \
+    '(.[0].games == .[1].games) and (.[0].withheld == .[1].withheld)' "$index" "$existing")"; then
+    if [[ "$same" == "true" ]]; then
+      echo "publish-pbp: $tag already lists the games of this run. Nothing was uploaded." >&2
+      printf "%s\n" "$published"
+      exit "$publish_code"
+    fi
+  else
+    echo "publish-pbp: cannot compare $index with $index_name on $tag; jq's error is above. Nothing was uploaded to $tag." >&2
+    exit 1
+  fi
 fi
 
 # A new name is uploaded. A name that the release holds with the same bytes is skipped. A name
