@@ -57,13 +57,19 @@ jobs:
         run: |
           echo "::error::No store cache found for this branch. Run daily-prepare on main first." >&2
           exit 1
-      # The newest save wins, and every prepare job saves even when it fails or stops early, so
-      # the entry can hold a partial store. The run logs the key, so a bad publish names its
-      # store.
-      - name: Show the store that the run restored
+      # The newest save wins, and a prepare saves even when the backfill stops early. A store
+      # with no .backfilled marker is partial, and a reconcile of a partial store publishes
+      # provisional rows, so the run refuses it and names the key it read.
+      - name: Refuse a partial store
         env:
           STORE_KEY: ${{ steps.restore.outputs.cache-matched-key }}
-        run: echo "the store came from the cache entry $STORE_KEY"
+          STORE_MARKER: ${{ runner.temp }}/hockey-model/store.db.backfilled
+        run: |
+          if [[ ! -f "$STORE_MARKER" ]]; then
+            echo "::error::The cache entry $STORE_KEY holds no finished backfill. Run daily-prepare to completion first." >&2
+            exit 1
+          fi
+          echo "the store came from the cache entry $STORE_KEY"
       # The list is read once, and both steps below read the same file, so the games that a run
       # reconciles are the games that it publishes. A refused id stops the run before the store
       # changes and before the release changes. The season shape is checked here as well, so a

@@ -56,6 +56,15 @@ def test_the_reconcile_step_gets_no_token() -> None:
     assert "store reconcile --game" in reconcile
 
 
+def test_nothing_swallows_a_failed_reconcile() -> None:
+    """A run must stop on an unpublishable game, so no step may make its exit code zero."""
+    job = _job()
+    assert "|| true" not in job
+    assert "|| :" not in job
+    assert "continue-on-error" not in job
+    assert "if: always()" not in job
+
+
 def test_the_workflow_runs_reconcile_before_it_publishes() -> None:
     job = _job()
     assert "store reconcile" in job
@@ -82,11 +91,13 @@ def test_a_missing_store_cache_stops_the_run() -> None:
     assert text.index("Name a missing store cache") < text.index("Read the game ids")
 
 
-def test_the_run_names_the_cache_entry_that_it_restored() -> None:
-    """A partial store publishes provisional games, so the log must name the store it read."""
-    job = _job()
-    assert "steps.restore.outputs.cache-matched-key" in job
-    assert job.index("cache-matched-key }}") < job.index("store reconcile")
+def test_a_partial_store_stops_the_run_and_the_log_names_its_entry() -> None:
+    """A partial store publishes provisional games, so the run must refuse it and name it."""
+    step = _job().split("- name: Refuse a partial store", 1)[1].split("- name:", 1)[0]
+    assert "store.db.backfilled" in step
+    assert '-f "$STORE_MARKER"' in step
+    assert "cache-matched-key" in step
+    assert "store reconcile" not in step
 
 
 def test_an_empty_list_or_a_season_of_another_shape_stops_the_run() -> None:

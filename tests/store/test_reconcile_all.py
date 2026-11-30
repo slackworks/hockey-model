@@ -183,3 +183,19 @@ def test_a_named_game_that_turns_incomplete_exits_one(tmp_path: Path) -> None:
     assert code == 1
     assert isinstance(payload, dict)
     assert payload["incomplete"] == 1
+
+
+def test_a_run_over_every_game_reports_an_incomplete_game_and_exits_zero(tmp_path: Path) -> None:
+    """A game with bad inputs is not a fault of the run that found it."""
+    path = tmp_path / "cli.db"
+    store = connect(path)
+    add_game(store, GAME, START.isoformat(), home="EDM", away="LAK", score=(3, 4))
+    live = replace(parse_pbp(_load("pbp"), GAME), game_state="LIVE")
+    write_pbp(store, _obs(store, NHL_PBP, GAME), live)
+    write_shifts(store, _obs(store, NHL_SHIFTS, GAME), parse_shifts(_load("shifts"), GAME))
+    store.commit()
+    store.close()
+    payload, code = run_store_command(_args(path))
+    assert code == 0
+    assert isinstance(payload, dict)
+    assert payload["incomplete"] == 1

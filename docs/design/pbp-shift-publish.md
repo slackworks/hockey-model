@@ -147,7 +147,8 @@ The reconcile of a named game is the check that every game of the list is publis
 A run over every game reports its counts and exits 0, because a game with bad inputs is not a fault of the run that found it.
 
 Every prepare job saves the store even when it fails or stops early, and the restore takes the newest save.
-The run logs the key of the cache entry that it read, so a publish of a partial store names that store.
+A store with no `.backfilled` marker is partial, and a reconcile of a partial store publishes `provisional` rows.
+The run therefore refuses a store that has no marker, and it names the cache entry that it read.
 The season shape and a non-empty list are checked before the restore, so a typo stops the run at once.
 
 The release token comes from the `PBP_RELEASE_TOKEN` secret, and it is set on the publish step alone.

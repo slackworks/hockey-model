@@ -83,6 +83,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- `store reconcile --game` exits 1 for a named game that it skips or that it reads to `incomplete`, not only for a failure (#391). A named game is a game that the caller wants to use, and an incomplete one has no publishable rows. A run over every game still reports its counts and exits 0. [fix:store]
 - A confirmation run now scores only games that start after the latest `data_cutoff` of any registered confirmation or consumer record, and it refuses a cohort that holds a game at or before that day (#333). The spend rule of #38 named the games of a confirmation look, and a consumer look reads the same games. [feat:experiments]
 - Run the mutation workflow in six shards with a 75-minute step limit, sized from the CI durations of runs 45941517476 and 45949049995 (#293). The four shards of the old table did not fit the 25-minute limit: the mutants take about 40,000 s in all, and `experiments.models` alone takes about 39 minutes in one run. A manual run takes an optional `step_minutes` input, a whole number from 1 to 345 that `scripts/mutation-limits.sh` checks in the gate job. The measured times are in `docs/design/mutation-shard-times.md`.
 - A fit with no `--through-season` records the newest season that holds a final game, not the season that holds today. The old cutoff named a season whose games the fit never read, so `result.training` marked the first games of that season in sample. [fix:model]
