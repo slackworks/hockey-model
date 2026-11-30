@@ -264,6 +264,61 @@ def test_the_index_lists_every_game_in_its_date_order(
     assert (index["first_game_date"], index["last_game_date"]) == (keys[0][0], keys[-1][0])
 
 
+@settings(max_examples=20, deadline=None)
+@given(
+    st.lists(
+        st.tuples(
+            st.integers(10**9, 9999999999),
+            st.integers(1, 100000),
+            st.integers(1, 100000),
+        ),
+        min_size=1,
+        max_size=5,
+        unique_by=lambda read: read[0],
+    )
+)
+def test_a_second_run_of_the_same_reads_writes_the_same_entries(
+    tmp_path_factory: pytest.TempPathFactory, reads: list[tuple[int, int, int]]
+) -> None:
+    """A retry of a finished run rebuilds the same entries, so the index does not drift."""
+    tmp_path = tmp_path_factory.mktemp("replay")
+    release = _release()
+    first: dict[str, Any] | None = None
+    second: dict[str, Any] | None = None
+    for game_id, pbp, shift in reads:
+        assets = _assets(tmp_path, game_id, (pbp, shift))
+        events = _events(game_id, pbp_obs=pbp, shift_obs=shift)
+        one: list[tuple[tuple[Path, Path], dict[str, Any], Checked]] = [(assets, events, CHECK)]
+        first = add_games(first, one, release)
+        second = add_games(second, one, release)
+    assert first is not None and second is not None
+    assert first == second
+
+
+@settings(max_examples=20, deadline=None)
+@given(
+    st.lists(
+        st.tuples(st.integers(10**9, 9999999999), st.sampled_from(["incomplete", "no_status"])),
+        max_size=4,
+        unique_by=lambda item: item[0],
+    )
+)
+def test_a_withheld_game_never_holds_an_entry(
+    tmp_path_factory: pytest.TempPathFactory, withheld: list[tuple[int, str]]
+) -> None:
+    """The two lists of the index are disjoint, so a consumer counts each game one time."""
+    tmp_path = tmp_path_factory.mktemp("withheld")
+    checks = tuple(
+        (game_id, ("no_status",) if reason == "no_status" else ("situation",))
+        for game_id, reason in withheld
+    )
+    release = _release(checks)
+    index = add_games(None, [(_assets(tmp_path), _events(), CHECK)], release)
+    published = {game["game_id"] for game in index["games"]}
+    held = {game["game_id"] for game in index["withheld"]}
+    assert published & held == set()
+
+
 def test_a_second_game_adds_its_entry_and_keeps_the_first(tmp_path: Path) -> None:
     """A rebuild adds an asset, so the index of the release is a read-modify-write."""
     first = add_games(None, [(_assets(tmp_path), _events(), CHECK)], RELEASE)
