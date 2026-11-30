@@ -672,13 +672,19 @@ def test_publish_adds_a_whole_season_to_the_release_of_an_earlier_game(
 
 
 def test_a_failed_game_keeps_the_games_that_the_run_published(fakes: Path, tmp_path: Path) -> None:
-    """The upload carries the games that passed and the index, and the run exits non-zero."""
+    """The upload carries the games that passed and the index, and the run exits non-zero.
+
+    The run names the games, because ``--all-games`` selects only the games that the season can
+    publish: a game with no reconciliation status is withheld there, not failed.
+    """
     games = (GAME, GAME + 1, GAME + 2)
     _season_store(tmp_path, games)
     connection = connect(tmp_path / "store.db")
     connection.execute("DELETE FROM event_status WHERE game_id = ?", (GAME + 1,))
     connection.commit()
     connection.close()
+    listing = tmp_path / "games.txt"
+    listing.write_text("".join(f"{game}\n" for game in games), encoding="utf-8")
     result = _run(
         "publish-pbp.sh",
         _env(fakes, tmp_path),
@@ -686,7 +692,8 @@ def test_a_failed_game_keeps_the_games_that_the_run_published(fakes: Path, tmp_p
         str(tmp_path / "store.db"),
         "--season",
         str(SEASON),
-        "--all-games",
+        "--games-file",
+        str(listing),
         "--assets",
         str(tmp_path / "assets"),
     )
