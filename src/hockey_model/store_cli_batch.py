@@ -82,8 +82,20 @@ def _reason(exc: BaseException, game_id: int) -> str:
     return text
 
 
-def _parse_lines(path: Path, lines: list[str]) -> list[int]:
-    """Return the game ids of ``lines``, and refuse a line that is not one."""
+def _games_file(path: Path) -> list[int]:
+    """Return the game ids of a file that holds one id per line.
+
+    A blank line and a line that starts with ``#`` are skipped, so a file that lists the games
+    of a season can carry a heading. A line that is not a ten-digit game id names itself, so
+    the reader fixes that line instead of guessing which line the run dropped.
+    """
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError) as exc:
+        raise HockeyModelError(
+            f"pbp-publish: cannot read the game list {path}: {exc}; pass the path of a file "
+            "that holds one NHL game id per line"
+        ) from exc
     games: list[int] = []
     for number, line in enumerate(lines, start=1):
         text = line.strip()
@@ -100,23 +112,6 @@ def _parse_lines(path: Path, lines: list[str]) -> list[int]:
             f"pbp-publish: {path} holds no game id; put one game id on each line"
         )
     return games
-
-
-def _games_file(path: Path) -> list[int]:
-    """Return the game ids of a file that holds one id per line.
-
-    A blank line and a line that starts with ``#`` are skipped, so a file that lists the games
-    of a season can carry a heading. A line that is not a ten-digit game id names itself, so
-    the reader fixes that line instead of guessing which line the run dropped.
-    """
-    try:
-        lines = path.read_text(encoding="utf-8").splitlines()
-    except (OSError, UnicodeDecodeError) as exc:
-        raise HockeyModelError(
-            f"pbp-publish: cannot read the game list {path}: {exc}; pass the path of a file "
-            "that holds one NHL game id per line"
-        ) from exc
-    return _parse_lines(path, lines)
 
 
 def _season_games(conn, season: int) -> list[int]:
