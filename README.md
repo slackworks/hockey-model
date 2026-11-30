@@ -419,7 +419,8 @@ An `as_of` earlier than the game does not clear the marker, because the fit stil
 A consumer that needs play-by-play and shift data reads the assets of the release tagged `pbp-SEASON`, such as `pbp-20252026`, and not the store.
 The files are a contract.
 Three JSON Schemas describe them, and they ship in the wheel: `src/hockey_model/pbp_events.schema.json`, `src/hockey_model/pbp_shifts.schema.json`, and `src/hockey_model/pbp_index.schema.json`.
-`pbp-export` checks each asset against its schema, and `pbp-index` checks it again, before `scripts/publish-pbp.sh` uploads it.
+`pbp-publish` checks each asset against its schema before `scripts/publish-pbp.sh` uploads it.
+`pbp-export` and `pbp-index` check the same two files, one game at a time.
 [docs/design/pbp-shift-publish.md](docs/design/pbp-shift-publish.md) says when `schema_version` changes, and why the file name carries the read.
 
 | Asset | What it holds |
@@ -431,6 +432,11 @@ Three JSON Schemas describe them, and they ship in the wheel: `src/hockey_model/
 `PBP_OBS` and `SHIFT_OBS` are the two observation ids of one reconciliation.
 A published asset is never replaced: a later reconciliation of the same game writes a new name, so a consumer finds both reads and keeps the one it wants.
 A game with a status of `reconciled` or `provisional` is published, and its index entry records which one.
+
+`scripts/publish-pbp.sh` publishes one game, a list of games, or a whole season in one run.
+`--game` names one game, `--games-file` names a file of game ids, and `--all-games` names every game of `--season`.
+The run writes the index once, at its end, and the index holds the entry of every game that the run published.
+A game that the store cannot publish does not stop the run: the run names it, publishes the other games, and exits non-zero.
 
 A consumer lists the index, filters on `game_date`, and downloads the `file` and `shifts_file` of each entry.
 The index entry carries the date range as `first_game_date` and `last_game_date`, and the sha256 of both files.
