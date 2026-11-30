@@ -1,0 +1,115 @@
+# Publishes named games of the play-by-play and shift dataset to the release pbp-SEASON (#391).
+#
+# The index of the release is a read-modify-write of one asset. Two publishes of different games
+# that run at once both read one index, each adds its own game, and the second upload loses the
+# entry of the first with no error. The group hockey-model-pbp-SEASON runs one publish at a time
+# for each season, and docs/design/pbp-shift-publish.md records it as a must.
+#
+# A run restores the store that daily-prepare saved on main, reconciles each named game, and
+# publishes it. The store is not saved again, because the next prepare reconciles the game anyway.
+#
+# The release token comes from the PBP_RELEASE_TOKEN secret. The secret must hold a token with
+# Contents write on this repository. The token is set on the publish step alone, and that step runs
+# scripts/publish-pbp.sh. The script reads the token once, unsets it, and gives it to each release
+# call by itself, so no package command sees it. The reconcile step runs package code, and it gets
+# no token.
+#
+# GitHub keeps one waiting run for a group, and a newer waiting run replaces the older one. A
+# publish that waits behind another is therefore dropped, and it shows as cancelled in the list of
+# runs. Dispatch one run at a time for a season. A run that is dropped costs nothing else: a game
+# that a failed or dropped run skipped is published by the next run of that game.
+#
+# A whole season does not go through this workflow today. The input names one game, or a short
+# list, and the script publishes one game per call. One call that adds every named game to the
+# index once is #393.
+#
+# The first real publish also waits on the redistribution answer in docs/design/pbp-shift-publish.md.
+name: publish-pbp
+
+on:
+  workflow_dispatch:
+    inputs:
+      season:
+        description: "Season of the release, such as 20252026. It names the release and the index."
+        type: string
+        required: true
+      games:
+        description: "NHL game ids to publish, separated by spaces or commas."
+        type: string
+        required: true
+
+permissions: {}
+
+# One publish at a time for each season, and a publish is never cancelled: a run that a newer
+# run replaces is dropped, so the newer run must wait its turn instead.
+concurrency:
+  group: hockey-model-pbp-${{ inputs.season }}
+  cancel-in-progress: false
+
+jobs:
+  publish-the-named-games:
+    runs-on: ubuntu-latest
+    # A restore of the store takes minutes, and a short list of games adds a few more. The limit
+    # stops a hung run from holding the season group until GitHub's own 6-hour limit.
+    timeout-minutes: 30
+    permissions:
+      # The checkout reads the repository. The release calls use the secret, not this token.
+      contents: read
+    env:
+      SEASON: ${{ inputs.season }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - run: uv sync --locked
+      # The store comes from the prepare run that saved it last. A key of this run never matches,
+      # so restore-keys finds the newest save, and a re-run reads the store again.
+      - id: restore
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/hockey-model
+          key: hockey-model-store-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            hockey-model-store-
+      - name: Name a missing store cache
+        if: steps.restore.outputs.cache-matched-key == ''
+        run: |
+          echo "::error::No store cache found for this branch. Run daily-prepare on main first." >&2
+          exit 1
+      # The list is read once, and both steps below read the same file, so the games that a run
+      # reconciles are the games that it publishes. A refused id stops the run before the store
+      # changes and before the release changes.
+      - name: Read the game ids
+        env:
+          GAMES: ${{ inputs.games }}
+        run: bash scripts/pbp-games.sh --input "$GAMES" > "$RUNNER_TEMP/games.txt"
+      # No token here: store reconcile is package code, and it needs no credential. Every game is
+      # reconciled before the first upload, so a game that cannot reconcile stops the run before
+      # the release changes.
+      - name: Reconcile each game
+        env:
+          HOCKEY_MODEL_DB: ${{ runner.temp }}/hockey-model/store.db
+        run: |
+          # The cache holds the store that the newest prepare saved, which is at the schema of
+          # that run. An upgrade after a schema change keeps the reconcile off a stale store.
+          uv run hockey-model store upgrade
+          while read -r game; do
+            uv run hockey-model store reconcile --game "$game"
+          done < "$RUNNER_TEMP/games.txt"
+      # Only this step holds the release token, and the script gives it to the release calls alone.
+      # The sync above ran without it, and the frozen environment stops a build under the token.
+      - name: Publish each game
+        env:
+          GH_TOKEN: ${{ secrets.PBP_RELEASE_TOKEN }}
+          HOCKEY_MODEL_DB: ${{ runner.temp }}/hockey-model/store.db
+          # A private directory of the job. The schema check and the upload read the same files,
+          # and no other process writes here, so the check binds the bytes that the upload sends.
+          PBP_ASSETS: ${{ runner.temp }}/pbp-assets
+          UV_NO_SYNC: "1"
+          UV_FROZEN: "1"
+        run: |
+          while read -r game; do
+            bash scripts/publish-pbp.sh --db "$HOCKEY_MODEL_DB" --season "$SEASON" \
+              --game "$game" --assets "$PBP_ASSETS"
+          done < "$RUNNER_TEMP/games.txt"

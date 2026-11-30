@@ -130,8 +130,30 @@ Both runs report success, and the asset of the first game stays on the release w
 
 GitHub offers no compare-and-swap upload, so the rule holds only while one publish runs per season.
 The concurrency group is the control, and it is a must.
-No workflow ships that group yet: the group takes effect when a workflow calls `scripts/publish-pbp.sh`.
-That workflow is a requirement of the first publish.
+
+### The publish workflow
+
+`.github/workflows/publish-pbp.yml` holds the group (#391).
+It runs on a manual dispatch that names a season and one game, or a short list of games.
+The group is `hockey-model-pbp-<season>`, and `cancel-in-progress` is false.
+It is on the workflow and not on a job, so no second job of a run starts beside the publish.
+
+The run restores the store that the newest prepare run saved on main, reconciles each named game, and then publishes each one.
+`scripts/pbp-games.sh` reads the input once, and the reconcile step and the publish step both read its list, so a run publishes the games that it reconciled.
+The store is not saved again: the next prepare reconciles the game anyway.
+
+The release token comes from the `PBP_RELEASE_TOKEN` secret, and it is set on the publish step alone.
+The reconcile step runs package code and carries no token.
+
+GitHub keeps one waiting job for a group, and a newer waiting job replaces the older one.
+A publish that waits behind another is therefore dropped, and it shows as cancelled in the list of runs.
+Dispatch one run at a time for a season.
+Nothing else is lost: a game that a dropped run never published is published by the next run that names it.
+
+A whole season does not go through this workflow today.
+`scripts/publish-pbp.sh` publishes one game per call, so a season publish is one call for each game, and each call re-reads and re-uploads the index.
+One call that adds every named game to the index once is #393.
+The asset cap of a full season is #388.
 
 ### The trust boundary
 
