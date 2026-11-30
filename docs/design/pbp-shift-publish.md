@@ -142,6 +142,14 @@ The run restores the store that the newest prepare run saved on main, reconciles
 `scripts/pbp-games.sh` reads the input once, and the reconcile step and the publish step both read its list, so a run publishes the games that it reconciled.
 The store is not saved again: the next prepare reconciles the game anyway.
 
+The reconcile of a named game is the check that every game of the list is publishable.
+`store reconcile --game` exits 1 for a game that it skips or that it reads to `incomplete`, so one unpublishable game stops the run before the first upload.
+A run over every game reports its counts and exits 0, because a game with bad inputs is not a fault of the run that found it.
+
+Every prepare job saves the store even when it fails or stops early, and the restore takes the newest save.
+The run logs the key of the cache entry that it read, so a publish of a partial store names that store.
+The season shape and a non-empty list are checked before the restore, so a typo stops the run at once.
+
 The release token comes from the `PBP_RELEASE_TOKEN` secret, and it is set on the publish step alone.
 The reconcile step runs package code and carries no token.
 
