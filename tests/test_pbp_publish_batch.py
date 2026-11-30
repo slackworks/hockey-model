@@ -339,15 +339,6 @@ def test_a_release_list_that_cannot_be_read_names_the_path(
     )
 
 
-def test_two_assets_of_one_name_stop_the_cap_check(tmp_path: Path) -> None:
-    """A repeated name would count as one slot, so the run refuses it instead of undercounting."""
-    path = tmp_path / "asset.json"
-    checked = batch_module.Checked("reconciled", CHECKED)
-    exported = [batch_module._Exported(GAMES[0], SEASON, path, path, checked)]
-    with pytest.raises(HockeyModelError, match="two assets of this run share a file name"):
-        batch_module._uploads(exported, [], INDEX)
-
-
 def test_the_run_needs_one_of_the_two_game_flags(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

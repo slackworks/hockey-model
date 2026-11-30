@@ -14,13 +14,14 @@ from typing import Any
 
 from hockey_model.pbp_export import PUBLISHED_STATUSES, export_game, withheld_games
 from hockey_model.pbp_index import (
-    ASSETS_PER_READ,
     Checked,
     Release,
     asset_paths,
     check_events,
     check_shifts,
     read_json_object,
+    release_names,
+    uploads_of,
     write_index,
     write_json,
 )
@@ -119,20 +120,20 @@ def pbp_index_command(args: argparse.Namespace) -> tuple[object, int]:
     """
     season = _season(args.events, args.season)
     payload: dict[str, Any] = read_json_object(args.events, "pbp-index", "events asset")
+    names = release_names(args.release_list)
+    uploads = uploads_of([args.events.name, args.shifts.name], names, args.out.name)
     conn = connect(Path(args.db).expanduser() if args.db else db_path_from_env(os.environ))
     try:
-        release = release_of(conn, season, args.release_assets, args.release_uploads)
+        release = release_of(conn, season, len(names), uploads)
         checked = checked_of(conn, payload["game_id"], payload["pbp_obs"], payload["shift_obs"])
     finally:
         conn.close()
-    count, file_name = write_index(
-        [((args.events, args.shifts), checked)], release, args.existing, args.out
-    )
+    count = write_index([((args.events, args.shifts), checked)], release, args.existing, args.out)
     return {
         "out": str(args.out),
         "season": release.season,
         "games": count,
-        "file": file_name,
+        "file": args.out.name,
         "withheld": len(release.withheld),
     }, 0
 
@@ -166,18 +167,12 @@ def add_pbp_commands(add_parser) -> None:
     index.add_argument("--shifts", type=Path, required=True, metavar="PATH")
     index.add_argument("--existing", type=Path, default=None, metavar="PATH")
     index.add_argument(
-        "--release-assets",
-        type=int,
-        default=0,
-        metavar="COUNT",
-        help="the number of assets that the release already holds; the cap check uses it",
-    )
-    index.add_argument(
-        "--release-uploads",
-        type=int,
-        default=ASSETS_PER_READ + 1,
-        metavar="COUNT",
-        help="the number of assets that this run adds, the index included in a release that"
-        " holds none; the cap check uses it",
+        "--release-list",
+        type=Path,
+        default=None,
+        metavar="PATH",
+        help="a file of the asset names of the release, one name per line; the command counts"
+        " the assets of the release and the assets that this run adds. A missing path means a"
+        " release that holds no asset",
     )
     index.add_argument("--out", type=Path, required=True, metavar="PATH")

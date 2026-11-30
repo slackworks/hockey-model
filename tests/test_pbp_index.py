@@ -437,10 +437,10 @@ def test_the_index_that_lands_on_disk_is_the_index_that_was_built(
     )
 
 
-def test_write_index_names_the_added_file_and_the_game_count(tmp_path: Path) -> None:
+def test_write_index_returns_the_count_of_listed_games(tmp_path: Path) -> None:
     out = tmp_path / "index-pbp-20252026.json"
     events, shifts = _assets(tmp_path)
-    assert write_index([((events, shifts), CHECK)], RELEASE, None, out) == (1, events.name)
+    assert write_index([((events, shifts), CHECK)], RELEASE, None, out) == 1
     assert json.loads(out.read_text(encoding="utf-8"))["games"][0]["file"] == events.name
 
 
@@ -451,7 +451,7 @@ def test_write_index_adds_to_an_existing_index(tmp_path: Path) -> None:
     second_events, second_shifts = _assets(tmp_path, OTHER_GAME)
     _write(second_events, _events(OTHER_GAME, game_date="2026-01-10"))
     _write(second_shifts, _shifts(OTHER_GAME, game_date="2026-01-10"))
-    assert write_index([((second_events, second_shifts), CHECK)], RELEASE, out, out)[0] == 2
+    assert write_index([((second_events, second_shifts), CHECK)], RELEASE, out, out) == 2
 
 
 def test_write_index_refuses_an_index_that_is_not_json(tmp_path: Path) -> None:
@@ -610,7 +610,7 @@ def test_the_index_command_writes_the_index_of_the_season(
     printed = json.loads(capsys.readouterr().out)
     assert (printed["games"], printed["file"], printed["withheld"]) == (
         1,
-        assets[0].name,
+        out.name,
         1,
     )
     index = json.loads(out.read_text(encoding="utf-8"))
@@ -671,15 +671,19 @@ def test_the_index_command_refuses_a_read_whose_status_it_does_not_publish(
     assert not out.exists()
 
 
-def test_the_index_command_counts_three_uploads_by_default(
+def test_the_index_command_counts_three_uploads_from_the_release_list(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A hand run names no counts, and a release with no index takes the index as a third asset."""
+    """A hand run reads the release list, and a release with no index takes it as a third asset."""
     assets = _assets(tmp_path)
     out = tmp_path / "index-pbp-20252026.json"
+    listing = tmp_path / "release.txt"
+    held = MAX_RELEASE_ASSETS - 2
+    names = "".join(f"filler-{number}.zip\n" for number in range(held))
+    listing.write_text(names, encoding="utf-8")
     args = _index_args(_store(tmp_path), assets, out)
-    args += ["--release-assets", str(MAX_RELEASE_ASSETS - 2)]
+    args += ["--release-list", str(listing)]
     assert cli.main(args) != 0
     err = capsys.readouterr().err
-    assert f"holds {MAX_RELEASE_ASSETS - 2} assets, and this run adds 3" in err
+    assert f"holds {held} assets, and this run adds 3" in err
     assert not out.exists()

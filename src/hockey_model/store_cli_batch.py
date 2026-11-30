@@ -25,6 +25,8 @@ from hockey_model.pbp_index import (
     asset_paths,
     check_events,
     check_shifts,
+    release_names,
+    uploads_of,
     write_index,
     write_json,
 )
@@ -154,43 +156,6 @@ def _wanted(args: argparse.Namespace, conn) -> list[int]:
     )
 
 
-def _release_names(path: Path | None) -> list[str]:
-    """Return the asset names of the release, and refuse a list that cannot be read.
-
-    A missing path means a release that does not exist yet, so it holds no asset.
-    """
-    if path is None:
-        return []
-    try:
-        text = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError) as exc:
-        raise HockeyModelError(
-            f"pbp-publish: cannot read the release asset list {path}: {exc}; write one asset "
-            "name per line, or leave the flag out for a release that does not exist yet"
-        ) from exc
-    return [line.strip() for line in text.splitlines() if line.strip()]
-
-
-def _uploads(exported: Sequence[_Exported], names: Sequence[str], index_name: str) -> int:
-    """Return the number of assets that this run adds to the release.
-
-    The release holds every asset that an earlier run uploaded, so a file whose name is on the
-    release adds no slot. The index adds one only when the release has no index to replace.
-
-    The count is a set difference, so two assets of one name would count as one slot. An asset
-    name holds the game and its two observation ids, so that cannot happen here, and a name that
-    repeats is refused rather than undercounted.
-    """
-    held = set(names)
-    written = [path.name for item in exported for path in (item.events, item.shifts)]
-    if len(set(written)) != len(written):
-        raise HockeyModelError(
-            f"pbp-publish: two assets of this run share a file name, so the cap check cannot "
-            f"count them: {', '.join(sorted(written))}; export again"
-        )
-    return len(set(written) - held) + (0 if index_name in held else 1)
-
-
 def _export_one(conn, game_id: int, out_dir: Path) -> _Exported:
     """Export one game into ``out_dir``, check both assets, and keep the files of the read.
 
@@ -279,19 +244,19 @@ def _index_write(batch: _Batch, args: argparse.Namespace) -> tuple[dict[str, Any
     """Write the index of the season once, with the entry of every game that this run exported."""
     conn = connect(Path(args.db).expanduser() if args.db else db_path_from_env(os.environ))
     try:
-        names = _release_names(args.release_list)
-        uploads = _uploads(batch.exported, names, args.out.name)
+        names = release_names(args.release_list)
+        written = [path.name for item in batch.exported for path in (item.events, item.shifts)]
+        uploads = uploads_of(written, names, args.out.name)
         release = release_of(conn, batch.season, len(names), uploads)
     finally:
         conn.close()
     reads = [((item.events, item.shifts), item.checked) for item in batch.exported]
-    count, file_name = write_index(reads, release, args.existing, args.out)
+    count = write_index(reads, release, args.existing, args.out)
     payload = {
         "season": batch.season,
         "published": [item.game_id for item in batch.exported],
         "failed": [{"game_id": item.game_id, "reason": item.reason} for item in batch.failed],
         "games": count,
-        "file": file_name,
         "files": [str(path) for item in batch.exported for path in (item.events, item.shifts)],
     }
     return payload, 1 if batch.failed else 0

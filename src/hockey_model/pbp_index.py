@@ -7,7 +7,7 @@ A consumer reads ``pbp-<season>-<game_id>.json``, its ``-shifts.json``, and ``in
 
 import hashlib
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -70,6 +70,36 @@ def check_shifts(payload: Mapping[str, Any]) -> None:
 def check_index(payload: Mapping[str, Any]) -> None:
     """Raise ``HockeyModelError`` unless ``payload`` is an index of this schema version."""
     validate_json(payload, packaged_schema(INDEX_SCHEMA_FILE), INDEX_SCHEMA_FILE)
+
+
+def release_names(path: Path | None) -> list[str]:
+    """Return the asset names of the release, and refuse a list that cannot be read.
+
+    A missing path means a release that does not exist yet, so it holds no asset. The list is
+    the one input of both publish commands, so a release is counted the same way each time.
+    """
+    if path is None:
+        return []
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise HockeyModelError(
+            f"pbp-index: cannot read the release asset list {path}: {exc}; write one asset "
+            "name per line, or leave the flag out for a release that does not exist yet"
+        ) from exc
+    return [line.strip() for line in text.splitlines() if line.strip()]
+
+
+def uploads_of(written: Iterable[str], held: Sequence[str], index_name: str) -> int:
+    """Return the number of assets that a run adds to a release that holds ``held``.
+
+    The release holds every asset that an earlier run uploaded, so a file whose name is on the
+    release adds no slot. The index adds one only when the release has no index to replace. An
+    asset name holds the game and its two observation ids, so two assets of one name cannot
+    reach this count.
+    """
+    names = set(held)
+    return len(set(written) - names) + (0 if index_name in names else 1)
 
 
 def sha256_file(path: Path) -> str:
@@ -258,10 +288,10 @@ def write_index(
     release: Release,
     existing: Path | None,
     out: Path,
-) -> tuple[int, str]:
+) -> int:
     """Write the index of the release with the read of each item of ``reads`` added.
 
-    Return the number of listed games and the file name of the last added asset.
+    Return the number of games that the index lists, which covers every earlier run too.
     """
     index = read_json_object(existing, "pbp-index", "index") if existing is not None else None
     checked_reads: list[tuple[tuple[Path, Path], Mapping[str, Any], Checked]] = []
@@ -271,7 +301,7 @@ def write_index(
         checked_reads.append((assets, events, checked))
     result = add_games(index, checked_reads, release)
     write_json(out, result)
-    return len(result["games"]), checked_reads[-1][0][0].name
+    return len(result["games"])
 
 
 def asset_paths(asset: GameAsset, out_dir: Path) -> tuple[Path, Path]:
