@@ -83,13 +83,19 @@ def games_missing_events(run: RefreshRun, source: str) -> list[int]:
 
 
 def read_events(
-    run: RefreshRun, source: str, game_ids: Sequence[int], *, settled: bool = False
+    run: RefreshRun,
+    source: str,
+    game_ids: Sequence[int],
+    *,
+    settled: bool = False,
+    spent: Callable[[], bool] = lambda: False,
 ) -> None:
     """Read ``source`` for each game in ``game_ids``. Each game is its own unit.
 
     The read stops after three failed units in a row, and when the time budget is spent. A game
     whose last read failed a day ago or less is left for the next refresh. ``settled`` is True
-    for games that ended long ago, so an empty feed counts toward a known gap.
+    for games that ended long ago, so an empty feed counts toward a known gap. ``spent`` is
+    another budget that stops the read, as ``must_stop`` says.
     """
     kind = _KINDS[source]
     url_of = kind.url
@@ -97,7 +103,7 @@ def read_events(
     failures = 0
     gapped = waiting = 0
     for index, game_id in enumerate(game_ids):
-        if must_stop(run, source, failures, len(game_ids) - index):
+        if must_stop(run, source, failures, len(game_ids) - index, spent):
             note_skips(run, source, gapped, waiting)
             return
         url = url_of(game_id)

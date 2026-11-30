@@ -38,6 +38,15 @@ def _add_refresh(parser: argparse.ArgumentParser) -> None:
         " backfill_complete false and the next run continues it",
     )
     parser.add_argument(
+        "--events-budget-seconds",
+        type=int,
+        default=None,
+        metavar="N",
+        help="a plain refresh reads the play-by-play and the shift chart of the older games"
+        " newest first, and stops after N seconds; the next run reads more. Separate from"
+        " --budget-seconds, which stops a backfill",
+    )
+    parser.add_argument(
         "--starters-only",
         action="store_true",
         help="read only the schedule, the goalie sources, and the injuries",

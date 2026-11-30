@@ -74,11 +74,18 @@ def event_unit(
     )
 
 
-def must_stop(run: RefreshRun, source: str, failures: int, left: int) -> bool:
+def must_stop(
+    run: RefreshRun,
+    source: str,
+    failures: int,
+    left: int,
+    spent: Callable[[], bool] = lambda: False,
+) -> bool:
     """Return True, and note why, when a read of ``source`` must stop before the next game.
 
     The read stops after ``MAX_UNIT_FAILURES`` failed units in a row, and when the time budget
-    is spent. ``left`` is the count of games not tried.
+    is spent. ``left`` is the count of games not tried. ``spent`` is another budget that stops
+    the read, such as the event backlog budget of a plain refresh (#392).
     """
     if failures >= MAX_UNIT_FAILURES:
         run.stop(f"{source}: stopped after {failures} failed reads; {left} not tried")
@@ -86,5 +93,9 @@ def must_stop(run: RefreshRun, source: str, failures: int, left: int) -> bool:
     if run.out_of_time():
         run.stop(f"{source}: stopped, because the time ran out; {left} not tried")
         run.timed_out = True
+        return True
+    if spent():
+        run.stop(f"{source}: stopped, because the event backlog budget ran out; {left} not tried")
+        run.events_timed_out = True
         return True
     return False

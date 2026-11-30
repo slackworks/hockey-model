@@ -60,7 +60,7 @@ def test_a_skip_keeps_the_files_of_the_day(fakes: Path, tmp_path: Path) -> None:
 def test_a_skip_still_runs_the_refresh(fakes: Path, tmp_path: Path) -> None:
     _prepare_day(tmp_path)
     _run("daily-prepare.sh", _prepare_env(fakes, tmp_path), "--date", DAY)
-    assert "uv run hockey-model refresh" in _calls(tmp_path)
+    assert "uv run hockey-model refresh --events-budget-seconds 120" in _calls(tmp_path)
 
 
 def test_force_rebuilds_a_prepared_day(fakes: Path, tmp_path: Path) -> None:

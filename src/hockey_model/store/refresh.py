@@ -48,6 +48,7 @@ def refresh(
     backfill_from: date | None = None,
     clock: Callable[[], datetime] | None = None,
     budget: timedelta | None = None,
+    events_budget: timedelta | None = None,
     reread_moneypuck: bool = False,
     retry_skipped: bool = False,
 ) -> RefreshReport:
@@ -56,10 +57,12 @@ def refresh(
     Each source runs even when an earlier one failed. A failed unit of work writes nothing.
     ``clock`` stamps each read with its own fetch time. Without it, every read gets ``now``.
     ``budget`` is how long the NHL steps may read, counted from ``now``. A backfill that
-    spends it stops, and the report says the backfill is not complete. ``retry_skipped`` reads
-    the units that earlier reads left as known gaps, once more.
+    spends it stops, and the report says the backfill is not complete. ``events_budget`` is how
+    long a plain refresh may read the event backlog. The backlog step counts it from its own
+    start, so the model inputs before it do not spend it (#392). ``retry_skipped`` reads the
+    units that earlier reads left as known gaps, once more.
     """
-    if budget is not None and clock is None:
+    if (budget is not None or events_budget is not None) and clock is None:
         raise ValueError("refresh: a budget needs a clock; pass clock to count the time spent")
     deadline = None if budget is None else now + budget
     run = RefreshRun(
@@ -71,6 +74,7 @@ def refresh(
         deadline,
         reread_moneypuck=reread_moneypuck,
         retry_skipped=retry_skipped,
+        events_budget=events_budget,
     )
     return _run(run, _STEPS)
 

@@ -258,6 +258,22 @@ def test_cli_refresh_rejects_a_budget_without_a_backfill(
     assert "--budget-seconds needs --backfill-from" in capsys.readouterr().err
 
 
+def test_cli_refresh_rejects_an_events_budget_below_one(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    monkeypatch.setenv("HOCKEY_MODEL_DB", str(tmp_path / "store.db"))
+    assert cli.main(["refresh", "--events-budget-seconds", "0"]) == 2
+    assert "--events-budget-seconds is 0" in capsys.readouterr().err
+
+
+def test_cli_refresh_rejects_an_events_budget_with_starters_only(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    monkeypatch.setenv("HOCKEY_MODEL_DB", str(tmp_path / "store.db"))
+    assert cli.main(["refresh", "--starters-only", "--events-budget-seconds", "60"]) == 2
+    assert "reads no event backlog" in capsys.readouterr().err
+
+
 # A fit refuses a feature imputed in more than the limit of rows. The first game of each team
 # has no earlier form or rest, so the store needs enough games and form for every game.
 STORE_GAMES = 43

@@ -2,6 +2,7 @@
 
 import copy
 import json
+import logging
 import sqlite3
 import tempfile
 from collections.abc import Iterator
@@ -15,6 +16,7 @@ from hypothesis import strategies as st
 from refresh_support import NOW, FakeClient, fixture, minute_clock
 from seeding import add_game
 
+from hockey_model import progress
 from hockey_model.game_day import game_day_of
 from hockey_model.sources.errors import SourceError
 from hockey_model.sources.espn_events import scoreboard_url
@@ -23,7 +25,7 @@ from hockey_model.sources.nhl_events import pbp_url
 from hockey_model.sources.nhl_shifts import shifts_url
 from hockey_model.sources.sportsbettr_plays import IMPORT_PARSER
 from hockey_model.store import refresh_event_backfill as module
-from hockey_model.store.db import connect
+from hockey_model.store.db import StoreError, connect
 from hockey_model.store.refresh import refresh
 from hockey_model.store.refresh_context import RefreshRun
 from hockey_model.store.refresh_event_backfill import (
@@ -127,11 +129,12 @@ def test_the_newest_games_are_read_first(conn: sqlite3.Connection) -> None:
 
 
 def test_a_game_from_before_the_first_day_is_left_alone(conn: sqlite3.Connection) -> None:
+    """The count excludes a game from before --backfill-from, so zero means zero (#392)."""
     _game(conn, 2013020001, datetime(2013, 10, 1, tzinfo=UTC), season=20132014)
     client = FakeClient()
     run = _run(conn, client)
     assert client.urls == []
-    assert run.events_unread == {NHL_PBP: 1, NHL_SHIFTS: 1}
+    assert run.events_unread == {NHL_PBP: 0, NHL_SHIFTS: 0}
 
 
 def _empty_pbp(game_id: int) -> dict[str, bytes | Exception]:
@@ -275,17 +278,19 @@ def test_the_report_counts_the_older_games_that_stay_without_a_read(
 
 
 def test_the_first_day_is_an_eastern_game_day(conn: sqlite3.Connection) -> None:
-    # 22:00 on 30 September and 21:00 on 1 October in Eastern time.
+    # 22:00 on 30 September and 21:00 on 1 October in Eastern time. The first game is before
+    # the floor of the dataset, so neither the reads nor the count hold it (#392).
     _game(conn, 2014020001, datetime(2014, 10, 1, 2, 0, tzinfo=UTC), season=20142015)
     _game(conn, 2014020002, datetime(2014, 10, 2, 1, 0, tzinfo=UTC), season=20142015)
     client = FakeClient()
     run = _run(conn, client)
     asked = [url for url in client.urls if "play-by-play" in url]
     assert asked == [pbp_url(2014020002)]
-    assert run.events_unread == {NHL_PBP: 1, NHL_SHIFTS: 1}
+    assert run.events_unread == {NHL_PBP: 0, NHL_SHIFTS: 0}
 
 
 def test_a_plain_refresh_counts_and_does_not_add_a_note(conn: sqlite3.Connection) -> None:
+    """A plain refresh without an event budget counts the backlog and reads none of it."""
     _game(conn, 2024020500, OLD)
     run = _run(conn, FakeClient(), backfill=False)
     assert run.events_unread == {NHL_PBP: 1, NHL_SHIFTS: 1}
@@ -656,3 +661,200 @@ def test_a_spent_budget_names_the_seasons_of_the_sample_that_it_did_not_try(
     event_backfill(run)
     assert any("2 season(s) not tried" in note for note in run.notes)
     assert run.timed_out
+
+
+# --- the event backlog of a plain refresh (#392) -------------------------------
+
+
+def _event_run(
+    conn: sqlite3.Connection,
+    client: FakeClient,
+    *,
+    seconds: int | None = 600,
+    now: datetime = NOW,
+) -> RefreshRun:
+    """Return a plain refresh run with an event budget of ``seconds``, or with none.
+
+    The clock ticks one minute for each call, as ``minute_clock`` does, so a budget of a few
+    minutes stops the read after a few games.
+    """
+    run = RefreshRun(
+        conn,
+        client,
+        now,
+        None,
+        clock=minute_clock(now),
+        events_budget=None if seconds is None else timedelta(seconds=seconds),
+    )
+    event_backfill(run)
+    return run
+
+
+def test_a_plain_refresh_with_a_budget_reads_an_older_game_of_a_backfilled_store(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    """A store with the backfilled marker still reads its backlog when a budget is set (#392).
+
+    The daily prepare writes the marker and then runs a plain refresh, so the store here holds
+    the marker too. Before #392 that refresh only counted the game, so the count never fell.
+    """
+    marker = tmp_path / "store.db.backfilled"
+    marker.write_text("", encoding="utf-8")
+    _game(conn, 2024020500, OLD)
+    client = FakeClient()
+    report = refresh(
+        conn,
+        client,
+        now=NOW,
+        backfill_from=None,
+        clock=minute_clock(),
+        events_budget=timedelta(minutes=10),
+    )
+    assert marker.exists()
+    assert {pbp_url(2024020500), shifts_url(2024020500)} <= set(client.urls)
+    # A game with a good read of both sources leaves the count, so the read wrote the rows.
+    assert report.events_unread == {NHL_PBP: 0, NHL_SHIFTS: 0}
+
+
+def test_a_plain_refresh_without_a_budget_reads_no_event_of_the_backlog(
+    conn: sqlite3.Connection,
+) -> None:
+    """The read needs its own budget, so a plain refresh of the model inputs reads nothing old."""
+    _game(conn, 2024020500, OLD)
+    client = FakeClient()
+    _event_run(conn, client, seconds=None)
+    assert client.urls == []
+
+
+def test_the_backlog_reads_the_newest_game_first(conn: sqlite3.Connection) -> None:
+    _game(conn, 2024020400, OLDER)
+    _game(conn, 2024020500, OLD)
+    client = FakeClient()
+    _event_run(conn, client)
+    asked = [url for url in client.urls if "play-by-play" in url]
+    assert asked == [pbp_url(2024020500), pbp_url(2024020400)]
+
+
+def test_the_backlog_budget_stops_the_read_and_names_the_rest(conn: sqlite3.Connection) -> None:
+    _game(conn, 2024020300, OLDER - timedelta(days=60))
+    _game(conn, 2024020400, OLDER)
+    _game(conn, 2024020500, OLD)
+    client = FakeClient()
+    run = _event_run(conn, client, seconds=120)
+    # The clock ticks one minute for each game, so a budget of two minutes reads one game.
+    assert [url for url in client.urls if "play-by-play" in url] == [pbp_url(2024020500)]
+    assert run.events_timed_out
+    assert any("event backlog budget ran out; 2 not tried" in note for note in run.notes)
+    assert run.events_unread == {NHL_PBP: 2, NHL_SHIFTS: 3}
+
+
+def test_the_backlog_budget_does_not_make_the_backfill_incomplete(
+    conn: sqlite3.Connection,
+) -> None:
+    """A report day that stops its backlog read is not a backfill that stopped early."""
+    _game(conn, 2024020400, OLDER)
+    _game(conn, 2024020500, OLD)
+    run = _event_run(conn, FakeClient(), seconds=120)
+    assert run.timed_out is False
+    assert run.backfill_complete is None
+
+
+def test_the_second_source_finds_no_budget_and_reads_nothing(conn: sqlite3.Connection) -> None:
+    """One budget covers both sources, so the shift chart waits for the next run (#392)."""
+    _game(conn, 2024020400, OLDER)
+    _game(conn, 2024020500, OLD)
+    client = FakeClient()
+    run = _event_run(conn, client, seconds=120)
+    assert [url for url in client.urls if "shift" in url] == []
+    assert run.events_unread == {NHL_PBP: 1, NHL_SHIFTS: 2}
+
+
+def test_the_year_of_the_newest_unread_game_names_the_read(conn: sqlite3.Connection) -> None:
+    """A run says which year of the backlog it works on, so a reader can follow the advance."""
+    _game(conn, 2024020500, datetime(2024, 11, 1, 23, 0, tzinfo=UTC), season=20242025)
+    run = _event_run(conn, FakeClient())
+    assert run.events_year == 20242025
+
+
+def test_the_year_comes_from_the_game_day_of_the_newest_game(conn: sqlite3.Connection) -> None:
+    """The season of a game comes from its Eastern game day, as the rest of the store says.
+
+    The game starts at 22:00 Eastern on 31 August, which is 1 September in UTC. The season opens
+    in September, so the game day falls in the season that closed, and the UTC date does not.
+    """
+    _game(conn, 2025020500, datetime(2025, 9, 1, 2, 0, tzinfo=UTC), season=20242025)
+    run = _event_run(conn, FakeClient())
+    assert run.events_year == 20242025
+
+
+def test_a_later_run_reaches_the_year_below_the_newest(conn: sqlite3.Connection) -> None:
+    """The year falls with the count, because the read leaves the newest year behind it."""
+    later = NOW + timedelta(days=5)
+    _game(conn, 2024020400, datetime(2024, 11, 1, 23, 0, tzinfo=UTC), season=20242025)
+    _game(conn, 2023020400, datetime(2023, 11, 1, 23, 0, tzinfo=UTC), season=20232024)
+    first = _event_run(conn, FakeClient(), seconds=None, now=later)
+    assert first.events_unread == {NHL_PBP: 2, NHL_SHIFTS: 2}
+    # A budget of two minutes reads one game of the first source, because the clock ticks one
+    # minute for each read. The next run reads the rest, from the newest game down.
+    second = _event_run(conn, FakeClient(), seconds=120, now=later)
+    assert second.events_timed_out is True
+    assert second.events_year == 20242025
+    assert second.events_unread == {NHL_PBP: 1, NHL_SHIFTS: 2}
+    third = _event_run(conn, FakeClient(), now=later)
+    assert third.events_year == 20232024
+    fourth = _event_run(conn, FakeClient(), now=later)
+    assert fourth.events_year is None
+    assert fourth.events_unread == {NHL_PBP: 0, NHL_SHIFTS: 0}
+
+
+def test_an_empty_backlog_names_no_year(conn: sqlite3.Connection) -> None:
+    """A store with nothing left to read says no year, because the read did not run."""
+    run = _event_run(conn, FakeClient())
+    assert run.events_year is None
+
+
+def test_the_report_names_the_year_and_the_event_stop(conn: sqlite3.Connection) -> None:
+    _game(conn, 2024020500, datetime(2024, 11, 1, 23, 0, tzinfo=UTC), season=20242025)
+    report = refresh(
+        conn,
+        FakeClient(),
+        now=NOW,
+        clock=minute_clock(),
+        events_budget=timedelta(minutes=10),
+    )
+    payload = _report_json(report)
+    assert payload["events_year"] == 20242025
+    assert payload["events_timed_out"] is False
+    assert payload["events_unread"] == {NHL_PBP: 0, NHL_SHIFTS: 0}
+
+
+def test_the_progress_line_names_the_year_that_the_backlog_read_takes(
+    conn: sqlite3.Connection,
+) -> None:
+    """The log of the refresh names the year, so an operator reads the advance of the backlog."""
+    _game(conn, 2024020500, datetime(2024, 11, 1, 23, 0, tzinfo=UTC), season=20242025)
+    lines: list[str] = []
+
+    class _Lines(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            lines.append(record.getMessage())
+
+    handler = _Lines()
+    progress.LOGGER.addHandler(handler)
+    level = progress.LOGGER.level
+    progress.LOGGER.setLevel(logging.INFO)
+    try:
+        _event_run(conn, FakeClient())
+    finally:
+        progress.LOGGER.removeHandler(handler)
+        progress.LOGGER.setLevel(level)
+    assert "progress refresh nhl_pbp[year-20242025] start elapsed=0.0s done=0/1" in lines
+
+
+def test_a_game_that_leaves_the_store_during_the_read_stops_with_its_reason(
+    conn: sqlite3.Connection,
+) -> None:
+    """The year of a game comes from its stored row, so a row that vanished stops the run."""
+    run = RefreshRun(conn, FakeClient(), NOW, None)
+    with pytest.raises(StoreError, match="left latest_final_games"):
+        module._season_at(run, 2024029999)

@@ -5,7 +5,7 @@ from collections import Counter
 from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from hockey_model import progress
 from hockey_model.sources.errors import SourceError
@@ -78,11 +78,17 @@ class RefreshReport:
     # True when the time budget stopped a step. It says why the backfill is not complete, so a
     # caller does not blame the budget for a source failure that stopped the run first.
     timed_out: bool = False
-    # For each event source, the count of final games older than the window of a plain refresh
-    # that have no good read after this run (#369). An empty dict means that the count was not
-    # made. The count sets no first day, so it holds a final game before --backfill-from, which
-    # the backfill never reads: the count reaches zero only when those games gain a read.
+    # True when the event backlog budget of a plain refresh stopped a read of an event source.
+    # It is separate from ``timed_out``, because that field says why a backfill is not complete.
+    events_timed_out: bool = False
+    # For each event source, the count of final games from ``EVENT_FIRST_DAY`` on, older than the
+    # window of a plain refresh, that have no good read after this run (#369, #392). An empty dict
+    # means that the count was not made. A game from before ``EVENT_FIRST_DAY`` is not counted,
+    # because the backfill never reads it, so the count reaches zero.
     events_unread: Mapping[str, int] = field(default_factory=dict)
+    # The season of the newest game that the event backlog read of a plain refresh tried, as
+    # ``YYYYYYYY``. None means that the read did not run, so the report names no year.
+    events_year: int | None = None
 
 
 @dataclass
@@ -95,6 +101,13 @@ class RefreshRun:
     backfill_from: date | None = None
     clock: Callable[[], datetime] | None = None
     deadline: datetime | None = None
+    # The seconds that a plain refresh may spend on the event backlog. It is separate from
+    # ``deadline``, which stops a backfill, so a report day keeps the model inputs and spends a
+    # small budget of its own on the backlog (#392).
+    events_budget: timedelta | None = None
+    # The end of the time that the event backlog may use. It starts when the backlog step starts,
+    # so the model inputs that run before it do not spend it.
+    events_deadline: datetime | None = None
     backfill_complete: bool | None = None
     written: Counter[str] = field(default_factory=Counter)
     errors: list[HockeyModelError] = field(default_factory=list)
@@ -107,6 +120,9 @@ class RefreshRun:
     # True once a step stopped because the time budget ran out. It is the only reason that
     # makes a stopped backfill a budget stall, so a source failure is never blamed on the budget.
     timed_out: bool = False
+    # True once a read of an event source stopped because the event budget of a plain refresh ran
+    # out. See ``RefreshReport.events_timed_out``.
+    events_timed_out: bool = False
     # The count of reads that found an event feed not published yet. A read of that kind is
     # no failure, so a loop that counts failures compares this count before and after a unit.
     unpublished: int = 0
@@ -116,6 +132,8 @@ class RefreshRun:
     last_stamp: datetime | None = None
     # See ``RefreshReport.events_unread``.
     events_unread: dict[str, int] = field(default_factory=dict)
+    # See ``RefreshReport.events_year``.
+    events_year: int | None = None
 
     def stamp(self) -> datetime:
         """Return the time to store with a read: the clock when one is set, else ``now``."""
@@ -162,6 +180,17 @@ class RefreshRun:
     def out_of_time(self) -> bool:
         """Return True once the time budget of this refresh is spent."""
         return self.deadline is not None and self.stamp() >= self.deadline
+
+    def start_events_budget(self) -> None:
+        """Start the budget of the event backlog, so the steps before it do not spend it."""
+        # The clock is read once, because a refresh with no clock stores ``now`` on every read.
+        started = self.stamp()
+        if self.events_budget is not None:
+            self.events_deadline = started + self.events_budget
+
+    def out_of_events_time(self) -> bool:
+        """Return True once a plain refresh has spent its budget for the event backlog."""
+        return self.events_deadline is not None and self.stamp() >= self.events_deadline
 
     def skipped(self, source: str) -> frozenset[str]:
         """Return the URLs of ``source`` that this refresh skips as known gaps."""
@@ -272,5 +301,7 @@ class RefreshRun:
             tuple(self.credits),
             self.backfill_complete,
             self.timed_out,
+            self.events_timed_out,
             dict(self.events_unread),
+            self.events_year,
         )

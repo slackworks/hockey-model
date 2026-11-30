@@ -21,7 +21,9 @@ import sqlite3
 from datetime import date, timedelta
 
 from hockey_model.game_day import game_day_of, game_day_window
+from hockey_model.game_model.seasons import season_of
 from hockey_model.sources.nhl import GameRow
+from hockey_model.store.db import StoreError
 from hockey_model.store.reads import game_row
 from hockey_model.store.refresh_context import MAX_UNIT_FAILURES, RefreshRun
 from hockey_model.store.refresh_espn import EspnRead, espn_read, read_games
@@ -33,6 +35,9 @@ from hockey_model.store.refresh_events import (
 from hockey_model.store.source_reads import ESPN_SUMMARY, NHL_PBP, NHL_SHIFTS
 from hockey_model.store.timestamps import iso_utc, parse_iso_utc
 
+# The first day that the event backfill reads. A game from an earlier day is outside the dataset,
+# so the count of unread games starts here and can reach zero (#392).
+EVENT_FIRST_DAY = date(2014, 10, 1)
 # The games of a season whose ESPN summary the backfill reads.
 SAMPLE_SIZE = 150
 REGULAR_SEASON = 2
@@ -54,9 +59,14 @@ def unread_before_window(run: RefreshRun, source: str, first_day: date | None) -
     """Return the older final games with no good read of ``source``, newest first.
 
     A game is older when it started before the window of a plain refresh, and on the Eastern game
-    day ``first_day`` or later. ``first_day`` None sets no lower bound.
+    day ``first_day`` or later. ``first_day`` None means ``EVENT_FIRST_DAY``: a game from before
+    that day is outside the dataset, so no run reads it and no count includes it.
     """
-    first = "" if first_day is None else iso_utc(game_day_window(first_day)[0])
+    return _unread(run, source, EVENT_FIRST_DAY if first_day is None else first_day)
+
+
+def _unread(run: RefreshRun, source: str, first_day: date) -> list[int]:
+    first = iso_utc(game_day_window(first_day)[0])
     rows = run.conn.execute(
         "SELECT g.game_id FROM latest_final_games g"
         " WHERE g.start_utc >= :first AND g.start_utc < :window"
@@ -225,11 +235,43 @@ def _read_samples(run: RefreshRun, first_day: date) -> None:
     state.finish()
 
 
+def _season_at(run: RefreshRun, game_id: int) -> int:
+    """Return the season of one stored final game, from the game day that it started."""
+    row = run.conn.execute(
+        "SELECT start_utc FROM latest_final_games WHERE game_id = ?", (game_id,)
+    ).fetchone()
+    if row is None:
+        raise StoreError(
+            f"event backlog: game {game_id} left latest_final_games during the run; "
+            "run the refresh again"
+        )
+    return season_of(game_day_of(parse_iso_utc(row[0])))
+
+
+def _read_backlog(run: RefreshRun) -> None:
+    """Read a slice of the event backlog inside the event budget of a plain refresh (#392).
+
+    The reads go newest first, so a run advances the newest year of the backlog and a later run
+    reaches the year below it. The newest unread game names the year in the progress step and in
+    ``events_year``, so a run says which year it worked on. One budget covers both sources, so a
+    run that spends it on the play-by-play leaves the shift chart for the next run.
+    """
+    for source in (NHL_PBP, NHL_SHIFTS):
+        waiting = unread_before_window(run, source, None)
+        if waiting and run.events_year is None:
+            run.events_year = _season_at(run, waiting[0])
+        label = "backlog" if run.events_year is None else f"year-{run.events_year}"
+        with run.step(source, label, len(waiting)):
+            read_events(run, source, waiting, settled=True, spent=run.out_of_events_time)
+
+
 def event_backfill(run: RefreshRun) -> None:
     """Read the older games with no good read, then the ESPN sample, and count what is left.
 
-    A plain refresh only counts. The count never makes the backfill incomplete: a game with a
-    feed that is empty for good would then hold the daily prepare at exit 75 for ever.
+    A backfill reads the whole backlog from its first day. A plain refresh reads a slice of it,
+    newest first, inside the event budget, so the count falls without a backfill run (#392).
+    Neither read makes the backfill incomplete: a game with a feed that is empty for good would
+    then hold the daily prepare at exit 75 for ever.
     """
     first_day = run.backfill_from
     if first_day is not None:
@@ -238,6 +280,13 @@ def event_backfill(run: RefreshRun) -> None:
             with run.step(source, "backfill", len(waiting)):
                 read_events(run, source, waiting, settled=True)
         _read_samples(run, first_day)
+    elif run.events_budget is not None:
+        run.start_events_budget()
+        _read_backlog(run)
+    # The count excludes the games before the first day of this run, so a game that no run reads
+    # does not hold the count above zero. A plain refresh has no first day of its own, so it
+    # counts from the first day of the dataset (#392).
     run.events_unread = {
-        source: len(unread_before_window(run, source, None)) for source in (NHL_PBP, NHL_SHIFTS)
+        source: len(unread_before_window(run, source, first_day))
+        for source in (NHL_PBP, NHL_SHIFTS)
     }
