@@ -24,7 +24,9 @@
 # older days wait. The message names --budget-seconds: raise BACKFILL_BUDGET_S. A run
 # after the marker reads a slice of the event backlog, newest first, inside its own budget
 # (EVENTS_BUDGET_S, default 120), so the count of unread events falls without a backfill
-# run. The log names the year that the slice reads. The backtest files and a prepared-DATE
+# run. A value of 0 in either budget variable leaves its flag off: EVENTS_BUDGET_S=0 reads no
+# backlog game, and BACKFILL_BUDGET_S=0 gives the backfill no budget at all. The log names the
+# year that the slice reads. The backtest files and a prepared-DATE
 # marker go next to the store, where daily-report.sh finds them. The backtest and the fit build
 # their feature rows one season at a time in up to BACKTEST_WORKERS processes (default 4, the
 # cores of a GitHub runner), and the output does not change with the count. Any failed step
@@ -137,9 +139,14 @@ if [[ ! -f "$marker" ]]; then
 else
   # A plain refresh reads a slice of the event backlog by itself, newest first, so the backlog
   # falls without a backfill run (#392). The budget is small and separate, because the model
-  # inputs come first and the event data waits for a report day.
-  run_step refresh uv run hockey-model refresh \
-    --events-budget-seconds "${EVENTS_BUDGET_S:-120}"
+  # inputs come first and the event data waits for a report day. A budget of 0 leaves the flag
+  # off, and the refresh then reads no backlog game.
+  events_budget="${EVENTS_BUDGET_S:-120}"
+  refresh_args=(refresh)
+  if [[ "$events_budget" != 0 ]]; then
+    refresh_args+=(--events-budget-seconds "$events_budget")
+  fi
+  run_step refresh uv run hockey-model "${refresh_args[@]}"
 fi
 
 # A day is complete when its marker and a backtest file with a live_features list of names
