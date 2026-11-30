@@ -287,12 +287,17 @@ if [[ -n "$existing_assets" ]]; then
 fi
 
 # A game that the store cannot publish exits 1 after the command writes the index of the games
-# that it did publish, so the payload is read either way and the upload goes on.
+# that it did publish, so the payload is read either way and the upload goes on. An exit 2 is a
+# refusal, and a refusal prints no payload, so there is nothing to read and nothing to upload.
 publish_code=0
 if published="$(uv run hockey-model pbp-publish "${publish_args[@]}")"; then
   publish_code=0
 else
   publish_code=$?
+fi
+if [[ "$publish_code" != "0" ]] && [[ -z "$published" ]]; then
+  echo "publish-pbp: the run refused this command with exit $publish_code; its error is above. Nothing was uploaded to $tag." >&2
+  exit 1
 fi
 if ! games="$(jq -er '.games | select(type == "number")' <<<"$published")"; then
   echo "publish-pbp: the run printed no game count; it printed: $published. Nothing was uploaded to $tag." >&2
