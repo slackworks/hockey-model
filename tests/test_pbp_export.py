@@ -14,6 +14,7 @@ from seeding import add_game
 
 from hockey_model.pbp_export import (
     SCHEMA_VERSION,
+    UNREADABLE_NOTES,
     _read,
     asset_name,
     export_game,
@@ -249,21 +250,18 @@ def test_a_game_with_no_status_is_withheld_as_no_status(conn: sqlite3.Connection
     assert withheld_games(conn, 20252026) == [(GAME, ("no_status",))]
 
 
-def test_a_status_whose_notes_are_not_json_is_refused(conn: sqlite3.Connection) -> None:
-    conn.execute("UPDATE event_status SET status = 'incomplete', notes = 'not json'")
-    with pytest.raises(HockeyModelError, match=f"game {GAME} has status notes"):
-        withheld_games(conn, 20252026)
-
-
-def test_a_status_whose_notes_hold_no_check_results_is_refused(
-    conn: sqlite3.Connection,
+@pytest.mark.parametrize("notes", ["not json", '{"a": 1}'])
+def test_a_status_whose_notes_are_not_a_check_list_is_named_and_withheld(
+    conn: sqlite3.Connection, capsys: pytest.CaptureFixture[str], notes: str
 ) -> None:
-    """A season holds too many games for a message that names no game, so the row names it."""
-    conn.execute("UPDATE event_status SET status = 'incomplete', notes = '{\"a\": 1}'")
-    with pytest.raises(
-        HockeyModelError, match=rf"game {GAME} has status notes .*; run store reconcile"
-    ):
-        withheld_games(conn, 20252026)
+    """A bad notes row withholds its own game, and the other games of the season still publish.
+
+    The season is listed for the index, so the row cannot stop the run; the game goes under its
+    own check name and the log names it, so the operator reconciles that game.
+    """
+    conn.execute("UPDATE event_status SET status = 'incomplete', notes = ?", (notes,))
+    assert withheld_games(conn, 20252026) == [(GAME, (UNREADABLE_NOTES,))]
+    assert f"game {GAME} has status notes" in capsys.readouterr().err
 
 
 def test_no_game_of_another_season_is_listed(conn: sqlite3.Connection) -> None:

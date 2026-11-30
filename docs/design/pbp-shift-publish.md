@@ -101,17 +101,21 @@ Three schema files sit beside the code, as `daily_report.schema.json` does:
 A new optional field does not raise it.
 The rules are those of `docs/design/report-contract.md`.
 
-`hockey-model pbp-index` validates each asset against its schema and writes the index.
-A failed check stops the run before any upload, and it names the schema and the JSON path.
+`hockey-model pbp-publish` validates each asset against its schema before any upload, and it names the schema and the JSON path of an invalid asset.
+The older `pbp-export` and `pbp-index` commands check the same two files, one game at a time.
 
 ## Where the check runs
 
-1. `pbp-export` writes the asset of one game and checks it against the schema. An invalid asset exits non-zero and leaves no file.
-2. `pbp-index` checks each asset again and writes the index. It reads the index that is already on the release, adds the new entry, and replaces the entry of a listed pair whose newest check changed. It is the same read-modify-write that `report-index` does.
+1. `pbp-publish` exports every game of the run, one at a time. Each asset is checked against its schema in the same call. An invalid asset leaves no file, the game is named, and the run keeps the other games.
+2. `pbp-publish` then writes the index one time, for every game that it exported. It checks each asset again, reads the index that is already on the release, adds the new entries, and replaces the entry of a listed pair whose newest check changed. It is the same read-modify-write that `report-index` does.
 3. `scripts/publish-pbp.sh` uploads an asset only when the release does not already hold it. A file with the same name and other bytes stops the run, which `publish-release.sh` already does for the wheel.
 
+One run names its games in one way: `--all-games` for every game of `--season`, `--games-file` for a list of game ids, or `--game` for one id.
+The index is written once, at the end of the run, and it holds the entry of every game that the run published.
+A game that the store cannot publish does not stop the run. The run names it in its log, publishes the other games, and exits non-zero.
+
 The season comes from the store, which names it for every game.
-`--season` on `pbp-index` is a check, and the command refuses a value that names another season.
+`--season` is a check, and the command refuses a value that names another season.
 `scripts/publish-pbp.sh` still takes `--season`, because it names the release tag and the index file before it opens the store.
 
 ### The concurrency window
@@ -213,10 +217,12 @@ A regular season holds about 1,300 games and a season with playoffs about 1,400.
 A full season at two assets per game would pass the cap, so one release is not enough for every game of a season.
 A partial season stays inside the cap, so the first publish does.
 
-`pbp-index` refuses a write that would pass the cap, and it names the fix.
+`pbp-publish` refuses a write that would pass the cap, and it names the fix.
 The check counts the assets that the release holds plus the assets that the run adds.
 The count of the release already holds its index, so a run that replaces the index adds no asset for it.
-`scripts/publish-pbp.sh` counts a name only when the release lacks it, so a run that only replaces a listed entry adds nothing and fits at the cap.
+The command names each file that it wrote, and `scripts/publish-pbp.sh` passes it the asset names of the release.
+The command then counts a name only when the release lacks it, so a run that only replaces a listed entry adds nothing and fits at the cap.
+A run of many games counts the whole run, so one check covers every asset that it adds.
 The split is a follow-up and not a decision of this design.
 A shard of a season, such as a month, is the first option.
 A second release per season is the other, and it changes the tag, which a consumer reads from the index.
@@ -235,7 +241,7 @@ This is a blocker for the first publish, and not for the code.
 | Criterion | Where it is met |
 | --- | --- |
 | A consumer lists and downloads assets for a date range without parsing file names | the index carries `game_date` for each asset |
-| Each asset validates against its published schema | `pbp-export` and `pbp-index` validate before the upload |
+| Each asset validates against its published schema | `pbp-publish` validates each asset before the upload |
 | A revised play keeps both versions, with their observation times | `(event_id, obs_id)` on every row, `source_fetched_at`, and one asset per read |
 | The README documents the assets with one example row | the "The published play-by-play dataset" section of `README.md` |
 

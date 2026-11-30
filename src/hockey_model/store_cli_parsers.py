@@ -5,6 +5,7 @@ from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 
+from hockey_model.store_cli_batch import add_batch_command
 from hockey_model.store_cli_pbp import add_pbp_commands
 from hockey_model.store_group import add_store_group
 
@@ -257,3 +258,4 @@ def add_store_commands(add_parser: Callable[..., argparse.ArgumentParser]) -> No
         )
     )
     add_pbp_commands(add_parser)
+    add_batch_command(add_parser)

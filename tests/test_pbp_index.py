@@ -20,7 +20,7 @@ from hockey_model.pbp_index import (
     MAX_RELEASE_ASSETS,
     Checked,
     Release,
-    add_game,
+    add_games,
     asset_paths,
     check_index,
     index_entry,
@@ -183,7 +183,7 @@ def test_a_renamed_asset_is_refused(tmp_path: Path) -> None:
     renamed = shifts.rename(tmp_path / "shifts.json")
     with pytest.raises(HockeyModelError, match=f"rename it to {shifts.name}"):
         write_index(
-            (events, renamed), RELEASE, None, tmp_path / "index-pbp-20252026.json", checked=CHECK
+            [((events, renamed), CHECK)], RELEASE, None, tmp_path / "index-pbp-20252026.json"
         )
 
 
@@ -212,16 +212,23 @@ def test_a_pair_of_one_read_is_refused_when_its_shifts_file_is_renamed(
     renamed = shifts.rename(tmp_path / "shifts.json")
     with pytest.raises(HockeyModelError, match=f"rename it to {shifts.name}"):
         write_index(
-            (events, renamed), RELEASE, None, tmp_path / "index-pbp-20252026.json", checked=CHECK
+            [((events, renamed), CHECK)], RELEASE, None, tmp_path / "index-pbp-20252026.json"
         )
 
 
 def test_the_index_of_one_game_holds_the_date_range_and_the_withheld_games(tmp_path: Path) -> None:
     events, shifts = _assets(tmp_path)
-    index = add_game(None, (events, shifts), _events(), RELEASE, checked=CHECK)
+    index = add_games(None, [((events, shifts), _events(), CHECK)], RELEASE)
     check_index(index)
     assert (index["first_game_date"], index["last_game_date"]) == ("2026-01-09", "2026-01-09")
     assert index["withheld"] == [{"game_id": 2025020711, "failed_checks": ["situation"]}]
+
+
+def test_a_run_with_no_game_read_is_refused(tmp_path: Path) -> None:
+    """The index takes its whole list from the run, so a run with no read has no entry to add."""
+    with pytest.raises(HockeyModelError, match="the run names no game read to add"):
+        write_index([], RELEASE, None, tmp_path / "index-pbp-20252026.json")
+    assert not (tmp_path / "index-pbp-20252026.json").exists()
 
 
 @settings(max_examples=20, deadline=None)
@@ -249,32 +256,77 @@ def test_the_index_lists_every_game_in_its_date_order(
         fields = {"game_date": day.isoformat()}
         _write(events, _events(game_id, pbp_obs=obs[0], shift_obs=obs[1], **fields))
         _write(shifts, _shifts(game_id, pbp_obs=obs[0], shift_obs=obs[1], **fields))
-        index = add_game(
-            index,
-            (events, shifts),
-            _events(game_id, pbp_obs=obs[0], **fields),
-            release,
-            checked=CHECK,
-        )
+        read = ((events, shifts), _events(game_id, pbp_obs=obs[0], **fields), CHECK)
+        index = add_games(index, [read], release)
     assert index is not None
     keys = [(game["game_date"], game["game_id"]) for game in index["games"]]
     assert keys == sorted(keys)
     assert (index["first_game_date"], index["last_game_date"]) == (keys[0][0], keys[-1][0])
 
 
+@settings(max_examples=20, deadline=None)
+@given(
+    st.lists(
+        st.tuples(
+            st.integers(10**9, 9999999999),
+            st.integers(1, 100000),
+            st.integers(1, 100000),
+        ),
+        min_size=1,
+        max_size=5,
+        unique_by=lambda read: read[0],
+    )
+)
+def test_a_second_run_of_the_same_reads_writes_the_same_entries(
+    tmp_path_factory: pytest.TempPathFactory, reads: list[tuple[int, int, int]]
+) -> None:
+    """A retry of a finished run rebuilds the same entries, so the index does not drift."""
+    tmp_path = tmp_path_factory.mktemp("replay")
+    release = _release()
+    first: dict[str, Any] | None = None
+    second: dict[str, Any] | None = None
+    for game_id, pbp, shift in reads:
+        assets = _assets(tmp_path, game_id, (pbp, shift))
+        events = _events(game_id, pbp_obs=pbp, shift_obs=shift)
+        one: list[tuple[tuple[Path, Path], dict[str, Any], Checked]] = [(assets, events, CHECK)]
+        first = add_games(first, one, release)
+        second = add_games(second, one, release)
+    assert first is not None and second is not None
+    assert first == second
+
+
+@settings(max_examples=20, deadline=None)
+@given(
+    st.lists(
+        st.tuples(st.integers(10**9, 9999999999), st.sampled_from(["incomplete", "no_status"])),
+        max_size=4,
+        unique_by=lambda item: item[0],
+    )
+)
+def test_a_withheld_game_never_holds_an_entry(
+    tmp_path_factory: pytest.TempPathFactory, withheld: list[tuple[int, str]]
+) -> None:
+    """The two lists of the index are disjoint, so a consumer counts each game one time."""
+    tmp_path = tmp_path_factory.mktemp("withheld")
+    checks = tuple(
+        (game_id, ("no_status",) if reason == "no_status" else ("situation",))
+        for game_id, reason in withheld
+    )
+    release = _release(checks)
+    index = add_games(None, [(_assets(tmp_path), _events(), CHECK)], release)
+    published = {game["game_id"] for game in index["games"]}
+    held = {game["game_id"] for game in index["withheld"]}
+    assert published & held == set()
+
+
 def test_a_second_game_adds_its_entry_and_keeps_the_first(tmp_path: Path) -> None:
     """A rebuild adds an asset, so the index of the release is a read-modify-write."""
-    first = add_game(None, _assets(tmp_path), _events(), RELEASE, checked=CHECK)
+    first = add_games(None, [(_assets(tmp_path), _events(), CHECK)], RELEASE)
     other_events, other_shifts = _assets(tmp_path, OTHER_GAME)
     _write(other_events, _events(OTHER_GAME, game_date="2026-01-10"))
     _write(other_shifts, _shifts(OTHER_GAME, game_date="2026-01-10"))
-    second = add_game(
-        first,
-        (other_events, other_shifts),
-        _events(OTHER_GAME, game_date="2026-01-10"),
-        RELEASE,
-        checked=CHECK,
-    )
+    read = ((other_events, other_shifts), _events(OTHER_GAME, game_date="2026-01-10"), CHECK)
+    second = add_games(first, [read], RELEASE)
     assert [game["game_id"] for game in second["games"]] == [GAME, OTHER_GAME]
     assert (second["first_game_date"], second["last_game_date"]) == ("2026-01-09", "2026-01-10")
 
@@ -282,14 +334,14 @@ def test_a_second_game_adds_its_entry_and_keeps_the_first(tmp_path: Path) -> Non
 def test_a_read_that_the_index_already_lists_keeps_one_entry(tmp_path: Path) -> None:
     """A second export of one reconciliation gives the same entry, not a copy of it."""
     assets = _assets(tmp_path)
-    first = add_game(None, assets, _events(), RELEASE, checked=CHECK)
-    second = add_game(first, assets, _events(), RELEASE, checked=CHECK)
+    first = add_games(None, [(assets, _events(), CHECK)], RELEASE)
+    second = add_games(first, [(assets, _events(), CHECK)], RELEASE)
     assert second["games"] == first["games"]
 
 
 def test_the_withheld_list_keeps_a_game_that_the_index_does_not_hold(tmp_path: Path) -> None:
     """The refusal of one game leaves the other game of the store out of the index."""
-    result = add_game(None, _assets(tmp_path), _events(), RELEASE, checked=CHECK)
+    result = add_games(None, [(_assets(tmp_path), _events(), CHECK)], RELEASE)
     assert result["withheld"] == [{"game_id": 2025020711, "failed_checks": ["situation"]}]
 
 
@@ -300,18 +352,43 @@ def test_a_listed_game_that_the_store_turns_incomplete_leaves_the_index(tmp_path
     index moves the game from ``games`` to ``withheld`` and lists no second read of it.
     """
     assets = _assets(tmp_path)
-    first = add_game(None, assets, _events(), RELEASE, checked=CHECK)
+    first = add_games(None, [(assets, _events(), CHECK)], RELEASE)
     later = _release(((GAME, ("situation",)), (2025020711, ("roster",))))
     other_events, other_shifts = _assets(tmp_path, OTHER_GAME)
     _write(other_events, _events(OTHER_GAME, game_date="2026-01-10", pbp_obs=6, shift_obs=7))
     _write(other_shifts, _shifts(OTHER_GAME, game_date="2026-01-10", pbp_obs=6, shift_obs=7))
     events = _events(OTHER_GAME, game_date="2026-01-10", pbp_obs=6, shift_obs=7)
-    result = add_game(first, (other_events, other_shifts), events, later, checked=CHECK)
+    result = add_games(first, [((other_events, other_shifts), events, CHECK)], later)
     assert [game["game_id"] for game in result["games"]] == [OTHER_GAME]
     assert result["withheld"] == [
         {"game_id": GAME, "failed_checks": ["situation"]},
         {"game_id": 2025020711, "failed_checks": ["roster"]},
     ]
+
+
+def test_a_read_of_this_run_that_the_store_withholds_stays_out_of_the_index(tmp_path: Path) -> None:
+    """The store is the authority on a game that this run read as well as on a listed one.
+
+    The season run exports for minutes, and store reconcile writes in that time. A game that
+    turns ``incomplete`` after its export must not hold an entry and a withheld row at once.
+    """
+    other_events, other_shifts = _assets(tmp_path, OTHER_GAME)
+    _write(other_events, _events(OTHER_GAME, game_date="2026-01-10"))
+    _write(other_shifts, _shifts(OTHER_GAME, game_date="2026-01-10"))
+    other = _events(OTHER_GAME, game_date="2026-01-10")
+    store_withheld = _release(((GAME, ("situation",)),))
+    reads = [(_assets(tmp_path), _events(), CHECK), ((other_events, other_shifts), other, CHECK)]
+    result = add_games(None, reads, store_withheld)
+    assert [game["game_id"] for game in result["games"]] == [OTHER_GAME]
+    assert result["withheld"] == [{"game_id": GAME, "failed_checks": ["situation"]}]
+
+
+def test_an_index_whose_every_game_is_withheld_is_refused(tmp_path: Path) -> None:
+    """The index carries a date range, so it cannot hold no game at all."""
+    store_withheld = _release(((GAME, ("situation",)),))
+    with pytest.raises(HockeyModelError) as caught:
+        add_games(None, [(_assets(tmp_path), _events(), CHECK)], store_withheld)
+    assert "the store withholds every game" in str(caught.value)
 
 
 def test_a_listed_game_with_no_status_row_keeps_its_entry(tmp_path: Path) -> None:
@@ -321,9 +398,9 @@ def test_a_listed_game_with_no_status_row_keeps_its_entry(tmp_path: Path) -> Non
     adds up the two lists would count it twice.
     """
     assets = _assets(tmp_path)
-    first = add_game(None, assets, _events(), RELEASE, checked=CHECK)
+    first = add_games(None, [(assets, _events(), CHECK)], RELEASE)
     rebuilding = _release(((GAME, ("no_status",)),))
-    result = add_game(first, assets, _events(), rebuilding, checked=CHECK)
+    result = add_games(first, [(assets, _events(), CHECK)], rebuilding)
     assert [game["game_id"] for game in result["games"]] == [GAME]
     assert result["withheld"] == []
 
@@ -332,9 +409,9 @@ def test_a_reconcile_of_a_listed_read_updates_its_entry(tmp_path: Path) -> None:
     """The store makes the status again on one pair, so the entry of a listed read changes."""
     assets = _assets(tmp_path)
     provisional = Checked("provisional", CHECKED)
-    first = add_game(None, assets, _events(), RELEASE, checked=provisional)
+    first = add_games(None, [(assets, _events(), provisional)], RELEASE)
     settled = Checked("reconciled", "2026-01-26T01:00:00.000000+00:00")
-    second = add_game(first, assets, _events(), RELEASE, checked=settled)
+    second = add_games(first, [(assets, _events(), settled)], RELEASE)
     assert len(second["games"]) == 1
     assert second["games"][0]["status"] == "reconciled"
     assert second["games"][0]["checked_at"] == "2026-01-26T01:00:00.000000+00:00"
@@ -369,31 +446,31 @@ def test_an_index_that_would_pass_the_asset_cap_of_the_release_is_refused(tmp_pa
     held = MAX_RELEASE_ASSETS - 1
     release = _release(asset_count=held)
     with pytest.raises(HockeyModelError, match="holds 999 assets, and this run adds 2"):
-        add_game(full, _assets(tmp_path), _events(), release, checked=CHECK)
+        add_games(full, [(_assets(tmp_path), _events(), CHECK)], release)
 
 
 def test_the_asset_cap_counts_the_assets_of_the_release_and_not_its_entries(tmp_path: Path) -> None:
     """An orphan asset of a partial run uses a slot, so the count comes from the release."""
     release = _release(asset_count=MAX_RELEASE_ASSETS - 1)
     with pytest.raises(HockeyModelError, match="holds 999 assets, and this run adds 2"):
-        add_game(None, _assets(tmp_path), _events(), release, checked=CHECK)
+        add_games(None, [(_assets(tmp_path), _events(), CHECK)], release)
 
 
 def test_a_run_that_only_replaces_a_listed_entry_passes_at_the_cap(tmp_path: Path) -> None:
     """The count of the release holds its index, so a replaced index takes no second slot."""
     assets = _assets(tmp_path)
-    first = add_game(None, assets, _events(), RELEASE, checked=CHECK)
+    first = add_games(None, [(assets, _events(), CHECK)], RELEASE)
     settled = Checked("provisional", "2026-01-26T01:00:00.000000+00:00")
     full = _release(asset_count=MAX_RELEASE_ASSETS, uploads=0)
-    result = add_game(first, assets, _events(), full, checked=settled)
+    result = add_games(first, [(assets, _events(), settled)], full)
     assert result["games"][0]["status"] == "provisional"
 
 
 def test_an_index_of_another_season_is_refused(tmp_path: Path) -> None:
-    first = deepcopy(add_game(None, _assets(tmp_path), _events(), RELEASE, checked=CHECK))
+    first = deepcopy(add_games(None, [(_assets(tmp_path), _events(), CHECK)], RELEASE))
     first["season"] = 20242025
     with pytest.raises(HockeyModelError, match="the index is for season 20242025, not 20252026"):
-        add_game(first, _assets(tmp_path), _events(), RELEASE, checked=CHECK)
+        add_games(first, [(_assets(tmp_path), _events(), CHECK)], RELEASE)
 
 
 def test_write_index_refuses_an_asset_of_another_season(tmp_path: Path) -> None:
@@ -402,7 +479,7 @@ def test_write_index_refuses_an_asset_of_another_season(tmp_path: Path) -> None:
     _write(events, _events(season=20242025))
     with pytest.raises(HockeyModelError, match="is for season 20242025, not 20252026"):
         write_index(
-            (events, shifts), RELEASE, None, tmp_path / "index-pbp-20252026.json", checked=CHECK
+            [((events, shifts), CHECK)], RELEASE, None, tmp_path / "index-pbp-20252026.json"
         )
     assert not (tmp_path / "index-pbp-20252026.json").exists()
 
@@ -433,31 +510,28 @@ def test_the_index_that_lands_on_disk_is_the_index_that_was_built(
     _write(shifts, _shifts(game_id, pbp_obs=pbp, shift_obs=shift, **fields))
     release = _release()
     out = tmp_path / "index-pbp-20252026.json"
-    write_index((events, shifts), release, None, out, checked=checked)
-    assert read_json_object(out, "pbp-index", "index") == add_game(
-        None,
-        (events, shifts),
-        read_json_object(events, "pbp-index", "events asset"),
-        release,
-        checked=checked,
+    write_index([((events, shifts), checked)], release, None, out)
+    events_payload = read_json_object(events, "pbp-index", "events asset")
+    assert read_json_object(out, "pbp-index", "index") == add_games(
+        None, [((events, shifts), events_payload, checked)], release
     )
 
 
-def test_write_index_names_the_added_file_and_the_game_count(tmp_path: Path) -> None:
+def test_write_index_returns_the_count_of_listed_games(tmp_path: Path) -> None:
     out = tmp_path / "index-pbp-20252026.json"
     events, shifts = _assets(tmp_path)
-    assert write_index((events, shifts), RELEASE, None, out, checked=CHECK) == (1, events.name)
+    assert write_index([((events, shifts), CHECK)], RELEASE, None, out) == 1
     assert json.loads(out.read_text(encoding="utf-8"))["games"][0]["file"] == events.name
 
 
 def test_write_index_adds_to_an_existing_index(tmp_path: Path) -> None:
     out = tmp_path / "index-pbp-20252026.json"
     first_events, first_shifts = _assets(tmp_path)
-    write_index((first_events, first_shifts), RELEASE, None, out, checked=CHECK)
+    write_index([((first_events, first_shifts), CHECK)], RELEASE, None, out)
     second_events, second_shifts = _assets(tmp_path, OTHER_GAME)
     _write(second_events, _events(OTHER_GAME, game_date="2026-01-10"))
     _write(second_shifts, _shifts(OTHER_GAME, game_date="2026-01-10"))
-    assert write_index((second_events, second_shifts), RELEASE, out, out, checked=CHECK)[0] == 2
+    assert write_index([((second_events, second_shifts), CHECK)], RELEASE, out, out) == 2
 
 
 def test_write_index_refuses_an_index_that_is_not_json(tmp_path: Path) -> None:
@@ -465,7 +539,7 @@ def test_write_index_refuses_an_index_that_is_not_json(tmp_path: Path) -> None:
     out.write_text("not json", encoding="utf-8")
     events, shifts = _assets(tmp_path)
     with pytest.raises(HockeyModelError, match="cannot read the index"):
-        write_index((events, shifts), RELEASE, out, out, checked=CHECK)
+        write_index([((events, shifts), CHECK)], RELEASE, out, out)
 
 
 def _store(tmp_path: Path) -> str:
@@ -551,7 +625,7 @@ def test_the_export_command_writes_both_assets_of_a_publishable_game(
         "shifts": 0,
     }
     asset = GameAsset(GAME, SEASON, "2026-01-09", (1, 2), {}, {})
-    check_index(add_game(None, asset_paths(asset, out), _events(), RELEASE, checked=CHECK))
+    check_index(add_games(None, [(asset_paths(asset, out), _events(), CHECK)], RELEASE))
 
 
 def _index_args(store: str, assets: tuple[Path, Path], out: Path) -> list[str]:
@@ -616,7 +690,7 @@ def test_the_index_command_writes_the_index_of_the_season(
     printed = json.loads(capsys.readouterr().out)
     assert (printed["games"], printed["file"], printed["withheld"]) == (
         1,
-        assets[0].name,
+        out.name,
         1,
     )
     index = json.loads(out.read_text(encoding="utf-8"))
@@ -677,15 +751,19 @@ def test_the_index_command_refuses_a_read_whose_status_it_does_not_publish(
     assert not out.exists()
 
 
-def test_the_index_command_counts_three_uploads_by_default(
+def test_the_index_command_counts_three_uploads_from_the_release_list(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A hand run names no counts, and a release with no index takes the index as a third asset."""
+    """A hand run reads the release list, and a release with no index takes it as a third asset."""
     assets = _assets(tmp_path)
     out = tmp_path / "index-pbp-20252026.json"
+    listing = tmp_path / "release.txt"
+    held = MAX_RELEASE_ASSETS - 2
+    names = "".join(f"filler-{number}.zip\n" for number in range(held))
+    listing.write_text(names, encoding="utf-8")
     args = _index_args(_store(tmp_path), assets, out)
-    args += ["--release-assets", str(MAX_RELEASE_ASSETS - 2)]
+    args += ["--release-list", str(listing)]
     assert cli.main(args) != 0
     err = capsys.readouterr().err
-    assert f"holds {MAX_RELEASE_ASSETS - 2} assets, and this run adds 3" in err
+    assert f"holds {held} assets, and this run adds 3" in err
     assert not out.exists()

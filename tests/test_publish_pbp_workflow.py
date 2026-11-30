@@ -44,9 +44,22 @@ def test_the_season_comes_from_a_dispatch_input_that_the_group_reads() -> None:
 def test_every_release_call_gets_the_token_and_that_step_runs_the_script() -> None:
     """The script reads GH_TOKEN once and gives it to the release calls alone (#313)."""
     job = _job()
-    publish = job.split("- name: Publish each game", 1)[1]
+    publish = job.split("- name: Publish the games", 1)[1]
     assert "GH_TOKEN: ${{ secrets.PBP_RELEASE_TOKEN }}" in publish
     assert "scripts/publish-pbp.sh" in publish
+
+
+def test_the_publish_step_names_the_whole_list_in_one_call() -> None:
+    """One call writes the index once, and a failed game does not stop the games after it.
+
+    A loop of one game per call was the pattern that #393 exists to remove: it downloads,
+    rewrites, and uploads the index once per game, and the Actions shell stops at the first
+    game that fails, so the games that follow it never publish.
+    """
+    publish = _job().split("- name: Publish the games", 1)[1]
+    assert '--games-file "$RUNNER_TEMP/games.txt"' in publish
+    assert '--game "$game"' not in publish
+    assert "while read" not in publish
 
 
 def test_the_reconcile_step_gets_no_token() -> None:
@@ -76,9 +89,10 @@ def test_one_list_drives_both_steps() -> None:
     """A run must publish the games that it reconciled, so one read of the input feeds both."""
     job = _job()
     assert job.count('--input "$GAMES"') == 1
-    # One step writes the list, and each of the two later steps reads it.
+    # One step writes the list. The reconcile step reads it, and the publish step names it.
     assert job.count('> "$RUNNER_TEMP/games.txt"') == 1
-    assert job.count('< "$RUNNER_TEMP/games.txt"') == 2
+    assert job.count('< "$RUNNER_TEMP/games.txt"') == 1
+    assert job.count('--games-file "$RUNNER_TEMP/games.txt"') == 1
 
 
 def test_a_missing_store_cache_stops_the_run() -> None:

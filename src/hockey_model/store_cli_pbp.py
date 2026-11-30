@@ -3,10 +3,10 @@
 ``pbp-export`` writes the two assets of one game and checks each one against its schema.
 ``pbp-index`` checks the same two files again and adds the game to the index of the season.
 The shell step uploads only after both commands exit 0, so a refused asset never ships.
+``store_cli_batch`` holds the run that publishes a whole season in one process (#393).
 """
 
 import argparse
-import json
 import os
 from datetime import UTC, datetime
 from pathlib import Path
@@ -14,24 +14,20 @@ from typing import Any
 
 from hockey_model.pbp_export import PUBLISHED_STATUSES, export_game, withheld_games
 from hockey_model.pbp_index import (
-    ASSETS_PER_READ,
     Checked,
     Release,
     asset_paths,
     check_events,
     check_shifts,
     read_json_object,
+    release_names,
+    uploads_of,
     write_index,
+    write_json,
 )
 from hockey_model.store.db import connect, db_path_from_env
 from hockey_model.store.timestamps import iso_utc
 from hockey_model.types import HockeyModelError
-
-
-def _write(path: Path, payload: dict[str, Any]) -> None:
-    """Write one asset as UTF-8 JSON with a last newline."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
 def pbp_export_command(args: argparse.Namespace) -> tuple[object, int]:
@@ -45,7 +41,7 @@ def pbp_export_command(args: argparse.Namespace) -> tuple[object, int]:
     check_shifts(asset.shifts)
     paths = asset_paths(asset, args.out_dir)
     for path, payload in zip(paths, (asset.events, asset.shifts), strict=True):
-        _write(path, payload)
+        write_json(path, payload)
     return {
         "game_id": asset.game_id,
         "season": asset.season,
@@ -57,29 +53,28 @@ def pbp_export_command(args: argparse.Namespace) -> tuple[object, int]:
     }, 0
 
 
-def _release(conn, args: argparse.Namespace, season: int, generated_at: datetime) -> Release:
+def release_of(conn, season: int, asset_count: int, uploads: int) -> Release:
     """Return the release facts of ``season``: its build time, its withheld games, and its counts.
 
-    ``--release-assets`` is the count of the release, and ``--release-uploads`` is the number of
-    assets that this run adds to it.
+    ``asset_count`` is the count of the release, and ``uploads`` is the number of assets that
+    this run adds to it.
     """
     return Release(
         season=season,
-        generated_at=iso_utc(generated_at),
+        generated_at=iso_utc(datetime.now(UTC)),
         withheld=tuple(withheld_games(conn, season)),
-        asset_count=args.release_assets,
-        uploads=args.release_uploads,
+        asset_count=asset_count,
+        uploads=uploads,
     )
 
 
-def _checked(conn, events: dict[str, Any]) -> Checked:
-    """Return the reconciliation check of the observation pair that ``events`` names.
+def checked_of(conn, game_id: int, pbp_obs: int, shift_obs: int) -> Checked:
+    """Return the reconciliation check of one observation pair.
 
     The pair is the identity of one read, and the store makes the status and its time again under
     that same pair. A newer read is another pair, so a store that moved past this read holds no
     row for it, and the export must run again.
     """
-    game_id, pbp_obs, shift_obs = events["game_id"], events["pbp_obs"], events["shift_obs"]
     row = conn.execute(
         "SELECT status, checked_at FROM latest_event_status"
         " WHERE game_id = ? AND pbp_obs = ? AND shift_obs = ?",
@@ -124,27 +119,27 @@ def pbp_index_command(args: argparse.Namespace) -> tuple[object, int]:
     status and its time change without changing the pair.
     """
     season = _season(args.events, args.season)
-    payload = read_json_object(args.events, "pbp-index", "events asset")
+    payload: dict[str, Any] = read_json_object(args.events, "pbp-index", "events asset")
+    names = release_names(args.release_list)
+    uploads = uploads_of([args.events.name, args.shifts.name], names, args.out.name)
     conn = connect(Path(args.db).expanduser() if args.db else db_path_from_env(os.environ))
     try:
-        release = _release(conn, args, season, datetime.now(UTC))
-        checked = _checked(conn, payload)
+        release = release_of(conn, season, len(names), uploads)
+        checked = checked_of(conn, payload["game_id"], payload["pbp_obs"], payload["shift_obs"])
     finally:
         conn.close()
-    count, file_name = write_index(
-        (args.events, args.shifts), release, args.existing, args.out, checked
-    )
+    count = write_index([((args.events, args.shifts), checked)], release, args.existing, args.out)
     return {
         "out": str(args.out),
         "season": release.season,
         "games": count,
-        "file": file_name,
+        "file": args.out.name,
         "withheld": len(release.withheld),
     }, 0
 
 
 def add_pbp_commands(add_parser) -> None:
-    """Add the two publish commands to the CLI parser."""
+    """Add the two per-game publish commands to the CLI parser."""
     export = add_parser(
         "pbp-export",
         help="write the play-by-play and shift assets of one game, checked against their schemas",
@@ -172,18 +167,12 @@ def add_pbp_commands(add_parser) -> None:
     index.add_argument("--shifts", type=Path, required=True, metavar="PATH")
     index.add_argument("--existing", type=Path, default=None, metavar="PATH")
     index.add_argument(
-        "--release-assets",
-        type=int,
-        default=0,
-        metavar="COUNT",
-        help="the number of assets that the release already holds; the cap check uses it",
-    )
-    index.add_argument(
-        "--release-uploads",
-        type=int,
-        default=ASSETS_PER_READ + 1,
-        metavar="COUNT",
-        help="the number of assets that this run adds, the index included in a release that"
-        " holds none; the cap check uses it",
+        "--release-list",
+        type=Path,
+        default=None,
+        metavar="PATH",
+        help="a file of the asset names of the release, one name per line; the command counts"
+        " the assets of the release and the assets that this run adds. A missing path means a"
+        " release that holds no asset",
     )
     index.add_argument("--out", type=Path, required=True, metavar="PATH")
