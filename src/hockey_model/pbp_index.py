@@ -7,7 +7,7 @@ A consumer reads ``pbp-<season>-<game_id>.json``, its ``-shifts.json``, and ``in
 
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -75,6 +75,12 @@ def check_index(payload: Mapping[str, Any]) -> None:
 def sha256_file(path: Path) -> str:
     """Return the sha256 of the bytes of ``path``."""
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def write_json(path: Path, payload: Mapping[str, Any]) -> None:
+    """Write one asset or one index as UTF-8 JSON with a last newline."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
 def require_valid(events_path: Path, shifts_path: Path) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -177,44 +183,41 @@ def _without_incomplete_reconciles(
     return [game for game in games if game["game_id"] not in failed]
 
 
-def add_game(
+def add_games(
     index: Mapping[str, Any] | None,
-    assets: tuple[Path, Path],
-    events: Mapping[str, Any],
+    reads: Sequence[tuple[tuple[Path, Path], Mapping[str, Any], Checked]],
     release: Release,
-    checked: Checked,
 ) -> dict[str, Any]:
-    """Return the index of the release with the asset of ``events`` added.
+    """Return the index of the release with the read of each item of ``reads`` added.
 
+    One run exports many games and writes the index once, so this command takes the whole run.
     The release keeps every read of every game. An entry whose reconciliation is already listed
-    and whose fields are equal stays as it is. The date range covers every listed game.
+    keeps its place. The date range covers every listed game.
     """
-    if index is None:
-        games: list[dict[str, Any]] = [index_entry(events, *assets, checked)]
-    else:
+    if not reads:
+        raise HockeyModelError(
+            "pbp-index: the run names no game read to add, so the index has no entry; "
+            "pass the assets of at least one game"
+        )
+    games: list[dict[str, Any]] = []
+    if index is not None:
         check_index(index)
         if index["season"] != release.season:
             raise HockeyModelError(
                 f"pbp-index: the index is for season {index['season']}, not {release.season}; "
                 "pass the index of the same release"
             )
-        games = list(index["games"])
-        read = (events["pbp_obs"], events["shift_obs"])
-        listed = [(game["pbp_obs"], game["shift_obs"]) for game in games]
-        same = [
-            position
-            for position, (game, obs) in enumerate(zip(games, listed, strict=True))
-            if game["game_id"] == events["game_id"] and obs == read
-        ]
-        # A reconcile of a listed pair replaces its entry instead of adding a second one. The
-        # store makes the status and its time again without changing the pair, and the index
-        # carries both, so the entry of a listed read is the one record that can change. The
-        # sort below puts a replaced entry back in its place, so an equal entry gives an equal
-        # index, and the run writes the index that the release holds.
-        for position in reversed(same):
-            del games[position]
-        games.append(index_entry(events, *assets, checked))
-        games = _without_incomplete_reconciles(games, release)
+        games = _without_incomplete_reconciles(list(index["games"]), release)
+    # A reconcile of a listed pair replaces its entry instead of adding a second one. The store
+    # makes the status and its time again without changing the pair, and the index carries both,
+    # so the entry of a listed read is the one record that can change. The sort below puts a
+    # replaced entry back in its place, so an equal entry gives an equal index, and the run
+    # writes the index that the release holds.
+    listed = {(game["game_id"], game["pbp_obs"], game["shift_obs"]): game for game in games}
+    for assets, events, checked in reads:
+        key = (events["game_id"], events["pbp_obs"], events["shift_obs"])
+        listed[key] = index_entry(events, *assets, checked)
+    games = list(listed.values())
     # The release holds every asset that an earlier run uploaded, and some of them are not in the
     # index: a partial run, a lost index update, or a rebuilt read. So the count comes from the
     # release and not from the list that this command extends.
@@ -251,22 +254,24 @@ def add_game(
 
 
 def write_index(
-    assets: tuple[Path, Path],
+    reads: Sequence[tuple[tuple[Path, Path], Checked]],
     release: Release,
     existing: Path | None,
     out: Path,
-    checked: Checked,
 ) -> tuple[int, str]:
-    """Write the index of the release with the game of ``assets`` added.
+    """Write the index of the release with the read of each item of ``reads`` added.
 
-    Return the number of listed games and the file name of the added asset.
+    Return the number of listed games and the file name of the last added asset.
     """
     index = read_json_object(existing, "pbp-index", "index") if existing is not None else None
-    payloads = require_valid(*assets)
-    _require_release(assets, payloads, release)
-    result = add_game(index, assets, payloads[0], release, checked)
-    out.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    return len(result["games"]), assets[0].name
+    checked_reads: list[tuple[tuple[Path, Path], Mapping[str, Any], Checked]] = []
+    for assets, checked in reads:
+        events, shifts = require_valid(*assets)
+        _require_release(assets, (events, shifts), release)
+        checked_reads.append((assets, events, checked))
+    result = add_games(index, checked_reads, release)
+    write_json(out, result)
+    return len(result["games"]), checked_reads[-1][0][0].name
 
 
 def asset_paths(asset: GameAsset, out_dir: Path) -> tuple[Path, Path]:

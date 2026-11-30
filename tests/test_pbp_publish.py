@@ -117,7 +117,8 @@ def test_only_the_release_calls_see_the_write_token(fakes: Path, tmp_path: Path)
     assert result.returncode == 0, result.stderr
     lines = log.read_text(encoding="utf-8").splitlines()
     uv_calls = [line for line in lines if line.startswith("uv ")]
-    assert len(uv_calls) == 2, uv_calls
+    # One run exports every game and writes the index, so one command holds the whole export.
+    assert len(uv_calls) == 1, uv_calls
     assert all(" GH_TOKEN=unset " in line for line in uv_calls), uv_calls
     gh_calls = [line for line in lines if line.startswith("gh ")]
     assert gh_calls and all(" GH_TOKEN=a-token " in line for line in gh_calls), gh_calls
@@ -133,7 +134,33 @@ def test_publish_refuses_a_game_that_the_store_cannot_publish(fakes: Path, tmp_p
     result = _publish(fakes, tmp_path)
     assert result.returncode == 1
     assert "has no reconciliation status" in result.stderr
-    assert not any(line.startswith("gh release") for line in _calls(tmp_path))
+    # The read of the release comes first, and nothing is written to it.
+    assert not any(line.startswith("gh release create") for line in _calls(tmp_path))
+    assert not any(line.startswith("gh release upload") for line in _calls(tmp_path))
+
+
+def _season_store(tmp_path: Path, games: tuple[int, ...]) -> Path:
+    """Write a store that holds every game of ``games``, each with a reconciliation status."""
+    path = tmp_path / "store.db"
+    connection = connect(path)
+    try:
+        for number, game in enumerate(games):
+            seed_game(connection, game, f"2026-01-{10 + number:02d}T01:00:00+00:00")
+            obs = (2 * number + 1, 2 * number + 2)
+            connection.execute(
+                "INSERT INTO observations (obs_id, source, url, key, fetched_at, status, parser)"
+                " VALUES (?, 'nhl_pbp', 'u', ?, ?, 'ok', 'p'),"
+                " (?, 'nhl_shifts', 'u', ?, ?, 'ok', 'p')",
+                (obs[0], str(game), CHECKED, obs[1], str(game), CHECKED),
+            )
+            connection.execute(
+                "INSERT INTO event_status VALUES (?, ?, ?, 'reconciled', ?, '[]')",
+                (game, obs[0], obs[1], CHECKED),
+            )
+        connection.commit()
+    finally:
+        connection.close()
+    return path
 
 
 def _first_assets(fakes: Path, tmp_path: Path) -> Path:
@@ -409,45 +436,64 @@ def test_a_failed_asset_download_is_not_read_as_different_bytes(
     assert not any(line.startswith("gh release upload") for line in _calls(tmp_path))
 
 
+def _payload(**values: object) -> str:
+    """Return a run payload that holds every field, so a test removes one field at a time."""
+    full: dict[str, object] = {
+        "season": SEASON,
+        "published": [GAME],
+        "failed": [],
+        "games": 1,
+        "file": INDEX,
+        "files": ["a.json", "b.json"],
+    }
+    full.update(values)
+    return json.dumps(full)
+
+
 @pytest.mark.parametrize(
     ("printed", "message"),
     [
-        ("{}", f"the export of game {GAME} printed no file"),
-        ('{"files": ["only-one.json"]}', f"the export of game {GAME} printed no shift file"),
+        ("{}", "the run printed no game count"),
+        (json.dumps({"games": 1}), "the run printed no season"),
+        (_payload(season=SEASON - 1), "published season 20252025, not 20252026"),
+        (_payload(published=None), "the run printed no published list"),
     ],
 )
-def test_publish_refuses_an_export_that_printed_no_file(
+def test_publish_refuses_a_run_payload_without_its_counts(
     fakes: Path, tmp_path: Path, printed: str, message: str
 ) -> None:
-    """The script reads its paths from the export, so a payload without them stops it."""
+    """The script reads its counts from the run, so a payload without them stops it."""
     _store(tmp_path)
     result = _publish(fakes, tmp_path, FAKE_PBP_EXPORT=printed)
     assert result.returncode == 1
     assert message in result.stderr
     assert "Nothing was uploaded" in result.stderr
-    assert not any(line.startswith("gh ") for line in _calls(tmp_path))
+    assert not any(
+        line.startswith(("gh release upload", "gh release create")) for line in _calls(tmp_path)
+    )
 
 
 @pytest.mark.parametrize(
-    ("field", "message"),
+    ("printed", "message"),
     [
-        ("pbp_obs", "names no play-by-play observation"),
-        ("shift_obs", "names no shift observation"),
+        (_payload(files=None), "the run printed no file list"),
+        (_payload(files=[]), "the run published no game, so it wrote no file"),
+        (_payload(files=["two\nnames.json"]), "the path of an exported file holds a newline"),
+        (_payload(files=[3]), "the path of an exported file holds a newline"),
     ],
 )
-def test_publish_refuses_an_asset_that_names_no_observation(
-    fakes: Path, tmp_path: Path, field: str, message: str
+def test_publish_refuses_a_run_payload_without_a_file(
+    fakes: Path, tmp_path: Path, printed: str, message: str
 ) -> None:
-    """The observation pair names both assets, so an asset without it stops the run."""
-    payload = {"game_id": GAME, "pbp_obs": OBS[0], "shift_obs": OBS[1]}
-    del payload[field]
-    path = tmp_path / asset_name(SEASON, GAME, OBS, shifts=False)
-    path.write_text(json.dumps(payload), encoding="utf-8")
+    """The upload list comes from the run, so a payload with no file stops the run."""
     _store(tmp_path)
-    result = _publish(fakes, tmp_path, FAKE_PBP_EXPORT=json.dumps({"files": [str(path), ""]}))
+    result = _publish(fakes, tmp_path, FAKE_PBP_EXPORT=printed)
     assert result.returncode == 1
     assert message in result.stderr
-    assert not any(line.startswith("gh ") for line in _calls(tmp_path))
+    assert "Nothing was uploaded" in result.stderr
+    assert not any(
+        line.startswith(("gh release upload", "gh release create")) for line in _calls(tmp_path)
+    )
 
 
 def test_publish_stops_when_an_asset_is_on_the_release_with_other_bytes(
@@ -503,7 +549,7 @@ def test_publish_refuses_a_bad_argument(
 def test_publish_refuses_a_missing_database_argument(fakes: Path, tmp_path: Path) -> None:
     result = _run("publish-pbp.sh", _env(fakes, tmp_path), "--season", str(SEASON))
     assert result.returncode == 2
-    assert "--db, --season, --game, and --assets are required" in result.stderr
+    assert "--db, --season, and --assets are required" in result.stderr
 
 
 def test_publish_help_states_the_release_and_its_index(fakes: Path, tmp_path: Path) -> None:
@@ -536,6 +582,123 @@ def test_publish_deletes_the_draft_that_a_failed_create_leaves(fakes: Path, tmp_
     assert f"deleted the draft of {TAG}" in result.stderr
     deletes = [call for call in _calls(tmp_path) if call.startswith("gh release delete")]
     assert deletes == [f"gh release delete {TAG} --yes"]
+
+
+def test_publish_sends_a_whole_season_in_one_call_with_one_index_write(
+    fakes: Path, tmp_path: Path
+) -> None:
+    """The point of the batch: every game of the season goes up, and the index is written once."""
+    games = (GAME, GAME + 1, GAME + 2)
+    _season_store(tmp_path, games)
+    result = _run(
+        "publish-pbp.sh",
+        _env(fakes, tmp_path),
+        "--db",
+        str(tmp_path / "store.db"),
+        "--season",
+        str(SEASON),
+        "--all-games",
+        "--assets",
+        str(tmp_path / "assets"),
+    )
+    assert result.returncode == 0, result.stderr
+    calls = _calls(tmp_path)
+    # One run exports every game behind one command, and one index write holds every entry.
+    assert len([line for line in calls if line.startswith("uv ")]) == 1, calls
+    index = json.loads((tmp_path / "assets" / INDEX).read_text(encoding="utf-8"))
+    assert [game["game_id"] for game in index["games"]] == list(games)
+    printed = json.loads(result.stdout)
+    assert printed["published"] == list(games)
+    assert printed["games"] == len(games)
+    # One create carries every asset and the index, so a failed upload leaves no release.
+    create = [line for line in calls if line.startswith("gh release create")]
+    assert len(create) == 1, calls
+    for number, game in enumerate(games):
+        obs = (2 * number + 1, 2 * number + 2)
+        assert asset_name(SEASON, game, obs, shifts=False) in create[0], create[0]
+        assert asset_name(SEASON, game, obs, shifts=True) in create[0], create[0]
+    assert f"/{INDEX}" in create[0]
+
+
+def test_publish_adds_a_whole_season_to_the_release_of_an_earlier_game(
+    fakes: Path, tmp_path: Path
+) -> None:
+    """The release holds one game, and one run adds the rest and uploads the index once."""
+    games = (GAME, GAME + 1, GAME + 2)
+    _season_store(tmp_path, games)
+    # Publish the first game alone, then hand its release back as the one that the next run reads.
+    first = _run(
+        "publish-pbp.sh",
+        _env(fakes, tmp_path),
+        "--db",
+        str(tmp_path / "store.db"),
+        "--season",
+        str(SEASON),
+        "--game",
+        str(GAME),
+        "--assets",
+        str(tmp_path / "first"),
+    )
+    assert first.returncode == 0, first.stderr
+    remote = tmp_path / "remote"
+    shutil.copytree(tmp_path / "first", remote, ignore=shutil.ignore_patterns("compare"))
+    listed = "\n".join(sorted(path.name for path in remote.iterdir()))
+    second = _run(
+        "publish-pbp.sh",
+        _env(
+            fakes,
+            tmp_path,
+            FAKE_RELEASES=f"{TAG}\n",
+            FAKE_ASSETS=listed,
+            FAKE_REMOTE_DIR=str(remote),
+        ),
+        "--db",
+        str(tmp_path / "store.db"),
+        "--season",
+        str(SEASON),
+        "--all-games",
+        "--assets",
+        str(tmp_path / "second"),
+    )
+    assert second.returncode == 0, second.stderr
+    uploads = [line for line in _calls(tmp_path) if line.startswith("gh release upload")]
+    # The first game keeps its two assets, so the run adds the four assets of the next two games
+    # and the index.
+    assert len(uploads) == 5, uploads
+    index_uploads = [line for line in uploads if f"/{INDEX} --clobber" in line]
+    assert len(index_uploads) == 1, uploads
+    index = json.loads((tmp_path / "second" / INDEX).read_text(encoding="utf-8"))
+    assert [game["game_id"] for game in index["games"]] == list(games)
+
+
+def test_a_failed_game_keeps_the_games_that_the_run_published(fakes: Path, tmp_path: Path) -> None:
+    """The upload carries the games that passed and the index, and the run exits non-zero."""
+    games = (GAME, GAME + 1, GAME + 2)
+    _season_store(tmp_path, games)
+    connection = connect(tmp_path / "store.db")
+    connection.execute("DELETE FROM event_status WHERE game_id = ?", (GAME + 1,))
+    connection.commit()
+    connection.close()
+    result = _run(
+        "publish-pbp.sh",
+        _env(fakes, tmp_path),
+        "--db",
+        str(tmp_path / "store.db"),
+        "--season",
+        str(SEASON),
+        "--all-games",
+        "--assets",
+        str(tmp_path / "assets"),
+    )
+    assert result.returncode == 1
+    assert f"game {GAME + 1}: has no reconciliation status" in result.stderr
+    assert f"published 2 game(s): [{GAME},{GAME + 2}]" in result.stderr
+    index = json.loads((tmp_path / "assets" / INDEX).read_text(encoding="utf-8"))
+    assert [game["game_id"] for game in index["games"]] == [GAME, GAME + 2]
+    create = [line for line in _calls(tmp_path) if line.startswith("gh release create")]
+    assert len(create) == 1, create
+    assert asset_name(SEASON, GAME + 2, (5, 6), shifts=False) in create[0]
+    assert asset_name(SEASON, GAME + 1, (3, 4), shifts=False) not in create[0]
 
 
 def test_publish_writes_the_index_that_lists_the_game(fakes: Path, tmp_path: Path) -> None:
@@ -580,22 +743,15 @@ def test_publish_stops_when_the_release_holds_assets_but_no_index(
     assert not any(line.startswith("gh release upload") for line in _calls(tmp_path))
 
 
-@pytest.mark.parametrize(
-    ("on_release", "expected"),
-    [
-        # The release already counts its index, so a run that replaces a listed entry adds nothing.
-        ("both", ("3", "0")),
-        # The events asset is up, so this run adds the shifts asset and replaces the index.
-        ("events", ("2", "1")),
-        # The release holds an index of another game, so this run adds two assets and replaces it.
-        ("index", ("1", "2")),
-        ("none", ("0", "3")),
-    ],
-)
+@pytest.mark.parametrize("on_release", ["both", "events", "index", "none"])
 def test_publish_counts_the_assets_that_this_run_adds(
-    fakes: Path, tmp_path: Path, on_release: str, expected: tuple[str, str]
+    fakes: Path, tmp_path: Path, on_release: str
 ) -> None:
-    """The cap counts a name that the release lacks, so a replaced index is not counted twice."""
+    """The cap counts a name that the release lacks, so a replaced index is not counted twice.
+
+    Each case passes only because the count of the run is at or below the cap that the run
+    grants: the four cases add no asset, one asset, two assets, and three assets.
+    """
     assets = _first_assets(fakes, tmp_path)
     remote = tmp_path / "remote"
     if on_release == "both":
@@ -627,5 +783,49 @@ def test_publish_counts_the_assets_that_this_run_adds(
         FAKE_REMOTE_DIR=str(remote),
     )
     assert result.returncode == 0, result.stderr
-    line = next(line for line in _calls(tmp_path) if "pbp-index" in line)
-    assert f"--release-assets {expected[0]} --release-uploads {expected[1]}" in line, line
+    printed = json.loads(result.stdout)
+    # The run published its one game, and the cap check did not stop it.
+    assert printed["published"] == [GAME]
+    assert printed["failed"] == []
+
+
+def test_publish_refuses_a_run_that_would_fill_the_release_past_the_cap(
+    fakes: Path, tmp_path: Path
+) -> None:
+    """The cap covers the assets of the release and the files of this run, the index included."""
+    assets = _first_assets(fakes, tmp_path)
+    listed = _copy(
+        (
+            asset_name(SEASON, GAME, OBS, shifts=False),
+            asset_name(SEASON, GAME, OBS, shifts=True),
+            INDEX,
+        ),
+        assets,
+        tmp_path / "remote",
+    )
+    # The release holds three assets of the first game and 996 fillers, and this run adds the two
+    # files of the next game. The index of the release is replaced, so it adds no slot.
+    listed = "\n".join(
+        (
+            asset_name(SEASON, GAME, OBS, shifts=False),
+            asset_name(SEASON, GAME, OBS, shifts=True),
+            INDEX,
+            *[f"filler-{number}.json" for number in range(996)],
+        )
+    )
+    result = _with_store(
+        fakes,
+        tmp_path,
+        game=GAME + 1,
+        obs=(3, 4),
+        played="2026-01-12T01:00:00+00:00",
+        FAKE_RELEASES=f"{TAG}\n",
+        FAKE_ASSETS=listed,
+        FAKE_REMOTE_DIR=str(tmp_path / "remote"),
+    )
+    assert result.returncode == 1
+    assert "holds 999 assets, and this run adds 2" in result.stderr
+    assert "Nothing was uploaded" in result.stderr
+    assert not any(
+        line.startswith(("gh release upload", "gh release create")) for line in _calls(tmp_path)
+    )
