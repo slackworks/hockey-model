@@ -11,6 +11,9 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterator, Mapping
+from functools import cache
+from importlib import resources
+from pathlib import Path
 from typing import Any
 
 from jsonschema import Draft202012Validator, FormatChecker, validators
@@ -18,6 +21,38 @@ from jsonschema.exceptions import SchemaError, ValidationError, best_match
 from jsonschema.protocols import Validator
 
 from hockey_model.types import HockeyModelError
+
+
+@cache
+def packaged_schema(file_name: str) -> dict[str, Any]:
+    """Return the JSON Schema that ships beside this package, read once.
+
+    A schema file that the installed package lacks, or that is not valid JSON, names the file
+    and the reinstall, because both faults mean that the wheel is broken.
+    """
+    try:
+        text = resources.files("hockey_model").joinpath(file_name).read_text(encoding="utf-8")
+        return json.loads(text)
+    except (OSError, ValueError) as exc:
+        raise HockeyModelError(
+            f"cannot read the schema file {file_name} from the installed package: {exc}; "
+            "reinstall the hockey-model wheel"
+        ) from exc
+
+
+def read_json_object(path: Path, command: str, role: str) -> dict[str, Any]:
+    """Return the JSON object in the file ``path``. ``command`` and ``role`` name it in an error."""
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise HockeyModelError(
+            f"{command}: cannot read the {role} {path}: {error}; pass the path of a JSON file"
+        ) from error
+    if not isinstance(payload, dict):
+        raise HockeyModelError(
+            f"{command}: the {role} {path} is not a JSON object; pass the path of a JSON file"
+        )
+    return payload
 
 
 def _pattern(

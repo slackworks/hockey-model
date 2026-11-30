@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Play-by-play and roster of one NHL game",
+  "description": "The pbp-<season>-<game_id>-<pbp_obs>-<shift_obs>.json release asset. docs/design/pbp-shift-publish.md says when schema_version changes.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "kind",
+    "game_id",
+    "season",
+    "game_date",
+    "game_type",
+    "start_utc",
+    "home",
+    "away",
+    "source",
+    "source_obs_id",
+    "source_fetched_at",
+    "pbp_obs",
+    "shift_obs",
+    "shifts_file",
+    "events",
+    "roster"
+  ],
+  "properties": {
+    "schema_version": {"const": 2},
+    "kind": {"const": "events"},
+    "game_id": {"type": "integer", "minimum": 1},
+    "season": {"type": "integer", "minimum": 1900},
+    "game_date": {"$ref": "#/$defs/date"},
+    "game_type": {"type": "integer"},
+    "start_utc": {"$ref": "#/$defs/instant"},
+    "home": {"$ref": "#/$defs/team"},
+    "away": {"$ref": "#/$defs/team"},
+    "source": {"type": "string", "minLength": 1},
+    "source_obs_id": {"type": "integer", "minimum": 1},
+    "source_fetched_at": {"$ref": "#/$defs/instant"},
+    "pbp_obs": {"type": "integer", "minimum": 1},
+    "shift_obs": {"type": "integer", "minimum": 1},
+    "shifts_file": {
+      "type": ["string", "null"],
+      "pattern": "^pbp-[0-9]{8}-[0-9]{10}-[0-9]+-[0-9]+-shifts\\.json$"
+    },
+    "events": {"type": "array", "items": {"$ref": "#/$defs/event"}},
+    "roster": {"type": "array", "items": {"$ref": "#/$defs/roster_entry"}}
+  },
+  "$defs": {
+    "date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+    "instant": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}\\+00:00$"
+    },
+    "team": {"type": "string", "pattern": "^[A-Z]{3}$"},
+    "event": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "event_id",
+        "sort_order",
+        "period",
+        "period_type",
+        "period_second",
+        "game_second",
+        "type",
+        "situation_code",
+        "owner_team",
+        "x",
+        "y",
+        "attack_x_sign",
+        "zone",
+        "shot_type",
+        "player1",
+        "player2",
+        "player3",
+        "goalie_in_net",
+        "home_score",
+        "away_score",
+        "game_state"
+      ],
+      "properties": {
+        "event_id": {"type": "integer", "minimum": 1},
+        "sort_order": {"type": "integer", "minimum": 0},
+        "period": {"type": "integer", "minimum": 1},
+        "period_type": {"enum": ["REG", "OT", "SO"]},
+        "period_second": {"type": "integer", "minimum": 0},
+        "game_second": {"type": ["integer", "null"], "minimum": 0},
+        "type": {"type": "string", "minLength": 1},
+        "situation_code": {"type": ["string", "null"]},
+        "owner_team": {"type": ["string", "null"]},
+        "x": {"type": ["number", "null"]},
+        "y": {"type": ["number", "null"]},
+        "attack_x_sign": {"type": ["integer", "null"], "enum": [-1, 1, null]},
+        "zone": {"type": ["string", "null"]},
+        "shot_type": {"type": ["string", "null"]},
+        "player1": {"type": ["integer", "null"]},
+        "player2": {"type": ["integer", "null"]},
+        "player3": {"type": ["integer", "null"]},
+        "goalie_in_net": {"type": ["integer", "null"]},
+        "home_score": {"type": ["integer", "null"]},
+        "away_score": {"type": ["integer", "null"]},
+        "game_state": {"type": "string", "minLength": 1}
+      }
+    },
+    "roster_entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["player_id", "team", "position"],
+      "properties": {
+        "player_id": {"type": "integer", "minimum": 1},
+        "team": {"$ref": "#/$defs/team"},
+        "position": {"type": "string", "minLength": 1}
+      }
+    }
+  }
+}

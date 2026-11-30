@@ -414,6 +414,60 @@ A game of the season before the first fit season is `out_of_sample`, even when i
 The season comes from the stored season of the game when the store holds it, and from the Eastern game day of the start otherwise.
 An `as_of` earlier than the game does not clear the marker, because the fit still trained on the game.
 
+### The published play-by-play dataset
+
+A consumer that needs play-by-play and shift data reads the assets of the release tagged `pbp-SEASON`, such as `pbp-20252026`, and not the store.
+The files are a contract.
+Three JSON Schemas describe them, and they ship in the wheel: `src/hockey_model/pbp_events.schema.json`, `src/hockey_model/pbp_shifts.schema.json`, and `src/hockey_model/pbp_index.schema.json`.
+`pbp-export` checks each asset against its schema, and `pbp-index` checks it again, before `scripts/publish-pbp.sh` uploads it.
+[docs/design/pbp-shift-publish.md](docs/design/pbp-shift-publish.md) says when `schema_version` changes, and why the file name carries the read.
+
+| Asset | What it holds |
+| --- | --- |
+| `pbp-SEASON-GAME_ID-PBP_OBS-SHIFT_OBS.json` | The events of one game, and the roster of that game. |
+| `pbp-SEASON-GAME_ID-PBP_OBS-SHIFT_OBS-shifts.json` | The stints of the same game and the same read, by strength. |
+| `index-pbp-SEASON.json` | One entry for each read in the release, oldest first, with the game date range, the sha256 of each asset, and the games the release withholds. |
+
+`PBP_OBS` and `SHIFT_OBS` are the two observation ids of one reconciliation.
+A published asset is never replaced: a later reconciliation of the same game writes a new name, so a consumer finds both reads and keeps the one it wants.
+A game with a status of `reconciled` or `provisional` is published, and its index entry records which one.
+
+A consumer lists the index, filters on `game_date`, and downloads the `file` and `shifts_file` of each entry.
+The index entry carries the date range as `first_game_date` and `last_game_date`, and the sha256 of both files.
+Each asset holds one read, so the two observation ids of one entry name one pair of files.
+
+One event row of the events asset:
+
+```json
+{
+  "event_id": 12,
+  "sort_order": 1,
+  "period": 1,
+  "period_type": "REG",
+  "period_second": 45,
+  "game_second": 45,
+  "type": "shot-on-goal",
+  "situation_code": "5v5",
+  "owner_team": "EDM",
+  "x": 22.0,
+  "y": -8.0,
+  "attack_x_sign": 1,
+  "zone": "off",
+  "shot_type": "wrist",
+  "player1": 8471214,
+  "player2": 8471675,
+  "player3": 8475166,
+  "goalie_in_net": 8479973,
+  "home_score": 0,
+  "away_score": 0,
+  "game_state": "LIVE"
+}
+```
+
+The row itself needs no `game_id`, `obs_id`, or `source_fetched_at`: the asset holds one game and one read, and its name and its top-level fields carry both.
+The top level of the events asset holds `game_id`, `game_date`, `pbp_obs`, `shift_obs`, `source`, `source_obs_id`, `source_fetched_at`, `shifts_file`, `events`, and `roster`.
+The index entry holds the `status` and the `checked_at` of the newest check of that pair, because a store operation makes both again without changing the pair.
+
 ### Install for a consumer
 
 The repository is public, so the install needs no token.
