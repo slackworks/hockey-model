@@ -1,0 +1,2 @@
+# Read the files that a script sources, so a check names a real problem in them.
+external-sources=true

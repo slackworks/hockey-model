@@ -18,9 +18,11 @@ Design: docs/design/pbp-shift-dataset.md
 import hashlib
 import json
 import sqlite3
-from datetime import date, timedelta
+from collections.abc import Mapping
+from datetime import date, datetime, timedelta
 
 from hockey_model.game_day import game_day_of, game_day_window
+from hockey_model.game_model.seasons import season_of
 from hockey_model.sources.nhl import GameRow
 from hockey_model.store.reads import game_row
 from hockey_model.store.refresh_context import MAX_UNIT_FAILURES, RefreshRun
@@ -28,11 +30,16 @@ from hockey_model.store.refresh_espn import EspnRead, espn_read, read_games
 from hockey_model.store.refresh_events import (
     FIRST_READ_DAYS,
     NO_GOOD_READ,
+    _Held,
+    due_event,
     read_events,
 )
 from hockey_model.store.source_reads import ESPN_SUMMARY, NHL_PBP, NHL_SHIFTS
 from hockey_model.store.timestamps import iso_utc, parse_iso_utc
 
+# The first day that the event backfill reads. A game from an earlier day is outside the dataset,
+# so the count of unread games starts here and can reach zero (#392).
+EVENT_FIRST_DAY = date(2014, 10, 1)
 # The games of a season whose ESPN summary the backfill reads.
 SAMPLE_SIZE = 150
 REGULAR_SEASON = 2
@@ -50,20 +57,32 @@ def _window_start(run: RefreshRun) -> str:
     return iso_utc(run.now - timedelta(days=FIRST_READ_DAYS))
 
 
-def unread_before_window(run: RefreshRun, source: str, first_day: date | None) -> list[int]:
+def unread_before_window(
+    run: RefreshRun, source: str, first_day: date | None
+) -> list[tuple[int, int, datetime]]:
     """Return the older final games with no good read of ``source``, newest first.
 
-    A game is older when it started before the window of a plain refresh, and on the Eastern game
-    day ``first_day`` or later. ``first_day`` None sets no lower bound.
+    Each row is the game id, its season from the game day that the game started, and the start
+    time. A game is older when it started before the window of a plain refresh, and on the
+    Eastern game day ``first_day`` or later. ``first_day`` None means ``EVENT_FIRST_DAY``: a
+    game from before that day is outside the dataset, so no run reads it and no count includes
+    it.
     """
-    first = "" if first_day is None else iso_utc(game_day_window(first_day)[0])
+    return _unread(run, source, EVENT_FIRST_DAY if first_day is None else first_day)
+
+
+def _unread(run: RefreshRun, source: str, first_day: date) -> list[tuple[int, int, datetime]]:
+    first = iso_utc(game_day_window(first_day)[0])
     rows = run.conn.execute(
-        "SELECT g.game_id FROM latest_final_games g"
+        "SELECT g.game_id, g.start_utc FROM latest_final_games g"
         " WHERE g.start_utc >= :first AND g.start_utc < :window"
         f" AND {NO_GOOD_READ} ORDER BY g.start_utc DESC",
         {"first": first, "window": _window_start(run), "source": source},
     )
-    return [int(game_id) for (game_id,) in rows]
+    return [
+        (int(game_id), season_of(game_day_of(start)), start)
+        for game_id, start in ((game_id, parse_iso_utc(start)) for game_id, start in rows)
+    ]
 
 
 def _rank(season: int, game_id: int) -> bytes:
@@ -225,19 +244,77 @@ def _read_samples(run: RefreshRun, first_day: date) -> None:
     state.finish()
 
 
+def _read_backlog(run: RefreshRun) -> None:
+    """Read a slice of the event backlog inside the event budget of a plain refresh (#392).
+
+    The reads go newest first, so a run advances the newest year of the backlog and a later run
+    reaches the year below it. The budget is split between the sources by turns, so a run reads
+    the shift chart of the newest games too, and neither source waits for the other (#392). The
+    newest due game names the year in the progress step and in ``events_year``.
+    """
+    waiting = {source: unread_before_window(run, source, None) for source in (NHL_PBP, NHL_SHIFTS)}
+    heads = {source: _head(run, source, games) for source, games in waiting.items()}
+    for source in _by_turns(heads):
+        head = heads[source]
+        if head is not None and run.events_year is None:
+            run.events_year = head[0]
+        label = "backlog" if run.events_year is None else f"year-{run.events_year}"
+        with run.step(source, label, len(waiting[source])):
+            read_events(run, source, [game_id for game_id, _, _ in waiting[source]], settled=True)
+
+
+def _head(
+    run: RefreshRun, source: str, games: list[tuple[int, int, datetime]]
+) -> tuple[int, datetime] | None:
+    """Return the season and start of the newest game that a read starts now.
+
+    A known gap and a read that failed in the last day do not count, because ``read_events``
+    skips them. Without this step a permanent gap at the head of one source holds the turn and
+    the year for ever, on every run (#395).
+    """
+    gaps = run.skipped(source)
+    for game_id, season, start in games:
+        if not isinstance(due_event(run, source, game_id, gaps), _Held):
+            return (season, start)
+    return None
+
+
+def _by_turns(heads: Mapping[str, tuple[int, datetime] | None]) -> list[str]:
+    """Return the event sources, newest due game first.
+
+    A source with no due game sorts last, so its step does not hold the turn. The turn follows
+    the start time of the head, which is the order of the worklist. The head changes from one
+    run to the next, because the read of the newest game leaves that game behind (#392).
+    """
+    due = {source: head for source, head in heads.items() if head is not None}
+    return [
+        *sorted(due, key=lambda source: due[source][1], reverse=True),
+        *(source for source in heads if source not in due),
+    ]
+
+
 def event_backfill(run: RefreshRun) -> None:
     """Read the older games with no good read, then the ESPN sample, and count what is left.
 
-    A plain refresh only counts. The count never makes the backfill incomplete: a game with a
-    feed that is empty for good would then hold the daily prepare at exit 75 for ever.
+    A backfill reads the whole backlog from its first day. A plain refresh reads a slice of it,
+    newest first, inside the event budget, so the count falls without a backfill run (#392).
+    Neither read makes the backfill incomplete: a game with a feed that is empty for good would
+    then hold the daily prepare at exit 75 for ever.
     """
     first_day = run.backfill_from
     if first_day is not None:
         for source in (NHL_PBP, NHL_SHIFTS):
             waiting = unread_before_window(run, source, first_day)
             with run.step(source, "backfill", len(waiting)):
-                read_events(run, source, waiting, settled=True)
+                read_events(run, source, [game_id for game_id, _, _ in waiting], settled=True)
         _read_samples(run, first_day)
+    elif run.events_budget is not None:
+        run.start_events_budget()
+        _read_backlog(run)
+    # The count excludes the games before the first day of this run, so a game that no run reads
+    # does not hold the count above zero. A plain refresh has no first day of its own, so it
+    # counts from the first day of the dataset (#392).
     run.events_unread = {
-        source: len(unread_before_window(run, source, None)) for source in (NHL_PBP, NHL_SHIFTS)
+        source: len(unread_before_window(run, source, first_day))
+        for source in (NHL_PBP, NHL_SHIFTS)
     }

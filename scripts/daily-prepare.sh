@@ -21,12 +21,17 @@
 # writes no marker and exits with code 75. It resumes on the next run, because refresh
 # skips what it already read. A budget that stops the backfill before it finishes one
 # day or game exits with code 1, and so does a stop that reads no older day or game while
-# older days wait. The message names --budget-seconds: raise BACKFILL_BUDGET_S. The
-# backtest files and a prepared-DATE
-# marker go next to the store, where daily-report.sh finds them. The backtest and the fit build
-# their feature rows one season at a time in up to BACKTEST_WORKERS processes (default 4, the
-# cores of a GitHub runner), and the output does not change with the count. Any failed step
-# stops the script with its exit code, so a failed run writes no marker.
+# older days wait. The message names --budget-seconds: raise BACKFILL_BUDGET_S. A run
+# after the marker reads a slice of the event backlog, newest first, inside its own budget
+# (EVENTS_BUDGET_S, default 120), so the count of unread events falls without a backfill
+# run. BACKFILL_BUDGET_S must be above 0, because refresh refuses a budget of 0 and this
+# script always passes the flag. Only EVENTS_BUDGET_S=0 turns its slice off, and it does so
+# by leaving the flag off. The log names the year that the slice reads. The backtest files
+# and a prepared-DATE marker go next to the store, where daily-report.sh finds them. The
+# backtest and the fit build their feature rows one season at a time in up to
+# BACKTEST_WORKERS processes (default 4, the cores of a GitHub runner), and the output does
+# not change with the count. Any failed step stops the script with its exit code, so a
+# failed run writes no marker.
 set -euo pipefail
 
 day=""
@@ -133,7 +138,16 @@ if [[ ! -f "$marker" ]]; then
   esac
   touch "$marker"
 else
-  run_step refresh uv run hockey-model refresh
+  # A plain refresh reads a slice of the event backlog by itself, newest first, so the backlog
+  # falls without a backfill run (#392). The budget is small and separate, because the model
+  # inputs come first and the event data waits for a report day. A budget of 0 leaves the flag
+  # off, and the refresh then reads no backlog game.
+  events_budget="${EVENTS_BUDGET_S:-120}"
+  refresh_args=(refresh)
+  if [[ "$events_budget" != 0 ]]; then
+    refresh_args+=(--events-budget-seconds "$events_budget")
+  fi
+  run_step refresh uv run hockey-model "${refresh_args[@]}"
 fi
 
 # A day is complete when its marker and a backtest file with a live_features list of names

@@ -22,24 +22,54 @@ def _report_json(report: RefreshReport) -> dict[str, object]:
         "credits": list(report.credits),
         "backfill_complete": report.backfill_complete,
         "timed_out": report.timed_out,
+        "events_timed_out": report.events_timed_out,
         "events_unread": dict(report.events_unread),
+        "events_year": report.events_year,
     }
+
+
+def _budget_seconds(args: argparse.Namespace) -> timedelta | None:
+    """Return the seconds that a run may spend, and refuse a value that cannot mean a budget.
+
+    ``--budget-seconds`` stops a backfill, and it needs ``--backfill-from``: a plain refresh that
+    stopped before its last source would exit 0 and report nothing. ``--events-budget-seconds``
+    is the budget of the event backlog, and it is separate (#392).
+    """
+    if args.starters_only and args.budget_seconds is not None:
+        raise HockeyModelError("refresh: --starters-only has no budget; drop --budget-seconds")
+    if args.starters_only and args.events_budget_seconds is not None:
+        raise HockeyModelError(
+            "refresh: --starters-only reads no event backlog; drop --events-budget-seconds"
+        )
+    if args.budget_seconds is not None and args.backfill_from is None:
+        raise HockeyModelError(
+            "refresh: --budget-seconds needs --backfill-from; a plain refresh that stops early "
+            "would exit 0 and report nothing. A plain refresh bounds its event backlog with "
+            "--events-budget-seconds"
+        )
+    if args.events_budget_seconds is not None and args.backfill_from is not None:
+        raise HockeyModelError(
+            "refresh: --backfill-from reads the whole event backlog; drop "
+            "--events-budget-seconds, and bound the backfill with --budget-seconds"
+        )
+    for flag, value in (
+        ("--budget-seconds", args.budget_seconds),
+        ("--events-budget-seconds", args.events_budget_seconds),
+    ):
+        if value is not None and value <= 0:
+            raise HockeyModelError(f"refresh: {flag} is {value}; give a number above 0")
+    return None if args.budget_seconds is None else timedelta(seconds=args.budget_seconds)
 
 
 def refresh_command(args: argparse.Namespace) -> tuple[object, int]:
     if args.starters_only and args.backfill_from is not None:
         raise HockeyModelError("refresh: a backfill reads every source; drop --starters-only")
-    if args.starters_only and args.budget_seconds is not None:
-        raise HockeyModelError("refresh: --starters-only has no budget; drop --budget-seconds")
-    if args.budget_seconds is not None and args.backfill_from is None:
-        raise HockeyModelError(
-            "refresh: --budget-seconds needs --backfill-from; a plain refresh that stops early "
-            "would exit 0 and report nothing"
-        )
-    if args.budget_seconds is not None and args.budget_seconds <= 0:
-        raise HockeyModelError(
-            f"refresh: --budget-seconds is {args.budget_seconds}; give a number above 0"
-        )
+    budget = _budget_seconds(args)
+    events_budget = (
+        None
+        if args.events_budget_seconds is None
+        else timedelta(seconds=args.events_budget_seconds)
+    )
     conn = connect(db_path_from_env(os.environ))
     try:
         if args.starters_only:
@@ -59,9 +89,8 @@ def refresh_command(args: argparse.Namespace) -> tuple[object, int]:
                 clock=lambda: datetime.now(UTC),
                 reread_moneypuck=args.reread_moneypuck,
                 retry_skipped=args.retry_skipped,
-                budget=None
-                if args.budget_seconds is None
-                else timedelta(seconds=args.budget_seconds),
+                budget=budget,
+                events_budget=events_budget,
             )
     finally:
         conn.close()

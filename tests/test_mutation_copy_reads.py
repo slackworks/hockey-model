@@ -37,6 +37,7 @@ MISSING_IN_COPY = (
     ".pre-commit-config.yaml",
     ".editorconfig",
     ".editorconfig-checker.json",
+    ".shellcheckrc",
     ".python-version",
     ".gitignore",
     ".llmenv-allow-main",
