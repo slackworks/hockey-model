@@ -93,8 +93,8 @@ jobs:
           fi
           echo "the store came from the cache entry $STORE_KEY"
       # No token here: store reconcile is package code, and it needs no credential. A named game
-      # that is skipped or that reconciles to incomplete exits 1, so every game of the list is
-      # publishable, or the run stops before the release changes.
+      # that is skipped or that reconciles to incomplete exits 1, so every game of the list
+      # reconciles or is provisional, or the run stops before the release changes.
       - name: Reconcile each game
         env:
           HOCKEY_MODEL_DB: ${{ runner.temp }}/hockey-model/store.db
