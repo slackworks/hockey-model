@@ -21,6 +21,9 @@
 # A game that the store cannot publish is named, and it does not stop the run: every other game
 # of the run still goes up, the index still names them, and the run exits 1.
 #
+# A log line waits in a buffer and prints in one write, because a single line that holds many
+# game ids can pass PIPE_BUF and a concurrent write can split it. The buffer flushes on exit.
+#
 # The index download and the index upload are a read-modify-write of one asset, so run one
 # publish at a time per season, in a concurrency group such as hockey-model-pbp-SEASON.
 #
@@ -31,6 +34,16 @@
 # Exit codes: 0 after the release holds the assets and an index that names them, 1 for a failed
 # check, a failed release call, or a game that the store cannot publish, 2 for a bad argument.
 set -euo pipefail
+
+# A log line is buffered and printed in one write, so a long list of names stays one line.
+log_lines=()
+flush_log() {
+  if ((${#log_lines[@]} != 0)); then
+    printf '%s\n' "${log_lines[@]}" >&2
+    log_lines=()
+  fi
+}
+trap flush_log EXIT
 
 # The gh calls need the write token, and the package commands need no token at all. read_token
 # holds the value, and the export goes away here, so no uv command sees the token. Each gh
@@ -316,6 +329,10 @@ if ! published_games="$(jq -er '.published | select(type == "array") | join(",")
   echo "publish-pbp: the run printed no published list; it printed: $published. Nothing was uploaded to $tag." >&2
   exit 1
 fi
+if ! published_count="$(jq -er '.published | length' <<<"$published")"; then
+  echo "publish-pbp: the run printed no published list; it printed: $published. Nothing was uploaded to $tag." >&2
+  exit 1
+fi
 
 # The run prints its payload on stdout, which this script captures, so the log names the games
 # that went up and the games that did not. The run exits 1 when a game failed.
@@ -323,10 +340,13 @@ if ! failed_games="$(jq -r '.failed[] | "  game \(.game_id): \(.reason)"' <<<"$p
   echo "publish-pbp: the run printed a failure list that cannot be read; it printed: $published." >&2
   exit 1
 fi
-echo "publish-pbp: published $games game(s): [$published_games]." >&2
+# The count of the index covers every earlier run, so the line names this run's count beside it.
+log_lines+=("publish-pbp: published $published_count game(s) of this run: [$published_games];"
+  "$tag now lists $games game(s).")
 if [[ -n "$failed_games" ]]; then
-  printf "publish-pbp: failed game(s):\n%s\n" "$failed_games" >&2
+  log_lines+=("publish-pbp: failed game(s):$failed_games")
 fi
+flush_log
 
 index="$assets/$index_name"
 # The index of an earlier game was the base of this one, so a run that wrote the same games and

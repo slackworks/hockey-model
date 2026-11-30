@@ -692,7 +692,7 @@ def test_a_failed_game_keeps_the_games_that_the_run_published(fakes: Path, tmp_p
     )
     assert result.returncode == 1
     assert f"game {GAME + 1}: has no reconciliation status" in result.stderr
-    assert f"published 2 game(s): [{GAME},{GAME + 2}]" in result.stderr
+    assert f"published 2 game(s) of this run: [{GAME},{GAME + 2}]" in result.stderr
     index = json.loads((tmp_path / "assets" / INDEX).read_text(encoding="utf-8"))
     assert [game["game_id"] for game in index["games"]] == [GAME, GAME + 2]
     create = [line for line in _calls(tmp_path) if line.startswith("gh release create")]
