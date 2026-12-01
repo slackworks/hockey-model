@@ -1,4 +1,4 @@
-"""The ``store`` command group: ``upgrade``, ``rebuild``, ``reconcile``, imports, ``gaps``."""
+"""The ``store`` command group: ``upgrade``, ``rebuild``, ``reconcile``, ``coverage``, and more."""
 
 import argparse
 import sqlite3
@@ -10,6 +10,7 @@ from pathlib import Path
 
 from hockey_model.live_gaps import live_gap_report
 from hockey_model.store.db import StoreError, connect
+from hockey_model.store.event_coverage import coverage
 from hockey_model.store.rebuild import rebuild_source
 from hockey_model.store.reconcile_game import reconcile_games
 from hockey_model.store.sportsbettr_import import import_games
@@ -58,6 +59,12 @@ def add_store_group(add_parser: Callable[..., argparse.ArgumentParser]) -> None:
     reconcile.add_argument(
         "--game", type=int, default=None, help="one NHL game id; the default is every game"
     )
+    covered = sub.add_parser(
+        "coverage",
+        help="count the final games of each season by event status, and measure the differences "
+        "that the reconciliation tolerances cover; writes nothing",
+    )
+    _add_db(covered, "store file to read; default is HOCKEY_MODEL_DB")
     imported = sub.add_parser(
         "import-sportsbettr",
         help="import the plays that a sportsbettr store kept, with their original fetch times; "
@@ -137,6 +144,19 @@ def _reconcile(args: argparse.Namespace, db_path: Path) -> tuple[object, int]:
     return asdict(report), 1 if report.failed or named_but_not_published else 0
 
 
+def _coverage(db_path: Path) -> tuple[object, int]:
+    if not db_path.is_file():
+        raise StoreError(
+            f"store coverage: there is no store file at {str(db_path)!r}; set HOCKEY_MODEL_DB "
+            "or pass --db, and run `hockey-model store upgrade` first"
+        )
+    conn: sqlite3.Connection = connect(db_path)
+    try:
+        return coverage(conn), 0
+    finally:
+        conn.close()
+
+
 def _import_sportsbettr(args: argparse.Namespace, db_path: Path) -> tuple[object, int]:
     if not db_path.is_file():
         raise StoreError(
@@ -161,6 +181,8 @@ def run_store_group(args: argparse.Namespace, db_path: Path) -> tuple[object, in
         return _rebuild(args, db_path)
     if args.store_command == "reconcile":
         return _reconcile(args, db_path)
+    if args.store_command == "coverage":
+        return _coverage(db_path)
     if args.store_command == "import-sportsbettr":
         return _import_sportsbettr(args, db_path)
     if args.store_command == "gaps":
@@ -168,5 +190,6 @@ def run_store_group(args: argparse.Namespace, db_path: Path) -> tuple[object, in
     raise StoreError(
         "store: name a subcommand, such as `hockey-model store upgrade`, "
         "`hockey-model store rebuild`, `hockey-model store reconcile`, "
-        "`hockey-model store import-sportsbettr`, or `hockey-model store gaps --live`"
+        "`hockey-model store coverage`, `hockey-model store import-sportsbettr`, "
+        "or `hockey-model store gaps --live`"
     )
