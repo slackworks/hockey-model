@@ -7,12 +7,14 @@ Design: docs/design/pbp-shift-dataset.md
 """
 
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 
 from hockey_model.reconcile import CheckResult
 from hockey_model.reconcile_toi import (
     EspnStrength,
     SkaterToi,
+    StintStrength,
     check_shift_toi,
     check_strength_toi,
     merged_shift_counts,
@@ -54,12 +56,12 @@ def _goalie_ids(inputs: GameInputs) -> set[int]:
     return {player for player, position in inputs.positions.items() if position == GOALIE}
 
 
-def shift_toi(conn: sqlite3.Connection, inputs: GameInputs) -> CheckResult:
-    """Check 3: the merged shift time of each skater is within the tolerance of its boxscore line.
+def skater_times(conn: sqlite3.Connection, inputs: GameInputs) -> list[SkaterToi] | CheckResult:
+    """Return the merged shift time and the boxscore time of each skater of the game.
 
     A goalie is left out, because the boxscore skater lines hold no goalie. A player of the
-    shift chart that the boxscore does not name is a skater with no time on ice, and the check
-    then fails unless that time is within the tolerance of zero.
+    shift chart that the boxscore does not name is a skater with no time on ice. A boxscore that
+    cannot give the times returns the failed result that names the reason.
     """
     revision = boxscore_rows(conn, inputs.game_id, policy=LATEST)
     if revision is None:
@@ -84,7 +86,17 @@ def shift_toi(conn: sqlite3.Connection, inputs: GameInputs) -> CheckResult:
         for player, time in sorted(seconds.items())
         if player not in goalies
     )
-    return check_shift_toi(skaters)
+    return skaters
+
+
+def shift_toi(conn: sqlite3.Connection, inputs: GameInputs) -> CheckResult:
+    """Check 3: the merged shift time of each skater is within the tolerance of its boxscore line.
+
+    A player of the shift chart that the boxscore does not name has no time on ice, and the check
+    then fails unless the shift time is within the tolerance of zero.
+    """
+    skaters = skater_times(conn, inputs)
+    return skaters if isinstance(skaters, CheckResult) else check_shift_toi(skaters)
 
 
 def _espn_rows(conn: sqlite3.Connection, obs_id: int) -> list[tuple]:
@@ -119,12 +131,21 @@ def _roster_names(conn: sqlite3.Connection, inputs: GameInputs) -> list[tuple[in
     ).fetchall()
 
 
-def strength_toi(conn: sqlite3.Connection, built: GameStints) -> CheckResult:
-    """Check 4: the stints give the ESPN time on ice by strength, and the merged shift count.
+@dataclass(frozen=True, slots=True)
+class StrengthPairs:
+    """The ESPN skaters of a game, the stints of the same skaters, and the unjoined skaters."""
 
-    A game with no ESPN summary has no check to run, and the notes say so, as the team check
-    does. A newest summary that was refused has no rows, and the check fails. A newest read that
-    failed reports its status, so an older summary cannot hide the failure.
+    espn: list[EspnStrength]
+    stints: dict[int, StintStrength]
+    unjoined: list[Mapping[str, object]]
+
+
+def strength_pairs(conn: sqlite3.Connection, built: GameStints) -> StrengthPairs | CheckResult:
+    """Return the ESPN time on ice by strength beside the time of the stints.
+
+    A game with no ESPN summary has no pairs, and the result says so, as the team check does. A
+    newest summary that was refused has no rows, and the result fails. A newest read that failed
+    reports its status, so an older summary cannot hide the failure.
     """
     newest = newest_summary(conn, built.inputs.game_id)
     if newest is None:
@@ -140,4 +161,12 @@ def strength_toi(conn: sqlite3.Connection, built: GameStints) -> CheckResult:
     )
     shifts = merged_shift_counts(inputs.intervals, _goalie_ids(inputs))
     stints = stint_strengths(built.stints.stints, shifts)
-    return check_strength_toi(_strengths(rows, join), stints, unjoined=unjoined)
+    return StrengthPairs(_strengths(rows, join), stints, list(unjoined))
+
+
+def strength_toi(conn: sqlite3.Connection, built: GameStints) -> CheckResult:
+    """Check 4: the stints give the ESPN time on ice by strength, and the merged shift count."""
+    pairs = strength_pairs(conn, built)
+    if isinstance(pairs, CheckResult):
+        return pairs
+    return check_strength_toi(pairs.espn, pairs.stints, unjoined=pairs.unjoined)
