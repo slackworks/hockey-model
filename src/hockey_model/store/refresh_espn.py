@@ -25,6 +25,7 @@ from hockey_model.sources.espn_summary import SUMMARY_PARSER, fetch_summary, sum
 from hockey_model.sources.http import HttpClient
 from hockey_model.sources.nhl import GameRow
 from hockey_model.sources.shape_errors import SourceShapeError
+from hockey_model.store.boxscore_revisit import REVISIT_AFTER_DAYS, reads_due
 from hockey_model.store.db import StoreError
 from hockey_model.store.espn_match import match_event
 from hockey_model.store.espn_stored import prior_event_id, stored_board
@@ -250,3 +251,17 @@ def espn_summaries(run: RefreshRun) -> None:
     ]
     with run.step(ESPN_SUMMARY, "missing", len(games)):
         read_espn(run, games)
+
+
+def revisit_espn(run: RefreshRun) -> None:
+    """Read again the summary of each final game whose read is due for a revisit (#35).
+
+    A summary read on the game night reports a time-on-ice split that the host still changes,
+    so a game that the store compares against such a summary is not settled. Each due game is
+    read under the rules of a first read: one unit, a stop after three failed units, and a wait
+    after a failed read.
+    """
+    due = reads_due(run.conn, run.now, REVISIT_AFTER_DAYS, ESPN_SUMMARY)
+    games = [game for game_id in due if (game := game_row(run.conn, game_id)) is not None]
+    with run.step(f"{ESPN_SUMMARY}-revisits", "due", len(games)):
+        read_espn(run, games, settled=True)

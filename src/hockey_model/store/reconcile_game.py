@@ -1,7 +1,7 @@
 """Build the stints of a stored game, run the reconciliation checks, and store the status (#35).
 
-The status is ``provisional`` until both observations were read after the last revisit day of
-the game. Then it is ``reconciled`` when every check passed, and ``incomplete`` when one failed.
+The status is ``provisional`` until every input was read after the last revisit day of the game.
+Then it is ``reconciled`` when every check passed, and ``incomplete`` when one failed.
 Design: docs/design/pbp-shift-dataset.md
 """
 
@@ -165,8 +165,9 @@ def _stored_time(game_id: int, text: str) -> datetime:
 def _is_settled(conn: sqlite3.Connection, inputs: GameInputs) -> bool:
     """Return True when every input was read after the last revisit day of the game.
 
-    The inputs are the play-by-play, the shift chart, and the newest boxscore revision. A game
-    with no boxscore revision fails the player check, so it is judged on the other two.
+    The inputs are the play-by-play, the shift chart, the newest boxscore revision, and the
+    newest ESPN summary. A game with no boxscore revision fails the player check, and a game
+    with no ESPN summary skips the ESPN checks, so neither holds the game unsettled.
     """
     start = conn.execute(
         "SELECT start_utc FROM games WHERE game_id = ? ORDER BY fetched_at DESC LIMIT 1",
@@ -183,6 +184,9 @@ def _is_settled(conn: sqlite3.Connection, inputs: GameInputs) -> bool:
     revision = boxscore_rows(conn, inputs.game_id, policy=LATEST)
     if revision is not None:
         times.append(revision.fetched_at)
+    summary = newest_summary(conn, inputs.game_id)
+    if summary is not None:
+        times.append(summary.fetched_at)
     return min(times) >= last
 
 

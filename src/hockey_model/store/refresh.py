@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta
 from hockey_model.sources.http import HttpClient
 from hockey_model.store.refresh_backfill import nhl
 from hockey_model.store.refresh_context import RefreshReport, RefreshRun
-from hockey_model.store.refresh_espn import espn_summaries
+from hockey_model.store.refresh_espn import espn_summaries, revisit_espn
 from hockey_model.store.refresh_event_backfill import event_backfill
 from hockey_model.store.refresh_events import events
 from hockey_model.store.refresh_nhl import score_days
@@ -19,6 +19,7 @@ _STEPS = (
     nhl,
     events,
     espn_summaries,
+    revisit_espn,
     moneypuck,
     espn_starters,
     espn_injuries,

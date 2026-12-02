@@ -112,6 +112,30 @@ def test_a_game_read_before_the_last_revisit_is_provisional(conn: sqlite3.Connec
     assert all(_checks(conn).values())
 
 
+def test_a_summary_read_before_the_last_revisit_keeps_a_late_game_provisional(
+    conn: sqlite3.Connection,
+) -> None:
+    """The summary is an input, so a read of it on the game night does not settle the game."""
+    _boxscore(conn)
+    _store(conn, LATE)
+    _espn(conn, parse_summary(_json("espn/summary_401803060.json"), "401803060"), when=EARLY)
+    result = reconcile_game(conn, GAME, LATE)
+    assert result is not None
+    assert result.status == "provisional"
+
+
+def test_the_newest_summary_read_sets_the_revisit_rule(conn: sqlite3.Connection) -> None:
+    """An older summary read cannot settle a game whose newest read is late."""
+    _boxscore(conn)
+    _store(conn, LATE)
+    _espn(conn, parse_summary(_json("espn/summary_401803060.json"), "401803060"), when=EARLY)
+    _failed_espn(conn, LATE)
+    result = reconcile_game(conn, GAME, LATE)
+    assert result is not None
+    assert result.status == "incomplete"
+    assert _checks(conn)["espn_teams"] is False
+
+
 def test_a_missing_goal_makes_a_settled_game_incomplete_and_names_the_checks(
     conn: sqlite3.Connection,
 ) -> None:
@@ -162,9 +186,9 @@ def test_a_game_with_no_final_score_fails_the_team_check(conn: sqlite3.Connectio
     assert _checks(conn)["goals_by_team"] is False
 
 
-def _espn(conn: sqlite3.Connection, summary: EspnSummary) -> None:
+def _espn(conn: sqlite3.Connection, summary: EspnSummary, when: datetime = LATE) -> None:
     obs = record_observation(
-        conn, Fetch(ESPN_SUMMARY, "https://example.test/e", LATE, OK, "espn_summary:1", str(GAME))
+        conn, Fetch(ESPN_SUMMARY, "https://example.test/e", when, OK, "espn_summary:1", str(GAME))
     )
     write_espn(conn, obs, GAME, summary)
 
