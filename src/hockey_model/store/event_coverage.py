@@ -32,7 +32,7 @@ from hockey_model.store.stint_build import build_game_stints, game_inputs
 
 STATUSES = ("reconciled", "provisional", "incomplete")
 UNREAD = "unread"
-# The statuses of a game that every input of settled. Only these games feed the spreads.
+# The statuses of a game whose every input is settled. Only these games feed the spreads.
 SETTLED = ("reconciled", "incomplete")
 _STRENGTHS = (EVEN_STRENGTH, POWER_PLAY, SHORT_HANDED)
 # A refusal key names a category of fault, not one game, so the counts stay readable.
