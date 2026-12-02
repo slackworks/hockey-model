@@ -1,6 +1,7 @@
 """Refresh and the known gaps: retry a skipped unit, stop MoneyPuck on the budget, name a game
 that a boxscore write leaves listed as missing."""
 
+import json
 import re
 import sqlite3
 from collections.abc import Iterator
@@ -238,6 +239,35 @@ def test_a_read_that_completes_an_old_game_is_progress(conn: sqlite3.Connection)
     result = read_boxscores(RefreshRun(conn, FakeClient(), NOW), [GAME])
     assert result.progress == 1
     assert read_boxscores(RefreshRun(conn, FakeClient(), NOW), [GAME], recent=[GAME]).progress == 0
+
+
+def test_a_boxscore_at_final_is_read_again_once_the_game_reaches_off(
+    conn: sqlite3.Connection,
+) -> None:
+    refresh(conn, FakeClient(), now=NOW, backfill_from=date(2026, 1, 10))
+    pending = json.loads(FakeClient._boxscore(GAME))
+    pending["gameState"] = "FINAL"
+    for side in pending["playerByGameStats"].values():
+        for goalie in side["goalies"]:
+            goalie.pop("starter")
+    first = RefreshRun(conn, FakeClient({BAD_BOX: json.dumps(pending).encode()}), NOW)
+    result = read_boxscores(first, [GAME])
+    assert result.clean is False
+    assert any(str(GAME) in note and "reaches OFF" in note for note in first.notes)
+    assert BAD_BOX not in abandoned_urls(conn, "nhl_boxscores")
+    client = FakeClient()
+    assert read_boxscores(RefreshRun(conn, client, NOW + timedelta(hours=2)), [GAME]).clean
+    assert BAD_BOX in client.urls
+
+
+def test_retry_failed_reads_a_boxscore_within_a_day(conn: sqlite3.Connection) -> None:
+    refresh(conn, FakeClient(), now=NOW, backfill_from=date(2026, 1, 10))
+    failing: dict[str, bytes | Exception] = {BAD_BOX: SourceError("nhl_boxscores", "u", "HTTP 503")}
+    assert read_boxscores(RefreshRun(conn, FakeClient(failing), NOW), [GAME]).clean is False
+    client = FakeClient()
+    run = RefreshRun(conn, client, NOW + timedelta(hours=2), retry_failed=True)
+    assert read_boxscores(run, [GAME]).clean
+    assert BAD_BOX in client.urls
 
 
 def test_a_failing_moneypuck_run_is_not_complete(conn: sqlite3.Connection) -> None:

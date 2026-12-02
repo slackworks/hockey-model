@@ -16,7 +16,11 @@ from hockey_model.sources.payload import (
     str_field,
     utc_field,
 )
-from hockey_model.sources.shape_errors import SourceParseError, SourceShapeError
+from hockey_model.sources.shape_errors import (
+    SourceParseError,
+    SourcePendingError,
+    SourceShapeError,
+)
 from hockey_model.team_codes import NHL_TEAM_CODES
 
 SOURCE = "nhl"
@@ -191,7 +195,7 @@ def _player_name(player: Mapping[str, object], where: str) -> str:
     return str_field(SOURCE, name, "default", f"{where} name")
 
 
-def _parse_side(side: Mapping[str, object], team: str, out: BoxscoreRows) -> None:
+def _parse_side(side: Mapping[str, object], team: str, out: BoxscoreRows, state: str) -> None:
     where = f"{team} boxscore"
     for group in ("forwards", "defense"):
         for raw in as_list(SOURCE, field(SOURCE, side, group, where), f"{where} {group}"):
@@ -215,15 +219,23 @@ def _parse_side(side: Mapping[str, object], team: str, out: BoxscoreRows) -> Non
                     int_field(SOURCE, player, "assists", label),
                 )
             )
-    _parse_goalies(side, team, out)
+    _parse_goalies(side, team, out, state)
 
 
-def _parse_goalies(side: Mapping[str, object], team: str, out: BoxscoreRows) -> None:
+def _parse_goalies(side: Mapping[str, object], team: str, out: BoxscoreRows, state: str) -> None:
     where = f"{team} boxscore"
     for raw in as_list(SOURCE, field(SOURCE, side, "goalies", where), f"{where} goalies"):
         goalie = as_mapping(SOURCE, raw, f"{where} goalie entry")
         nhl_id = int_field(SOURCE, goalie, "playerId", f"{where} goalie entry")
         label = f"{where} goalie {nhl_id}"
+        # The feed adds the starter only when the game reaches OFF, so a game at FINAL waits for
+        # the next read, and the wait of a failed read never applies to it.
+        if "starter" not in goalie and state != "OFF":
+            raise SourcePendingError(
+                SOURCE,
+                f"{label} has no 'starter' field while the game state is {state!r};"
+                " the feed adds it when the game reaches OFF",
+            )
         started = field(SOURCE, goalie, "starter", label)
         if not isinstance(started, bool):
             raise SourceParseError(SOURCE, f"{label} field 'starter' must be true or false")
@@ -289,7 +301,7 @@ def parse_boxscore(payload: object) -> BoxscoreRows:
     out = BoxscoreRows(game_id, codes["homeTeam"], codes["awayTeam"], [], [], [])
     for key, code in codes.items():
         side = as_mapping(SOURCE, field(SOURCE, stats, key, where), f"{where} stats {key}")
-        _parse_side(side, code, out)
+        _parse_side(side, code, out, state)
     _check_unique(out, where)
     _check_sides(out, where)
     return out

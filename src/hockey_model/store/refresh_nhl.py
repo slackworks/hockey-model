@@ -17,7 +17,7 @@ from hockey_model.sources.nhl import (
     fetch_score_day,
     score_day_url,
 )
-from hockey_model.sources.shape_errors import SourceParseError
+from hockey_model.sources.shape_errors import SourceParseError, SourcePendingError
 from hockey_model.store.boxscore_revisions import record_revision
 from hockey_model.store.db import StoreError
 from hockey_model.store.nhl_writes import game_is_missing_boxscore, write_boxscore, write_games
@@ -366,7 +366,14 @@ def _boxscore_unit(run: RefreshRun, game_id: int) -> tuple[Callable[[datetime], 
         record_revision(conn, game_id, held, obs_id)
         run.reconcile_in_unit(game_id)
 
-    return unit, Reading(BOXSCORE_PARSER, derive=derive)
+    def not_finalised(failure: Exception) -> str | None:
+        """Say that a boxscore is not complete yet. Such a read never counts as a gap."""
+        if isinstance(failure, SourcePendingError):
+            run.unpublished += 1
+            return f"{BOXSCORES}: game {game_id}: {failure}; the next refresh reads it again"
+        return None
+
+    return unit, Reading(BOXSCORE_PARSER, expected_absence=not_finalised, derive=derive)
 
 
 def read_boxscores(
@@ -394,15 +401,19 @@ def read_boxscores(
             run.stop(f"{BOXSCORES}: stopped, because the time ran out; {left} not tried")
             return _timed_out(run, progress, finished)
         url = boxscore_url(game_id)
-        if failed_since(run.conn, BOXSCORES, url, run.now - RETRY_FAILED_AFTER):
+        if not run.retry_failed and failed_since(
+            run.conn, BOXSCORES, url, run.now - RETRY_FAILED_AFTER
+        ):
             skipped += 1
             clean = False
             progress_log.advance()
             continue
 
         unit, reading = _boxscore_unit(run, game_id)
+        before = run.unpublished
         ok = run.attempt(BOXSCORES, url, unit, reading)
-        failures = 0 if ok else failures + 1
+        # A boxscore that is not finalised yet says nothing about the host, so it keeps the count.
+        failures = failures if run.unpublished > before else (0 if ok else failures + 1)
         clean = clean and ok
         if ok and _after_read(run, game_id, unresolved):
             finished += 1

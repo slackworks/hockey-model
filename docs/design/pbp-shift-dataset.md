@@ -137,7 +137,8 @@ Status: `provisional` until the last revisit (`REVISIT_AFTER_DAYS` of the archiv
 ## Refresh and backfill
 
 - One refresh unit for each final game and source, with the boxscore rules: one transaction, stop after `MAX_UNIT_FAILURES`, abandon after the existing rule.
-- A failed event read waits a day before the next try. `--retry-failed` reads it again at once, because a parser fix makes the wait pointless and the archived bytes do not need a new fetch.
+- A failed read of a boxscore, an event feed, or an ESPN page waits a day before the next try. `--retry-failed` reads it again at once, because a parser fix makes the wait pointless.
+- A boxscore that the feed has not finalised is not a failed read. The feed adds the goalie `starter` field only when the game reaches `OFF`, so a game at `FINAL` gives `SourcePendingError`: the note names the game, no failed read is stored, and the next refresh reads it again.
 - Revisit at the archive revisit days.
 - Backfill: every stored final game from the 2014-15 season, newest season first, inside `--budget-seconds`.
 - ESPN: each new final game, plus a sample of 150 regular season games of each season, chosen by the lowest SHA-256 of `season:game_id`, so one added game moves the sample by one game at most.

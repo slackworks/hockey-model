@@ -61,7 +61,7 @@ def refresh(
     spends it stops, and the report says the backfill is not complete. ``events_budget`` is how
     long a plain refresh may read the event backlog. The backlog step counts it from its own
     start, so the model inputs before it do not spend it (#392). ``retry_skipped`` reads the
-    units that earlier reads left as known gaps, once more. ``retry_failed`` reads an event feed
+    units that earlier reads left as known gaps, once more. ``retry_failed`` reads a unit again
     that failed less than a day ago, which a parser fix makes worthwhile.
     """
     if (budget is not None or events_budget is not None) and clock is None:

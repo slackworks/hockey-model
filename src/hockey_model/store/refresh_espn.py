@@ -134,7 +134,9 @@ class EspnRead:
         if fresh is not None:
             self.stored_days.add(day)
             return fresh
-        if failed_since(run.conn, ESPN_EVENTS, url, run.now - RETRY_FAILED_AFTER):
+        if not run.retry_failed and failed_since(
+            run.conn, ESPN_EVENTS, url, run.now - RETRY_FAILED_AFTER
+        ):
             return WAIT
         found: list[EspnEvent] = []
         notes: list[str] = []
@@ -154,7 +156,9 @@ class EspnRead:
         if url in self.gaps:
             self.skipped[GAP] += 1
             return
-        if failed_since(run.conn, ESPN_SUMMARY, url, run.now - RETRY_FAILED_AFTER):
+        if not run.retry_failed and failed_since(
+            run.conn, ESPN_SUMMARY, url, run.now - RETRY_FAILED_AFTER
+        ):
             self.skipped[WAIT] += 1
             return
         unit, reading = event_unit(

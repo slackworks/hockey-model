@@ -33,8 +33,8 @@ def _add_refresh(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--retry-failed",
         action="store_true",
-        help="read an event feed again that failed less than a day ago, as a parser fix"
-        " makes worthwhile; the wait of a failed read applies to the other sources",
+        help="read a boxscore, event feed, or ESPN page again that failed less than a day"
+        " ago, as a parser fix makes worthwhile",
     )
     parser.add_argument(
         "--budget-seconds",
