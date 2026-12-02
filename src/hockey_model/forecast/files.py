@@ -1,6 +1,5 @@
 """Content-addressed forecast and snapshot files. A file is never replaced (#36)."""
 
-import hashlib
 import json
 import os
 import tempfile
@@ -15,11 +14,6 @@ from hockey_model.types import HockeyModelError
 def canonical_bytes(value: Any) -> bytes:
     """Return the one byte form of a JSON value, so equal values have one hash."""
     return (json.dumps(value, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
-
-
-def bytes_sha256(data: bytes) -> str:
-    """Return the SHA-256 of the bytes of a file."""
-    return hashlib.sha256(data).hexdigest()
 
 
 def content_sha256(document: Mapping[str, Any]) -> str:

@@ -42,7 +42,8 @@ def export(
     request = ForecastRequest(
         day=day, mode=mode, as_of=as_of, level=0.8, now=NOW, code_revision="abc123"
     )
-    return export_forecast(conn, FitRef(label="live"), request, out_dir)
+    path, _ = export_forecast(conn, FitRef(label="live"), request, out_dir)
+    return path
 
 
 def rewrite(path: Path, change: Callable[[dict[str, Any]], object], *, reseal: bool) -> None:

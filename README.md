@@ -381,6 +381,7 @@ hockey-model artifacts --forecast-dir forecasts
 
 `forecast` writes one forecast file and the snapshot of the rows that it read, below a directory that has the name of the mode.
 No file is replaced.
+A day with no stored game writes no file and fails.
 
 | Mode | Rows | `--as-of` | Meaning |
 | --- | --- | --- | --- |

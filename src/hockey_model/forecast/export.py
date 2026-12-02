@@ -1,7 +1,9 @@
 """Write one forecast of a game day as a file that replays with no store (#36)."""
 
+import hashlib
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Generator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime
 from importlib.metadata import version
@@ -9,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from hockey_model.backtest.report_notes import MONEYPUCK_LEAK_NOTE
-from hockey_model.forecast.files import bytes_sha256, canonical_bytes, content_sha256, write_once
+from hockey_model.forecast.files import canonical_bytes, content_sha256, write_once
 from hockey_model.forecast.predict import predict_games
 from hockey_model.forecast.snapshot import load_snapshot, take_snapshot
 from hockey_model.forecast.strict import check_strict_evidence
@@ -109,35 +111,66 @@ def _predictions(
         memory.close()
 
 
-def export_forecast(
-    conn: sqlite3.Connection, ref: FitRef, request: ForecastRequest, out_dir: Path
-) -> Path:
-    """Write the forecast of ``request`` below ``out_dir`` and return the forecast file."""
+@contextmanager
+def _one_state(conn: sqlite3.Connection) -> Generator[None]:
+    """Hold one read transaction, so a refresh that runs beside the export changes no read."""
+    own = not conn.in_transaction
+    if own:
+        conn.execute("BEGIN")
+    try:
+        yield
+    finally:
+        if own:
+            conn.rollback()
+
+
+def _read_store(
+    conn: sqlite3.Connection, ref: FitRef, request: ForecastRequest
+) -> tuple[FitArtifact, dict[str, Any], dict[str, Any]]:
+    """Return the fit, the part of the document that names it and the games, and the rows."""
     artifact = load_fit(conn, ref)
     as_of = request.as_of or request.now
     games = _games_of_day(conn, request, artifact)
+    if not games:
+        raise HockeyModelError(
+            f"forecast: the store holds no game on {request.day.isoformat()}; run "
+            "`hockey-model refresh`, or pick a day that has a game"
+        )
     reasons = {game.game_id: _left_out_reason(game, request) for game in games}
     kept = [(g.game_id, min(as_of, g.start)) for g in games if reasons[g.game_id] is None]
     bound = as_of if request.mode == STRICT else LATEST_GAME
     tables = take_snapshot(conn, [g for g, _ in kept], [cutoff for _, cutoff in kept], bound)
+    named = {
+        "fit": _fit_entry(conn, artifact),
+        "games": [(game_id, iso_utc(cutoff)) for game_id, cutoff in kept],
+        "left_out": [{"game_id": g, "reason": why} for g, why in reasons.items() if why],
+    }
+    return artifact, named, tables
+
+
+def export_forecast(
+    conn: sqlite3.Connection, ref: FitRef, request: ForecastRequest, out_dir: Path
+) -> tuple[Path, dict[str, Any]]:
+    """Write the forecast of ``request`` below ``out_dir``. Return the file and its content."""
+    with _one_state(conn):
+        artifact, named, tables = _read_store(conn, ref, request)
     snapshot = canonical_bytes(tables)
-    snapshot_name = f"snapshot-{bytes_sha256(snapshot)}.json"
+    digest = hashlib.sha256(snapshot).hexdigest()
+    snapshot_name = f"snapshot-{digest}.json"
     document: dict[str, Any] = {
         "export_version": EXPORT_VERSION,
         "mode": request.mode,
         "date": request.day.isoformat(),
-        "as_of": iso_utc(as_of),
+        "as_of": iso_utc(request.as_of or request.now),
         "created_at": iso_utc(request.now),
         "level": request.level,
         "package_version": version("hockey-model"),
         "code_revision": request.code_revision,
-        "fit": _fit_entry(conn, artifact),
+        "fit": named["fit"],
         "basis": feature_basis(artifact.fit.features),
-        "snapshot": {"file": snapshot_name, "sha256": bytes_sha256(snapshot)},
-        "games": _predictions(
-            tables, artifact, [(g, iso_utc(at)) for g, at in kept], request.level
-        ),
-        "left_out": [{"game_id": g, "reason": why} for g, why in reasons.items() if why],
+        "snapshot": {"file": snapshot_name, "sha256": digest},
+        "games": _predictions(tables, artifact, named["games"], request.level),
+        "left_out": named["left_out"],
         "limitations": [MONEYPUCK_LEAK_NOTE],
     }
     document["content_sha256"] = content_sha256(document)
@@ -147,4 +180,4 @@ def export_forecast(
     write_once(folder / snapshot_name, snapshot)
     path = folder / f"forecast-{document['content_sha256']}.json"
     write_once(path, canonical_bytes(document))
-    return path
+    return path, document

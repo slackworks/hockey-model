@@ -9,7 +9,7 @@ from pathlib import Path
 
 from hockey_model.backtest.report_notes import MONEYPUCK_LEAK_NOTE
 from hockey_model.forecast.export import ARCHIVED, MODES, ForecastRequest, export_forecast
-from hockey_model.forecast.replay import read_forecast, replay_forecast
+from hockey_model.forecast.replay import replay_forecast
 from hockey_model.forecast.status import artifact_status
 from hockey_model.game_day import game_day_of
 from hockey_model.store.db import connect, db_path_from_env
@@ -98,10 +98,9 @@ def forecast_command(args: argparse.Namespace) -> tuple[object, int]:
     ref = FitRef(fit_id=args.fit_id) if args.fit_id is not None else FitRef(label=LIVE_LABEL)
     conn = connect(db_path_from_env(os.environ))
     try:
-        path = export_forecast(conn, ref, request, args.out_dir)
+        path, document = export_forecast(conn, ref, request, args.out_dir)
     finally:
         conn.close()
-    document = read_forecast(path)
     return {
         "file": str(path),
         "mode": document["mode"],

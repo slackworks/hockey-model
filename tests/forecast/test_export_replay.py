@@ -12,6 +12,7 @@ from provenance_support import FIT, THROUGH, save_provenanced
 from seeding import add_game, add_team_form, utc
 
 from hockey_model.backtest.report_notes import MONEYPUCK_LEAK_NOTE
+from hockey_model.forecast import export as export_module
 from hockey_model.forecast.replay import replay_forecast
 from hockey_model.forecast.snapshot import SNAPSHOT_TABLES
 from hockey_model.game import game_win_probability
@@ -227,14 +228,37 @@ def test_a_replay_that_differs_names_the_game(store: sqlite3.Connection, tmp_pat
     assert (result.match, result.mismatched) == (False, (9,))
 
 
-def test_the_day_with_no_game_exports_an_empty_forecast(
+def test_a_day_with_no_stored_game_writes_no_forecast(
     store: sqlite3.Connection, tmp_path: Path
 ) -> None:
     seed_forecast(store)
-    path = export(store, tmp_path, day=DAY.replace(day=25))
 
-    assert _document(path)["games"] == []
-    assert replay_forecast(path).match
+    with pytest.raises(HockeyModelError, match="no game on 2026-01-25"):
+        export(store, tmp_path, day=DAY.replace(day=25))
+    assert not (tmp_path / "archived").exists()
+
+
+def test_a_write_during_the_export_does_not_reach_the_snapshot(
+    store: sqlite3.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seed_forecast(store)
+    store.commit()
+    (_, _, file) = store.execute("PRAGMA database_list").fetchone()
+    real = export_module.take_snapshot
+
+    def write_then_read(*args: Any) -> Any:
+        other = sqlite3.connect(file)
+        with other:
+            other.execute("UPDATE mp_team_games SET xg_for = 9.5")
+        other.close()
+        return real(*args)
+
+    monkeypatch.setattr(export_module, "take_snapshot", write_then_read)
+    path = export(store, tmp_path)
+    snapshot = json.loads((path.parent / _document(path)["snapshot"]["file"]).read_text())
+
+    assert 9.5 not in [row[3] for row in snapshot["mp_team_games"]["rows"]]
+    assert not store.in_transaction
 
 
 @pytest.mark.parametrize(

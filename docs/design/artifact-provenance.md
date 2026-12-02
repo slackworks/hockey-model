@@ -72,6 +72,8 @@ A `strict` export fails when the evidence is not there:
 The normal delay is `LIVE_FEED_MAX_AGE` for games and goalie lines, and `MONEYPUCK_MAX_AGE` for MoneyPuck rows.
 
 A postponed game is left out and named in every mode.
+A day with no stored game fails, because an empty forecast would read as a verified one.
+The export reads the store in one transaction.
 
 A `strict` export uses the running code, not the code of `as_of`.
 The record names the code revision.
