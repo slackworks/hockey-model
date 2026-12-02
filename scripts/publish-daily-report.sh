@@ -15,6 +15,8 @@
 # the index gets an index of the new build only, and a warning names the builds it leaves out.
 # The report-index command checks the report and the index against their schemas first, so a
 # report that does not match stops the script before any upload.
+# The backtest-check command checks the backtest JSON against its schema, and the header of the
+# backtest CSV against its column list, before any release call.
 # Only the release calls need GH_TOKEN. The script reads it once, unsets it, and gives it to
 # each release call alone, so the package commands never see the write token.
 # The release notes open with one line for each game: the favorite, its win chance, and the range
@@ -96,14 +98,12 @@ for file in "$md" "$json" "$backtest" "$backtest_games"; do
     exit 1
   fi
 done
-for file in "$json" "$backtest"; do
-  if ! jq -e . "$file" >/dev/null; then
-    echo "publish-daily-report: $file is not valid JSON; the report was not published" >&2
-    exit 1
-  fi
-done
-if [[ "$(head -n 1 "$backtest_games")" != *,* ]]; then
-  echo "publish-daily-report: $backtest_games has no CSV header; the backtest was not built" >&2
+if ! jq -e . "$json" >/dev/null; then
+  echo "publish-daily-report: $json is not valid JSON; the report was not published" >&2
+  exit 1
+fi
+if ! uv run hockey-model backtest-check --report "$backtest" --games "$backtest_games" >/dev/null; then
+  echo "publish-daily-report: the backtest files of $day do not match the published contract; the error is above. Nothing was published. Run the daily-prepare workflow with date $day and force, then run the report workflow again." >&2
   exit 1
 fi
 

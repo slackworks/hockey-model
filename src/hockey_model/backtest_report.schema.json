@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Backtest report",
+  "description": "The backtest-YYYY-MM-DD.json release asset: the walk-forward backtest behind the live fit.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "candidate_features",
+    "vetoed",
+    "tested_features",
+    "live_features",
+    "validation",
+    "runs",
+    "success",
+    "notes",
+    "credits",
+    "missing_inputs",
+    "coverage",
+    "eligible",
+    "ineligible_reasons",
+    "imputation"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "candidate_features": {"type": "array", "items": {"type": "string"}},
+    "vetoed": {"type": "array", "items": {"type": "string"}},
+    "tested_features": {"type": "array", "items": {"type": "string"}},
+    "live_features": {"type": "array", "items": {"type": "string"}},
+    "validation": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["actual", "guess"],
+        "properties": {"actual": {"type": "number"}, "guess": {"type": "number"}}
+      }
+    },
+    "runs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "games",
+          "log_loss",
+          "brier",
+          "calibration",
+          "diff_vs_elo_ci",
+          "mean_diff_vs_elo"
+        ],
+        "properties": {
+          "name": {"enum": ["home_rate", "elo", "model_actual", "model_guess"]},
+          "games": {"type": "integer", "minimum": 0},
+          "log_loss": {"type": "number"},
+          "brier": {"type": "number"},
+          "calibration": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["low", "high", "count", "mean_prob", "win_rate"],
+              "properties": {
+                "low": {"type": "number"},
+                "high": {"type": "number"},
+                "count": {"type": "integer", "minimum": 0},
+                "mean_prob": {"type": ["number", "null"]},
+                "win_rate": {"type": ["number", "null"]}
+              }
+            }
+          },
+          "diff_vs_elo_ci": {
+            "type": ["array", "null"],
+            "items": {"type": "number"},
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "mean_diff_vs_elo": {"type": ["number", "null"]}
+        }
+      }
+    },
+    "success": {"type": "boolean"},
+    "notes": {"type": "array", "items": {"type": "string"}},
+    "credits": {"type": "array", "items": {"type": "string"}},
+    "missing_inputs": {
+      "type": "object",
+      "additionalProperties": {"type": "integer", "minimum": 0}
+    },
+    "coverage": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["season", "game_type", "scored", "expected", "unresolved"],
+        "properties": {
+          "season": {"type": "integer"},
+          "game_type": {"type": "integer"},
+          "scored": {"type": "integer", "minimum": 0},
+          "expected": {"type": ["integer", "null"]},
+          "unresolved": {"type": "integer", "minimum": 0}
+        }
+      }
+    },
+    "eligible": {"type": "boolean"},
+    "ineligible_reasons": {"type": "array", "items": {"type": "string"}},
+    "imputation": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["feature", "imputed", "total", "share"],
+        "properties": {
+          "feature": {"type": "string"},
+          "imputed": {"type": "integer", "minimum": 0},
+          "total": {"type": "integer", "minimum": 0},
+          "share": {"type": "number"}
+        }
+      }
+    }
+  }
+}

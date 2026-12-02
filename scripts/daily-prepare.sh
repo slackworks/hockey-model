@@ -150,19 +150,18 @@ else
   run_step refresh uv run hockey-model "${refresh_args[@]}"
 fi
 
-# A day is complete when its marker and a backtest file with a live_features list of names
-# exist. The refresh above runs first, because it is cheap and keeps the store current for the
-# report. The check runs before any file is replaced, so a skip leaves the day's files in place.
+# A day is complete when its marker exists and its backtest files pass the check that the
+# publish step runs. The refresh above runs first, because it is cheap and keeps the store
+# current for the report. The check runs before any file is replaced, so a skip leaves the
+# files of the day in place.
 backtest_json="$store_dir/backtest-$day.json"
 backtest_games="$store_dir/backtest-games-$day.csv"
 workers="${BACKTEST_WORKERS:-4}"
 if [[ -f "$store_dir/prepared-$day" ]]; then
   why=""
-  if [[ ! -f "$backtest_json" ]]; then
-    why="$backtest_json is missing"
-  elif ! jq_error="$(jq -e '.live_features | type == "array" and all(type == "string")' \
-    "$backtest_json" 2>&1 >/dev/null)"; then
-    why="$backtest_json has no live_features list of names (${jq_error:-jq found a wrong type})"
+  if ! check_error="$(uv run hockey-model backtest-check --report "$backtest_json" \
+    --games "$backtest_games" 2>&1 >/dev/null)"; then
+    why="backtest-check refused the files of the day: $check_error"
   fi
   if [[ -z "$why" && "$force" == 0 ]]; then
     echo "daily-prepare: $day is already prepared (prepared-$day and backtest-$day.json exist);" \
