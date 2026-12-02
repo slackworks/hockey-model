@@ -2,8 +2,9 @@
 
 The report holds, for each season, the count of final games by event status and the spread of
 each difference that a reconciliation tolerance covers. A person reads the spreads to check that
-a tolerance holds, and to set it again when the real data shows a reason.
-Design: docs/design/pbp-shift-dataset.md
+a tolerance holds, and to set it again when the real data shows a reason. A spread covers the
+settled games only, because a provisional game compares against inputs that the sources can
+still change. Design: docs/design/pbp-shift-dataset.md
 """
 
 import math
@@ -31,6 +32,8 @@ from hockey_model.store.stint_build import build_game_stints, game_inputs
 
 STATUSES = ("reconciled", "provisional", "incomplete")
 UNREAD = "unread"
+# The statuses of a game that every input of settled. Only these games feed the spreads.
+SETTLED = ("reconciled", "incomplete")
 _STRENGTHS = (EVEN_STRENGTH, POWER_PLAY, SHORT_HANDED)
 # A refusal key names a category of fault, not one game, so the counts stay readable.
 _STINT_REFUSED = "the stints of the game could not be built"
@@ -74,6 +77,7 @@ class _Season:
     """The counts and the differences of the games of one season."""
 
     games: Counter[str] = field(default_factory=Counter)
+    measured: int = 0
     shift_toi: list[int] = field(default_factory=list)
     shift_toi_refused: Counter[str] = field(default_factory=Counter)
     strength: dict[str, list[int]] = field(default_factory=lambda: {s: [] for s in _STRENGTHS})
@@ -85,6 +89,7 @@ class _Season:
     def add(self, other: _Season) -> None:
         """Add the counts and the differences of ``other``."""
         self.games.update(other.games)
+        self.measured += other.measured
         self.shift_toi.extend(other.shift_toi)
         self.shift_toi_refused.update(other.shift_toi_refused)
         for strength, values in other.strength.items():
@@ -176,6 +181,7 @@ def _games(conn: sqlite3.Connection) -> list[tuple[int, int, str]]:
 def _season_json(season: _Season) -> dict[str, Any]:
     return {
         "games": {name: season.games.get(name, 0) for name in (*STATUSES, UNREAD)},
+        "measured_games": season.measured,
         "shift_toi": spread(season.shift_toi, TOI_TOLERANCE_S),
         "shift_toi_refused": dict(season.shift_toi_refused),
         "strength_toi": {
@@ -199,15 +205,16 @@ def coverage(conn: sqlite3.Connection) -> dict[str, Any]:
     """Return the status counts and the measured differences of each season, and of all seasons.
 
     The report reads the stored status of each game and measures each difference again from the
-    stored rows. It writes nothing.
+    stored rows of the settled games. It writes nothing.
     """
     seasons: dict[int, _Season] = {}
     for season, game_id, status in _games(conn):
         found = seasons.setdefault(season, _Season())
         found.games[status] += 1
-        if status == UNREAD:
+        if status not in SETTLED:
             continue
         if _measure_shift_toi(conn, game_id, found):
+            found.measured += 1
             _measure_strength(conn, game_id, found)
     total = _Season()
     for found in seasons.values():

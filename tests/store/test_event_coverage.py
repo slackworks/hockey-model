@@ -213,10 +213,12 @@ def test_adding_two_seasons_adds_every_count_and_keeps_every_difference(
     left.shift_toi.extend(values)
     right.shift_toi.extend(values)
     left.espn_games, right.espn_games = 2, 3
+    left.measured, right.measured = 4, 1
     left.add(right)
     assert left.games == Counter({name: count * 2 for name, count in counts.items()})
     assert left.shift_toi == values + values
     assert left.espn_games == 5
+    assert left.measured == 5
 
 
 def test_a_reconciled_game_counts_by_status_and_measures_the_shift_time(
@@ -225,6 +227,7 @@ def test_a_reconciled_game_counts_by_status_and_measures_the_shift_time(
     reconciled_game(conn)
     season = _season(conn)
     assert season["games"] == {"reconciled": 1, "provisional": 0, "incomplete": 0, "unread": 0}
+    assert season["measured_games"] == 1
     assert season["shift_toi"]["lines"] > 0
     assert season["shift_toi"]["over"] == 0
     assert season["shift_toi"]["largest"] <= 5
@@ -232,10 +235,23 @@ def test_a_reconciled_game_counts_by_status_and_measures_the_shift_time(
     assert season["espn_games"] == 0
 
 
+def test_a_provisional_game_counts_by_status_and_adds_no_measure(
+    conn: sqlite3.Connection,
+) -> None:
+    """A game whose inputs can still change does not feed a spread that sets a tolerance."""
+    reconciled_game(conn)
+    conn.execute("UPDATE event_status SET status = 'provisional'")
+    season = _season(conn)
+    assert season["games"] == {"reconciled": 0, "provisional": 1, "incomplete": 0, "unread": 0}
+    assert season["measured_games"] == 0
+    assert season["shift_toi"]["lines"] == 0
+
+
 def test_a_final_game_with_no_event_read_is_unread(conn: sqlite3.Connection) -> None:
     add_game(conn, GAME + 1, START, home="EDM", away="LAK")
     season = _season(conn)
     assert season["games"] == {"reconciled": 0, "provisional": 0, "incomplete": 0, "unread": 1}
+    assert season["measured_games"] == 0
     assert season["shift_toi"]["lines"] == 0
 
 
