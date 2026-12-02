@@ -155,11 +155,17 @@ A `promoted` record therefore says that the log loss rule passed, and it says no
 Do these steps for each look:
 
 1. Run `hockey-model experiments run <id> --games-out games.csv`.
-2. Outside this repository, match each regular season game of the file to the DraftKings last pre-game line, and remove the vig.
-3. On the matched games, report the log loss of the line, of the candidate, and of the Elo, and the paired difference of candidate minus line with a block bootstrap interval.
-4. Apply the blend gate: fit a logistic regression of the result on the market log odds and the model log odds.
-   The gate passes only when the model weight is above zero and its interval lies fully above zero.
-5. Record on #78 the scorer repository and commit, the vig method, the matched and excluded game counts, and the result.
+2. Outside this repository, match each regular season game of the file to the DraftKings moneyline, and remove the vig in proportion (the multiplicative method).
+   The line of a game is the last snapshot before puck drop, among the snapshots of the same date whose start time is within 90 minutes of the game.
+   It is not always the closing line, so report when the snapshots were taken.
+3. On the matched games, report the log loss of the line, of the candidate, and of the Elo, and the paired difference of candidate minus line.
+4. Apply the blend gate: fit `home_won ~ a + b * logit(market) + c * logit(model)`.
+   The gate passes only when the interval of `c` lies fully above zero.
+5. Record on #78 the scorer repository and commit, the vig method, the snapshot times, the matched and excluded game counts, and the result.
+
+Each interval of this comparison is a 95% interval (2.5th to 97.5th percentile).
+The bootstrap uses blocks of 16 games in start order and at least 2,000 draws.
+This is the level of the 2026-11 comparison, and it does not follow the look schedule.
 
 The owner target is to beat the market.
 The bar for a bet is the blend gate against the market that the bet trades on, which is Kalshi (phaedrus1992/sportsbettr#1420).
@@ -167,9 +173,9 @@ The DraftKings comparison is the cross-check.
 
 ### Where the scorer lives
 
-No committed script scores a `--games-out` file against the DraftKings line.
-A search of phaedrus1992/sportsbettr at `f328fb0` on 2026-12-02 found none.
-The DraftKings table in [the backtest report](../backtest/2026-11-nhl-game-model.md) came from a script of a reviewer, which is in no repository that this project can name.
+The scorer is `nhl/score_rick.py` in the own workspace of the reviewer (Vince), and it is in no repository (PR #411).
+It made the DraftKings table in [the backtest report](../backtest/2026-11-nhl-game-model.md).
+A search of phaedrus1992/sportsbettr at `f328fb0` on 2026-12-02 found no such script.
 The scorer belongs in phaedrus1992/sportsbettr, and it MUST be committed there before the first confirmation look.
 Record its path here when it is committed.
 

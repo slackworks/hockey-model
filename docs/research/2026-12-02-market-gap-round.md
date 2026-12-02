@@ -7,9 +7,13 @@ The result was added afterwards, and the pre-registration did not change.
 ## Summary
 
 - The joint test is **inconclusive**.
-  On 2025-26 the candidate scores 0.6894 against 0.6903 for the live model: a difference of -0.0009, with an interval of -0.0036 to +0.0013.
+  On 2025-26 the candidate scores 0.6894 against 0.6903 for the live model: a difference of -0.0009, with a 90% interval of -0.0036 to +0.0013.
+- The candidates do not close the market gap.
+  Over 2022-26 the difference is -0.0001 (-0.0014, +0.0011) on 5,248 games, so a gain above about 0.0014 is unlikely.
+  That is about one sixth of the 0.0085 gap of 2025-26.
+  This reading was not pre-registered.
 - No single change has an interval below zero either, so this round gives no feature for a confirmation record.
-- The market comparison is now a required step of the protocol, and its scorer script does not exist in any repository.
+- The market comparison is now a required step of the protocol, and its scorer script is in no repository.
 - #78 stays open.
   Its two closing conditions are a pass of the blend gate or an owner decision to stop, and neither has happened.
 
@@ -18,9 +22,9 @@ The result was added afterwards, and the pre-registration did not change.
 The market comparison is now a required step of every confirmation look.
 The steps are in [promotion-bar.md](../design/promotion-bar.md#market-comparison-required-step).
 
-The scorer script is not committed anywhere that this project can name.
-A search of phaedrus1992/sportsbettr at `f328fb0` on 2026-12-02 found no script that scores a `--games-out` file against the DraftKings line.
-The DraftKings table of the [backtest report](../backtest/2026-11-nhl-game-model.md) came from a reviewer's script.
+The scorer is `nhl/score_rick.py` in the own workspace of the reviewer (Vince), and it is in no repository (PR #411).
+It made the DraftKings table of the [backtest report](../backtest/2026-11-nhl-game-model.md).
+A search of phaedrus1992/sportsbettr at `f328fb0` on 2026-12-02 found no such script.
 The script belongs in sportsbettr, and it has to be committed there before the first confirmation look.
 `harness/nhl_bet_time_study.py` in sportsbettr (#1420) is a different tool: it scores archived reports against Kalshi quotes.
 
@@ -30,13 +34,13 @@ The script belongs in sportsbettr, and it has to be committed there before the f
 
 Beat it.
 The owner answered this on 2026-11-03 in #78.
-The model does not match the line yet: on 1,286 matched games of 2025-26 it was worse by 0.0085, with an interval of +0.0035 to +0.0140.
+The model does not match the line yet: on 1,286 matched games of 2025-26 it was worse by 0.0085, with a 95% interval of +0.0035 to +0.0140.
 
 ### (b) Does a model that only matches DraftKings help sportsbettr?
 
 A match in log loss does not answer this.
 A model helps when it adds information to the price that the bet trades on, which is what the blend gate measures.
-In 2024-25 the model was level with the line (+0.0029, interval -0.0032 to +0.0091), and the blend gate still failed, with a model weight of +0.15 and an interval of -0.51 to +0.85.
+In 2024-25 the model was level with the line (+0.0029, 95% interval -0.0032 to +0.0091), and the blend gate still failed, with a model weight of +0.15 and a 95% interval of -0.51 to +0.85.
 So a model that only matches the line has no shown use as a second opinion.
 
 sportsbettr trades on Kalshi, and no result yet says that Kalshi is softer than DraftKings.
@@ -52,9 +56,11 @@ At the rate so far, record 0002 reaches its 1,000 games late in March 2027.
 
 Two facts limit what "untouched" means here.
 
-1. A new confirmation record with a later cutoff makes `experiments run` refuse record 0002 for good.
+1. While a later spending record is registered, `experiments run` refuses record 0002.
+   The block becomes permanent once that record has run, because a record with a result cannot be withdrawn and the cutoff of record 0002 is frozen.
+   A consumer record spends games too, so a registry entry for the sportsbettr#1420 look with a 2026-27 game after 2026-10-31 blocks record 0002 in the same way.
    A check against the real store on 2026-12-02, with a trial record cut off on 2026-11-30, gave that refusal for 209 games.
-   The owner has to choose: run record 0002 first, or withdraw it before the next round registers.
+   The owner has to choose for both the next round and #1420: run record 0002 first, or withdraw it.
    If record 0002 runs first, the 2026-27 regular season has little room left for a second look.
 2. The sportsbettr read in (b) used 89 games of 2026-27.
    The registry here holds no record of that look.
@@ -189,16 +195,16 @@ These add to the limits of the pre-registration, which is unchanged.
 ### Difference of the mean log loss, candidate minus live model
 
 A value below zero favors the candidate.
-Each cell holds the difference, then the interval.
+Each cell holds the difference, then the 90% interval.
 
-| Candidate | 2025-26 (1,312 games), primary | 2024-25 (1,312) | 2022-26 (5,248) |
-| --- | --- | --- | --- |
-| **Joint** | -0.0009 (-0.0036, +0.0013) | -0.0003 (-0.0025, +0.0022) | -0.0001 (-0.0014, +0.0011) |
-| Joint, starters guessed | -0.0006 (-0.0031, +0.0014) | +0.0009 (-0.0013, +0.0030) | -0.0001 (-0.0014, +0.0011) |
-| Recency only (#39) | -0.0011 (-0.0034, +0.0009) | +0.0007 (-0.0014, +0.0028) | -0.0002 (-0.0013, +0.0010) |
-| Ratings in place of `xg_form` (#43) | -0.0006 (-0.0034, +0.0016) | +0.0024 (-0.0001, +0.0051) | +0.0003 (-0.0010, +0.0016) |
-| Ratings beside `xg_form` (#43) | -0.0011 (-0.0028, +0.0003) | +0.0013 (-0.0005, +0.0031) | -0.0002 (-0.0012, +0.0008) |
-| Goalie beside `xg_form` (#45) | +0.0003 (-0.0008, +0.0014) | -0.0008 (-0.0015, +0.0002) | +0.0002 (-0.0003, +0.0006) |
+| Candidate | 2025-26 (1,312 games), primary | 2024-25 (1,312) | 2024-26 (2,624) | 2022-26 (5,248) |
+| --- | --- | --- | --- | --- |
+| **Joint** | -0.0009 (-0.0036, +0.0013) | -0.0003 (-0.0025, +0.0022) | -0.0006 (-0.0023, +0.0011) | -0.0001 (-0.0014, +0.0011) |
+| Joint, starters guessed | -0.0006 (-0.0031, +0.0014) | +0.0009 (-0.0013, +0.0030) | +0.0001 (-0.0014, +0.0017) | -0.0001 (-0.0014, +0.0011) |
+| Recency only (#39) | -0.0011 (-0.0034, +0.0009) | +0.0007 (-0.0014, +0.0028) | -0.0002 (-0.0017, +0.0014) | -0.0002 (-0.0013, +0.0010) |
+| Ratings in place of `xg_form` (#43) | -0.0006 (-0.0034, +0.0016) | +0.0024 (-0.0001, +0.0051) | +0.0009 (-0.0009, +0.0028) | +0.0003 (-0.0010, +0.0016) |
+| Ratings beside `xg_form` (#43) | -0.0011 (-0.0028, +0.0003) | +0.0013 (-0.0005, +0.0031) | +0.0001 (-0.0011, +0.0013) | -0.0002 (-0.0012, +0.0008) |
+| Goalie beside `xg_form` (#45) | +0.0003 (-0.0008, +0.0014) | -0.0008 (-0.0015, +0.0002) | -0.0002 (-0.0009, +0.0005) | +0.0002 (-0.0003, +0.0006) |
 
 For scale, the live model beats the Elo by 0.0121 on 2025-26 (-0.0171, -0.0075).
 
@@ -209,14 +215,15 @@ For scale, the live model beats the Elo by 0.0121 on 2025-26 (-0.0171, -0.0075).
 2. The point gain on 2025-26 is 0.0009, about one ninth of the 0.0085 gap to the DraftKings line.
    The two numbers come from different game sets (1,312 games here, 1,286 matched games there), so the share is only a size guide.
 3. The gain does not repeat.
-   Over four seasons the joint difference is 0.0001.
-4. The ranking did not predict much.
-   On 2025-26 recency (rank 2) and ratings beside `xg_form` (rank 1) are level, and the goalie (rank 3) is last.
-   On 2024-25 the order is the reverse.
-5. The three candidates mostly restate results that the Elo and `xg_form` already hold.
-   This is a reading of the numbers, not a test of it.
+   Over four seasons, all after the tuning seasons, the joint difference is -0.0001.
+4. No ordering of the candidates is supported.
+   Every single change has an interval that spans zero in both seasons, so an order that flips between seasons is what noise looks like.
+5. The candidates add little to what the live model holds, and they do not close the market gap.
+   The 2022-26 interval puts the gain at no more than about 0.0014.
+   Three limits apply: this reading was not pre-registered, the 0.0085 gap is itself uncertain (95% interval +0.0035 to +0.0140), and 2024-25 had a smaller gap (+0.0029).
+   Why the candidates add little is not tested.
 
-No DraftKings score exists for these runs, because the scorer is not committed.
+No DraftKings score exists for these runs, because the scorer is not in a repository.
 
 ### What this means for the next step
 
