@@ -8,7 +8,7 @@ Design: docs/design/pbp-shift-dataset.md
 """
 
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 
 from hockey_model.reconcile import MAX_LISTED, CheckResult
@@ -98,14 +98,17 @@ def check_shift_toi(
     return _result("shift_toi", differing, tolerance_s, len(skaters))
 
 
+def strength_triples(row: EspnStrength, mine: StintStrength) -> Iterator[tuple[str, int, int]]:
+    """Yield the strength, the ESPN seconds, and the stint seconds of each strength."""
+    yield EVEN_STRENGTH, row.es_toi, mine.es_seconds
+    yield POWER_PLAY, row.pp_toi, mine.pp_seconds
+    yield SHORT_HANDED, row.sh_toi, mine.sh_seconds
+
+
 def _strength_failures(row: EspnStrength, mine: StintStrength, tolerance_s: int) -> list[dict]:
     """Return one entry for each strength, and for the shift count, that differs."""
     found: list[dict] = []
-    for strength, theirs, ours in (
-        (EVEN_STRENGTH, row.es_toi, mine.es_seconds),
-        (POWER_PLAY, row.pp_toi, mine.pp_seconds),
-        (SHORT_HANDED, row.sh_toi, mine.sh_seconds),
-    ):
+    for strength, theirs, ours in strength_triples(row, mine):
         if abs(ours - theirs) > tolerance_s:
             found.append(
                 {"player": row.player, "strength": strength, "stints": ours, "espn": theirs}

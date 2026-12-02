@@ -23,6 +23,7 @@ from hockey_model.reconcile_toi import (
     TOI_TOLERANCE_S,
     EspnStrength,
     StintStrength,
+    strength_triples,
 )
 from hockey_model.store.db import StoreError
 from hockey_model.store.reconcile_toi_game import skater_times, strength_pairs
@@ -31,6 +32,10 @@ from hockey_model.store.stint_build import build_game_stints, game_inputs
 STATUSES = ("reconciled", "provisional", "incomplete")
 UNREAD = "unread"
 _STRENGTHS = (EVEN_STRENGTH, POWER_PLAY, SHORT_HANDED)
+# A refusal key names a category of fault, not one game, so the counts stay readable.
+_STINT_REFUSED = "the stints of the game could not be built"
+_STORE_REFUSED = "the stored rows of the game could not be read"
+_SUMMARY_REFUSED = "the ESPN summary gave no line"
 
 
 def percentile(values: Sequence[int], pct: int) -> int:
@@ -39,7 +44,14 @@ def percentile(values: Sequence[int], pct: int) -> int:
         raise ValueError("percentile: no value; give at least one")
     if not 0 < pct <= 100:
         raise ValueError(f"percentile: {pct} is not above 0 and at most 100")
+    if any(later < earlier for earlier, later in zip(values, values[1:], strict=False)):
+        raise ValueError("percentile: the values are not sorted; sort them first")
     return values[math.ceil(pct / 100 * len(values)) - 1]
+
+
+def _reason(result: CheckResult, fallback: str) -> str:
+    """Return the reason that a failed check names, or ``fallback`` when it names none."""
+    return str(result.detail.get("reason") or fallback)
 
 
 def spread(differences: Sequence[int], tolerance: int) -> dict[str, int | None]:
@@ -97,11 +109,7 @@ def strength_differences(
         mine = stints.get(row.player)
         if mine is None:
             continue
-        for strength, theirs, ours in (
-            (EVEN_STRENGTH, row.es_toi, mine.es_seconds),
-            (POWER_PLAY, row.pp_toi, mine.pp_seconds),
-            (SHORT_HANDED, row.sh_toi, mine.sh_seconds),
-        ):
+        for strength, theirs, ours in strength_triples(row, mine):
             if theirs or ours:
                 by_strength[strength].append(abs(ours - theirs))
         gaps[mine.shifts - row.shifts] += 1
@@ -109,13 +117,22 @@ def strength_differences(
 
 
 def _measure_shift_toi(conn: sqlite3.Connection, game_id: int, into: _Season) -> bool:
-    """Add the shift time differences of one game. Return False when the game has no inputs."""
-    inputs = game_inputs(conn, game_id)
-    if inputs is None:
+    """Add the shift time differences of one game.
+
+    Return False when the game gives no measure: it has no inputs, or the stored rows of the
+    game cannot be read. A refused game counts under a stable key, so the count of refusals
+    stays readable.
+    """
+    try:
+        inputs = game_inputs(conn, game_id)
+        if inputs is None:
+            return False
+        skaters = skater_times(conn, inputs)
+    except StoreError:
+        into.shift_toi_refused[_STORE_REFUSED] += 1
         return False
-    skaters = skater_times(conn, inputs)
     if isinstance(skaters, CheckResult):
-        into.shift_toi_refused[str(skaters.detail.get("reason"))] += 1
+        into.shift_toi_refused[_reason(skaters, _SUMMARY_REFUSED)] += 1
     else:
         into.shift_toi.extend(abs(s.shift_seconds - s.boxscore_seconds) for s in skaters)
     return True
@@ -125,15 +142,15 @@ def _measure_strength(conn: sqlite3.Connection, game_id: int, into: _Season) -> 
     """Add the strength time and shift count differences of one game with an ESPN summary."""
     try:
         built = build_game_stints(conn, game_id)
-    except StoreError as exc:
-        into.espn_refused[str(exc)] += 1
+        if built is None:
+            return
+        pairs = strength_pairs(conn, built)
+    except StoreError:
+        into.espn_refused[_STINT_REFUSED] += 1
         return
-    if built is None:
-        return
-    pairs = strength_pairs(conn, built)
     if isinstance(pairs, CheckResult):
         if not pairs.passed:
-            into.espn_refused[str(pairs.detail.get("reason"))] += 1
+            into.espn_refused[_reason(pairs, _SUMMARY_REFUSED)] += 1
         return
     by_strength, gaps = strength_differences(pairs.espn, pairs.stints)
     for strength, values in by_strength.items():

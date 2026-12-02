@@ -26,7 +26,13 @@ from hockey_model.sources.espn_summary import EspnSkaterToi, EspnSummary
 from hockey_model.stints import GOALIE
 from hockey_model.store.archive import OK, Fetch, record_observation
 from hockey_model.store.db import StoreError, connect
-from hockey_model.store.event_coverage import coverage, percentile, spread, strength_differences
+from hockey_model.store.event_coverage import (
+    _Season,
+    coverage,
+    percentile,
+    spread,
+    strength_differences,
+)
 from hockey_model.store.event_writes import write_espn
 from hockey_model.store.source_reads import ESPN_SUMMARY
 from hockey_model.store.stint_build import build_game_stints, game_inputs
@@ -105,6 +111,11 @@ def test_percentile_refuses_no_value() -> None:
         percentile([], 50)
 
 
+def test_percentile_refuses_values_that_are_not_sorted() -> None:
+    with pytest.raises(ValueError, match="not sorted"):
+        percentile([3, 1, 2], 50)
+
+
 @given(st.lists(st.integers(0, 600), min_size=1, max_size=200).map(sorted))
 def test_percentiles_are_values_of_the_set_and_do_not_fall_as_the_rank_rises(
     values: list[int],
@@ -146,6 +157,68 @@ def test_strength_differences_count_a_strength_that_only_one_side_shows() -> Non
     assert by_strength == {"ES": [0], "PP": [30], "SH": [12]}
 
 
+@given(
+    values=st.lists(st.integers(0, 3600), max_size=200),
+    tolerance=st.integers(0, 3600),
+)
+def test_a_spread_counts_the_set_it_is_given(values: list[int], tolerance: int) -> None:
+    result = spread(values, tolerance)
+    assert result["lines"] == len(values)
+    assert result["over"] == sum(1 for value in values if value > tolerance)
+    if not values:
+        assert result["median"] is None
+        return
+    assert result["largest"] == max(values)
+    median, p95, p99, largest = (result[name] for name in ("median", "p95", "p99", "largest"))
+    assert median is not None and p95 is not None and p99 is not None and largest is not None
+    assert median <= p95 <= p99 <= largest
+
+
+_STRENGTH_ROW = st.tuples(
+    st.integers(1, 8),
+    st.integers(0, 2000),
+    st.integers(0, 2000),
+    st.integers(0, 2000),
+    st.integers(0, 1200),
+    st.integers(0, 40),
+)
+
+
+@given(rows=st.lists(_STRENGTH_ROW, max_size=6))
+def test_every_strength_difference_is_absolute_and_every_match_counts_once(
+    rows: list[tuple[int, int, int, int, int, int]],
+) -> None:
+    espn = [EspnStrength(*row) for row in rows]
+    stints = {
+        row[0]: StintStrength(row[0], row[1] // 2, row[2] // 3, row[3] // 4, row[5] + 1)
+        for row in rows
+    }
+    by_strength, gaps = strength_differences(espn, stints)
+    assert all(value >= 0 for values in by_strength.values() for value in values)
+    assert sum(gaps.values()) == len(rows)
+
+
+@given(
+    counts=st.dictionaries(
+        st.sampled_from(["reconciled", "provisional", "unread"]), st.integers(0, 9)
+    ),
+    values=st.lists(st.integers(0, 600), max_size=20),
+)
+def test_adding_two_seasons_adds_every_count_and_keeps_every_difference(
+    counts: dict[str, int], values: list[int]
+) -> None:
+    left, right = _Season(), _Season()
+    left.games.update(counts)
+    right.games.update(counts)
+    left.shift_toi.extend(values)
+    right.shift_toi.extend(values)
+    left.espn_games, right.espn_games = 2, 3
+    left.add(right)
+    assert left.games == Counter({name: count * 2 for name, count in counts.items()})
+    assert left.shift_toi == values + values
+    assert left.espn_games == 5
+
+
 def test_a_reconciled_game_counts_by_status_and_measures_the_shift_time(
     conn: sqlite3.Connection,
 ) -> None:
@@ -179,6 +252,34 @@ def test_a_game_with_no_boxscore_is_named_and_adds_no_line(conn: sqlite3.Connect
     season = _season(conn)
     assert season["shift_toi"]["lines"] == 0
     assert season["shift_toi_refused"] == {"the game has no boxscore": 1}
+
+
+def test_a_game_whose_rows_cannot_be_read_counts_under_one_stable_key(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reconciled_game(conn)
+
+    def refuse(*args: object) -> None:
+        raise StoreError("cannot read the stored rows")
+
+    monkeypatch.setattr("hockey_model.store.event_coverage.game_inputs", refuse)
+    season = _season(conn)
+    assert season["shift_toi"]["lines"] == 0
+    assert season["shift_toi_refused"] == {"the stored rows of the game could not be read": 1}
+
+
+def test_a_game_whose_stints_cannot_be_built_counts_under_one_stable_key(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reconciled_game(conn)
+
+    def refuse(*args: object) -> None:
+        raise StoreError("cannot build the stints")
+
+    monkeypatch.setattr("hockey_model.store.event_coverage.build_game_stints", refuse)
+    season = _season(conn)
+    assert season["espn_games"] == 0
+    assert season["espn_refused"] == {"the stints of the game could not be built": 1}
 
 
 def test_an_espn_skater_that_matches_the_stints_adds_exact_lines(
