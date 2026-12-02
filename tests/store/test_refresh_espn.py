@@ -17,6 +17,7 @@ from hockey_model.sources.errors import SourceError
 from hockey_model.sources.espn_events import scoreboard_url
 from hockey_model.sources.espn_summary import SUMMARY_PARSER, summary_url
 from hockey_model.sources.nhl import GameRow
+from hockey_model.store import refresh_espn, refresh_revisit
 from hockey_model.store.db import connect
 from hockey_model.store.reads import game_row
 from hockey_model.store.rebuild import rebuild_source
@@ -178,6 +179,35 @@ def test_a_summary_that_no_revisit_day_has_passed_is_not_read_again(
     revisit_espn(RefreshRun(conn, client, NOW + timedelta(days=1)))
     assert _summary_reads(conn) == 1
     assert client.urls == []
+
+
+def test_a_revisit_reads_at_most_the_bound_and_names_the_rest(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reconciled_game(conn)
+    _read_on_the_game_day(conn)
+    game = _game(conn)
+    monkeypatch.setattr(refresh_espn, "reads_due", lambda *_args: [GAME, GAME + 1])
+    monkeypatch.setattr(refresh_espn, "game_row", lambda *_args: game)
+    monkeypatch.setattr(refresh_revisit, "MAX_REVISITS", 1)
+    run = RefreshRun(conn, FakeClient(_served(conn)), NOW + timedelta(days=2))
+    revisit_espn(run)
+    assert _summary_reads(conn) == 2
+    assert any("1 revisit(s) wait for the next refresh" in note for note in run.notes)
+
+
+def test_a_due_game_with_no_row_is_named_and_its_summary_is_not_read(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reconciled_game(conn)
+    _read_on_the_game_day(conn)
+    client = FakeClient(_served(conn))
+    monkeypatch.setattr(refresh_espn, "game_row", lambda *_args: None)
+    run = RefreshRun(conn, client, NOW + timedelta(days=2))
+    revisit_espn(run)
+    assert _summary_reads(conn) == 1
+    assert client.urls == []
+    assert any("1 due game(s) have no row in games" in note for note in run.notes)
 
 
 def test_a_failed_scoreboard_is_a_note_and_counts_toward_the_stop(
