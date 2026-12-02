@@ -15,7 +15,10 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from hockey_model.backtest.report_notes import MONEYPUCK_LEAK_NOTE
+from hockey_model.backtest.strength_eval import AGGREGATE_GRID, STRENGTH_GRID
 from hockey_model.backtest.strength_report import CANDIDATES, evaluate_strength
+from hockey_model.sources.moneypuck import MONEYPUCK_CREDIT
 
 TABLES = (
     "games",
@@ -139,6 +142,34 @@ def _setting_lines(settings: dict[str, Any]) -> list[str]:
     return [*lines, ""]
 
 
+def edge_notes(settings: dict[str, Any]) -> list[str]:
+    """Return one line for each chosen value that sits at an end of its grid."""
+    found = []
+    for name, grid in (("strength", STRENGTH_GRID), ("aggregate", AGGREGATE_GRID)):
+        for field in ("window", "k_ev", "k_st"):
+            values = sorted({getattr(s, field) for s in grid})
+            if name in settings and len(values) > 1:
+                chosen = settings[name][field]
+                if chosen in (values[0], values[-1]):
+                    found.append(
+                        f"- `{name}` chose `{field}` = {chosen:g}, at an end of its grid. "
+                        "A value outside the grid can score better, and this run did not try one."
+                    )
+    return found
+
+
+def split_reading(goals: dict[str, Any]) -> str:
+    """Return what the control says about the goal result."""
+    if _verdict(goals["strength_minus_aggregate"]) == "supported":
+        return "The split beats the control, so strength classes add to the goal forecast."
+    if _verdict(goals["strength_minus_v1"]) == "supported":
+        return (
+            "The control has one class and the same estimator, and the split does not beat it. "
+            "The gain against `v1` therefore does not come from the strength split."
+        )
+    return "The split does not beat the control or `v1`."
+
+
 def markdown(result: dict[str, Any]) -> str:
     """Return the report. It states a negative result in the same form as a positive one."""
     goals, wins = result["goals"], result["wins"]
@@ -167,9 +198,14 @@ def markdown(result: dict[str, Any]) -> str:
         "",
         *verdicts,
         "",
+        split_reading(goals["primary"]),
+        "No production feature changes.",
+        "",
         "## Settings chosen on the selection seasons",
         "",
         *_setting_lines(result["settings"]),
+        *edge_notes(result["settings"]),
+        "",
         "## Goal forecasts",
         "",
         *_goal_lines("Primary: 2022-23 through 2025-26", goals["primary"]),
@@ -187,6 +223,8 @@ def markdown(result: dict[str, Any]) -> str:
         "come from the MoneyPuck model of today. The `aggregate` control isolates the split.",
         "- Only reconciled games feed a rate. A season with many incomplete games has a thinner "
         "history.",
+        f"- {MONEYPUCK_LEAK_NOTE}",
+        f"- {MONEYPUCK_CREDIT}",
         "- Class times are league means, so no forecast uses the penalties of its own game.",
     ]
     return "\n".join(lines) + "\n"

@@ -97,3 +97,17 @@ def test_a_snapshot_gives_the_rows_of_the_view(store: sqlite3.Connection) -> Non
 
     assert [store.execute(q).fetchall() for q in queries] == before
     assert before[0] and before[1]
+
+
+def test_a_gain_that_the_control_matches_is_not_put_down_to_the_split() -> None:
+    text = script.markdown(_result(-0.001))
+
+    assert "does not come from the strength split." in text
+
+
+def test_a_setting_at_an_end_of_its_grid_is_named() -> None:
+    chosen = {"window": 82, "k_ev": 116000.0, "k_st": 12000.0}
+
+    (note,) = script.edge_notes({"strength": chosen})
+
+    assert note.startswith("- `strength` chose `window` = 82, at an end of its grid.")
