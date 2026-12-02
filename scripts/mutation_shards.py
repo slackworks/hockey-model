@@ -52,7 +52,13 @@ RESULT_FIELDS = (
 # docs/design/mutation-shard-times.md
 SHARDS: tuple[tuple[str, ...], ...] = (
     ("game_model.logistic",),
-    ("experiments.models", "sources.moneypuck", "sources.payload"),
+    (
+        "experiments.models",
+        "sources.moneypuck",
+        "sources.payload",
+        "game_model.strength_classes",
+        "game_model.strength_rates",
+    ),
     ("backtest.runner", "json_schema", "game_model.elo", "sources.http", "sources.nhl_events"),
     (
         "backtest.metrics",
