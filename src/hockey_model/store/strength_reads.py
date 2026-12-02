@@ -14,6 +14,7 @@ from itertools import groupby
 
 from hockey_model.game_model.strength_classes import GoalMark, game_totals, totals_problem
 from hockey_model.game_model.strength_rates import StrengthGame
+from hockey_model.reconcile import goals_in_play
 from hockey_model.sources.nhl import GameRow
 from hockey_model.stints import Stint
 from hockey_model.store.reads import LATEST_GAME, final_games_before
@@ -76,14 +77,6 @@ def _marks(game: GameRow, goals: Sequence[_Goal]) -> list[GoalMark] | None:
     return marks
 
 
-def _score_in_play(game: GameRow) -> tuple[int, int]:
-    """Return the final score without the goal that a shootout adds to the winner."""
-    home, away = game.home_score or 0, game.away_score or 0
-    if game.last_period == "SO":
-        return home - (home > away), away - (away > home)
-    return home, away
-
-
 def _strength_game(
     game: GameRow, stints: list[Stint], goals: Sequence[_Goal]
 ) -> StrengthGame | str:
@@ -91,11 +84,16 @@ def _strength_game(
     marks = _marks(game, goals)
     if marks is None:
         return NO_GOAL_PLACE
+    score = goals_in_play(
+        game.home, game.away, (game.home_score, game.away_score), game.last_period
+    )
+    if isinstance(score, str):
+        return NOT_RECONCILED_TOTALS
     try:
         home, away = game_totals(stints, marks)
     except ValueError:
         return NOT_RECONCILED_TOTALS
-    if totals_problem(home, away, _score_in_play(game)) is not None:
+    if totals_problem(home, away, (score[game.home], score[game.away])) is not None:
         return NOT_RECONCILED_TOTALS
     return StrengthGame(game.game_id, game.season, game.start, game.home, game.away, home, away)
 

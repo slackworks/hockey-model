@@ -40,10 +40,10 @@ class SituationEvent:
     code: str | None
 
 
-def _expected_goals(
+def goals_in_play(
     home: str, away: str, scores: tuple[int | None, int | None], last_period: str | None
 ) -> dict[str, int] | str:
-    """Return the goals that the play-by-play must hold, or the reason that none can be given."""
+    """Return the final goals without the shootout goal, or the reason that none can be given."""
     home_score, away_score = scores
     if home_score is None or away_score is None:
         return "the game has no final score"
@@ -67,7 +67,7 @@ def check_goals_by_team(
     last_period: str | None,
 ) -> CheckResult:
     """Goals by team, without shootout goals, equal the final score minus the shootout goal."""
-    expected = _expected_goals(home, away, scores, last_period)
+    expected = goals_in_play(home, away, scores, last_period)
     if isinstance(expected, str):
         return CheckResult("goals_by_team", False, {"reason": expected})
     found: dict[str | None, int] = {home: goals.get(home, 0), away: goals.get(away, 0)}
