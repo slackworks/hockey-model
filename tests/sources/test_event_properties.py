@@ -74,6 +74,59 @@ def test_a_changed_play_by_play_gives_rows_or_a_named_error(payload: object) -> 
     assert all(e.game_second is None or e.game_second >= 0 for e in rows.events)
 
 
+def _clock(second: int) -> str:
+    """Return a period clock of ``second`` seconds, as the feed writes it."""
+    return f"{second // 60:02d}:{second % 60:02d}"
+
+
+def _shift_row(period: int, start: int, end: str, duration: object = None) -> dict[str, object]:
+    return {
+        "id": 1,
+        "typeCode": 517,
+        "gameId": GAME,
+        "teamAbbrev": "EDM",
+        "period": period,
+        "startTime": _clock(start),
+        "endTime": end,
+        "duration": duration,
+        "playerId": 8478402,
+        "shiftNumber": 1,
+    }
+
+
+@SLOW
+@given(
+    period=st.integers(1, MAX_PERIOD),
+    start=st.integers(0, PERIOD_SECONDS),
+    extra=st.integers(0, PERIOD_SECONDS),
+)
+def test_a_shift_reads_back_to_its_two_clocks(period: int, start: int, extra: int) -> None:
+    end = min(start + extra, PERIOD_SECONDS)
+    row = _shift_row(period, start, _clock(end))
+    shift = parse_shifts({"data": [row], "total": 1}, GAME).shifts[0]
+    assert shift.start_second == game_second(period, start)
+    assert shift.end_second == game_second(period, end)
+
+
+@SLOW
+@given(
+    period=st.integers(1, MAX_PERIOD),
+    start=st.integers(0, PERIOD_SECONDS),
+    duration=st.sampled_from(["00:00", "00:30", "", None]),
+)
+def test_an_empty_end_clock_is_the_start_only_at_a_duration_of_no_length(
+    period: int, start: int, duration: object
+) -> None:
+    row = _shift_row(period, start, "", duration)
+    try:
+        shift = parse_shifts({"data": [row], "total": 1}, GAME).shifts[0]
+    except SourceParseError:
+        assert duration != "00:00"
+        return
+    assert duration == "00:00"
+    assert shift.end_second == shift.start_second == game_second(period, start)
+
+
 @SLOW
 @given(payload=mutations(SHIFTS))
 def test_a_changed_shift_chart_gives_rows_or_a_named_error(payload: object) -> None:
