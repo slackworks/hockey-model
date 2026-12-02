@@ -368,6 +368,34 @@ A record that moves to another name is a deleted record and a new record, becaus
 A TLA+ model of these rules is in `specs/experiment_registry.tla` (design in `docs/design/experiment-registry-tla.md`).
 Outside a git work tree, and before the first commit, it cannot read the history. The output then has a `notes` entry, `deletion history not checked: ...`, so the missing check is not read as a pass.
 
+## Frozen forecasts
+
+`fit` saves the provenance of each fit: the basis of each feature, the hyperparameters, hashes of the training inputs and of the source payloads, the code revision, the parent ids, and an `artifact_id`.
+A load refuses a changed record, and a fit whose feature basis differs from the code.
+
+```bash
+hockey-model forecast --date 2026-11-05 --out-dir forecasts
+hockey-model replay forecasts/archived/forecast-HASH.json
+hockey-model artifacts --forecast-dir forecasts
+```
+
+`forecast` writes one forecast file and the snapshot of the rows that it read, below a directory that has the name of the mode.
+No file is replaced.
+
+| Mode | Rows | `--as-of` | Meaning |
+| --- | --- | --- | --- |
+| `archived` | The rows of now | None | A forecast as issued. A game that already started is left out. |
+| `strict` | The rows fetched at or before `--as-of` | Required | What this store held then. It fails when the store read the rows later. |
+| `restatement` | The rows of now | Required | What the current data and the chosen fit say. It is exploratory. |
+
+`replay` needs the two files and no store.
+It exits 1 when a value differs, and it refuses a changed file, snapshot, fit, or feature basis.
+`artifacts` gives each saved fit one status: `current`, `stale`, `incompatible`, `invalid`, or `legacy`.
+
+A hash names the data that a fit or a forecast used.
+It does not remove the MoneyPuck limitation: the expected-goals model of today possibly trained on games after the ones that it scores.
+Design: [docs/design/artifact-provenance.md](docs/design/artifact-provenance.md).
+
 ## Consumer API
 
 `sportsbettr` and `leaguecheatr` read the store through one supported module.
@@ -406,6 +434,8 @@ It is not a regulation, period, prop, futures, or in-play result.
 They are not a joint score distribution: two marginals give no chance of a total, and no chance of a margin.
 `result.reconstruction` is `"restatement"`: the inputs are today's rows, not the rows that existed at `as_of`.
 A call with an `as_of` therefore does not prove an as-issued historical prediction.
+An as-issued record is a [frozen forecast](#frozen-forecasts).
+`result.fit.artifact_id` is the content id of the fit, or None for a fit saved before provenance existed.
 `result.made_after_start` is true when `as_of` is at or after the puck drop.
 
 A game that trained the fit is an in-sample result, and the fit has seen its outcome.

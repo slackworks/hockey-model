@@ -71,6 +71,8 @@ A `strict` export fails when the evidence is not there:
 
 The normal delay is `LIVE_FEED_MAX_AGE` for games and goalie lines, and `MONEYPUCK_MAX_AGE` for MoneyPuck rows.
 
+A postponed game is left out and named in every mode.
+
 A `strict` export uses the running code, not the code of `as_of`.
 The record names the code revision.
 
@@ -84,6 +86,7 @@ The record names the code revision.
 | `stale` | A training input changed, such as a corrected score or a later MoneyPuck row of a trained game. | true |
 | `incompatible` | The saved basis differs from the code. | true |
 | `legacy` | The fit has no provenance, so the check cannot tell. | false |
+| `invalid` | The saved row does not parse, or it does not match its `artifact_id`. | true |
 
 A final game after the training cutoff is not an input of the fit.
 The command reports the count of such games in `newer_games`.
@@ -95,7 +98,8 @@ That forecast stays valid evidence of what was issued.
 The backtest uses the MoneyPuck files of today for past games, and today's expected-goals model possibly trained on later games.
 A source hash records which bytes a fit or a forecast used.
 It does not remove this limitation.
-The backtest report, the daily report, each forecast export, and the backtest game file carry the note.
+The backtest report, the daily report, each forecast export, and the `artifacts` output carry the note.
+The columns of the backtest game file are a separate contract (#290), and this change leaves them alone.
 
 ## Options not taken
 
@@ -107,3 +111,4 @@ The backtest report, the daily report, each forecast export, and the backtest ga
 
 The daily release does not yet publish the forecast export and its snapshot.
 The daily report carries the provenance fields.
+A snapshot holds the final games of every season that the store keeps, so a file is some megabytes.
