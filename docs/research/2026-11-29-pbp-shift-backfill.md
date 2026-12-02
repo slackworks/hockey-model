@@ -144,3 +144,11 @@ The four failed checks have two causes, and neither cause is a fault in a check:
 A later run reads the shift charts of the older games and repeats this measurement.
 It must state, for the wider sample, the same three tables above.
 If the 99th percentile of a difference is more than the constant, the constant changes in that run, with the measured value in its pull request.
+
+## The wide sample
+
+`docs/research/2026-12-01-pbp-shift-coverage.md` gives that run, over the 16,268 final games of the seasons 2014-15 to 2026-27.
+The 99th percentile of check 3 stays 0 seconds, so `TOI_TOLERANCE_S` stays 5.
+The 99th percentile of check 4 is 70 seconds at even strength, 56 at power play, and 53 at short handed, so `STRENGTH_TOI_TOLERANCE_S` changes from 5 to 70.
+The shift count keeps a tolerance of 1: 66,523 of the 66,771 rows are within 1, and the 248 rows beyond it name a cause that no measured merge rule explains.
+The wide run also finds no surprise in check 5: 3,168 games fail `situation` and stay `incomplete`.
