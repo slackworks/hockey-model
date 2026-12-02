@@ -305,7 +305,7 @@ def _store_with_games(path: Path) -> None:
     for game_id in (2015020001, 2015020002, 2015020003, *history):
         add_team_form(conn, game_id, "TOR", 2.6, 2.5)
         add_team_form(conn, game_id, "BOS", 2.5, 2.6)
-    add_game(conn, 2025020001, "2026-12-01T00:00", state="FUT", season=20262027)
+    add_game(conn, 2025020001, "2099-12-01T00:00", state="FUT", season=20262027)
     conn.commit()
     conn.close()
 

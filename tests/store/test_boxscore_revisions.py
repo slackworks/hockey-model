@@ -454,7 +454,7 @@ def test_a_revision_with_a_bad_stored_time_raises_a_store_error_that_names_it(
     try:
         refresh(store, FakeClient(), now=DAY_ONE)
         store.execute("UPDATE boxscore_revisions SET fetched_at = 'garbage'")
-        with pytest.raises(StoreError, match=rf"game {MAIN_GAME}: boxscore revision 1 .*garbage"):
+        with pytest.raises(StoreError, match=rf"game {MAIN_GAME} boxscore revision 1: .*garbage"):
             boxscore_rows(store, MAIN_GAME, policy=LATEST)
     finally:
         store.close()

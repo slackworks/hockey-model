@@ -25,6 +25,7 @@ from hockey_model.sources.espn_summary import SUMMARY_PARSER, fetch_summary, sum
 from hockey_model.sources.http import HttpClient
 from hockey_model.sources.nhl import GameRow
 from hockey_model.sources.shape_errors import SourceShapeError
+from hockey_model.store.boxscore_revisit import REVISIT_AFTER_DAYS, reads_due
 from hockey_model.store.db import StoreError
 from hockey_model.store.espn_match import match_event
 from hockey_model.store.espn_stored import prior_event_id, stored_board
@@ -35,6 +36,7 @@ from hockey_model.store.recording import Reading
 from hockey_model.store.refresh_context import RefreshRun
 from hockey_model.store.refresh_events import games_missing_events, note_skips
 from hockey_model.store.refresh_nhl import RETRY_FAILED_AFTER, describe
+from hockey_model.store.refresh_revisit import revisit_reads
 from hockey_model.store.source_reads import (
     ESPN_EVENTS,
     ESPN_SUMMARY,
@@ -134,7 +136,9 @@ class EspnRead:
         if fresh is not None:
             self.stored_days.add(day)
             return fresh
-        if failed_since(run.conn, ESPN_EVENTS, url, run.now - RETRY_FAILED_AFTER):
+        if not run.retry_failed and failed_since(
+            run.conn, ESPN_EVENTS, url, run.now - RETRY_FAILED_AFTER
+        ):
             return WAIT
         found: list[EspnEvent] = []
         notes: list[str] = []
@@ -154,7 +158,9 @@ class EspnRead:
         if url in self.gaps:
             self.skipped[GAP] += 1
             return
-        if failed_since(run.conn, ESPN_SUMMARY, url, run.now - RETRY_FAILED_AFTER):
+        if not run.retry_failed and failed_since(
+            run.conn, ESPN_SUMMARY, url, run.now - RETRY_FAILED_AFTER
+        ):
             self.skipped[WAIT] += 1
             return
         unit, reading = event_unit(
@@ -246,3 +252,37 @@ def espn_summaries(run: RefreshRun) -> None:
     ]
     with run.step(ESPN_SUMMARY, "missing", len(games)):
         read_espn(run, games)
+
+
+def _summary_url_of(run: RefreshRun, game_id: int) -> str:
+    """Return the URL that a read of the summary of ``game_id`` names now.
+
+    A game with a known event reads the summary of that event. A game with no known event names
+    the unmatched read, so the known-gap rule has one URL for each such game.
+    """
+    known = prior_event_id(run.conn, game_id)
+    return unmatch_url(game_id) if known is None else summary_url(known)
+
+
+def revisit_espn(run: RefreshRun) -> None:
+    """Read again the summary of each final game whose read is due for a revisit (#35).
+
+    A summary read on the game night reports a time-on-ice split that the host still changes,
+    so a game that the store compares against such a summary is not settled. The due games share
+    the bound and the notes of every revisit: the oldest first, a wait for a game over the bound,
+    and no read of a known gap. Each read is settled, because the game ended long ago, so a
+    scoreboard that never lists it makes a known gap.
+    """
+    due = reads_due(run.conn, run.now, REVISIT_AFTER_DAYS, ESPN_SUMMARY)
+    games = {game_id: row for game_id in due if (row := game_row(run.conn, game_id)) is not None}
+    if len(games) < len(due):
+        run.notes.append(
+            f"{ESPN_SUMMARY}: {len(due) - len(games)} due game(s) have no row in games, so their "
+            "summary is not read again; read the game again"
+        )
+
+    def read_due(ids: list[int], _due: list[int]) -> object:
+        """Read the summary of each due game that has a row."""
+        return read_espn(run, [games[game_id] for game_id in ids], settled=True)
+
+    revisit_reads(run, ESPN_SUMMARY, list(games), partial(_summary_url_of, run), read_due)

@@ -34,6 +34,7 @@ def old_work_left(run: RefreshRun, first: date, cutoff: date, gaps: set[date]) -
         url = boxscore_url(game_id)
         if game_id in run.boxscores_read or url in known_gaps:
             continue
-        if not failed_since(run.conn, BOXSCORES, url, retry_after):
+        # A run with ``retry_failed`` reads the game again, so its wait is not a reason to stop.
+        if run.retry_failed or not failed_since(run.conn, BOXSCORES, url, retry_after):
             return True
     return False

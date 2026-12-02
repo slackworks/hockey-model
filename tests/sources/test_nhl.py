@@ -15,7 +15,11 @@ from hockey_model.sources.nhl import (
     parse_score_day,
 )
 from hockey_model.sources.payload import get_json_text
-from hockey_model.sources.shape_errors import SourceParseError, SourceShapeError
+from hockey_model.sources.shape_errors import (
+    SourceParseError,
+    SourcePendingError,
+    SourceShapeError,
+)
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "nhl"
 FINAL_DAY = "score_2026-01-10.json"
@@ -176,6 +180,38 @@ def test_parse_boxscore_rejects_non_final_game() -> None:
     payload["gameState"] = "LIVE"
     with pytest.raises(SourceParseError, match="not final"):
         parse_boxscore(payload)
+
+
+def test_parse_boxscore_of_a_game_at_final_waits_for_the_next_read() -> None:
+    payload = load(f"boxscore_{BOX_ID}.json")
+    payload["gameState"] = "FINAL"
+    for side in payload["playerByGameStats"].values():
+        for goalie in side["goalies"]:
+            goalie.pop("starter")
+    with pytest.raises(
+        SourcePendingError,
+        match=(
+            r"has no 'starter' field while the game state is 'FINAL';"
+            " the feed adds it when the game reaches OFF"
+        ),
+    ) as caught:
+        parse_boxscore(payload)
+    assert caught.value.source == "nhl"
+
+
+def test_parse_boxscore_of_a_game_at_final_with_a_starter_reads_every_row() -> None:
+    payload = load(f"boxscore_{BOX_ID}.json")
+    payload["gameState"] = "FINAL"
+    rows = parse_boxscore(payload)
+    assert {g.team for g in rows.goalies} == {"EDM", "LAK"}
+
+
+def test_parse_boxscore_rejects_a_missing_starter_once_the_game_is_off() -> None:
+    payload = load(f"boxscore_{BOX_ID}.json")
+    payload["playerByGameStats"]["homeTeam"]["goalies"][0].pop("starter")
+    with pytest.raises(SourceParseError, match="no 'starter' field") as caught:
+        parse_boxscore(payload)
+    assert not isinstance(caught.value, SourcePendingError)
 
 
 def test_parse_boxscore_rejects_non_bool_starter() -> None:

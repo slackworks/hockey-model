@@ -25,6 +25,7 @@ def _report_json(report: RefreshReport) -> dict[str, object]:
         "events_timed_out": report.events_timed_out,
         "events_unread": dict(report.events_unread),
         "events_year": report.events_year,
+        "pending": report.pending,
     }
 
 
@@ -89,6 +90,7 @@ def refresh_command(args: argparse.Namespace) -> tuple[object, int]:
                 clock=lambda: datetime.now(UTC),
                 reread_moneypuck=args.reread_moneypuck,
                 retry_skipped=args.retry_skipped,
+                retry_failed=args.retry_failed,
                 budget=budget,
                 events_budget=events_budget,
             )

@@ -130,6 +130,7 @@ def _unpublished_goalie_file(
         (season_code(season),),
     ).fetchone():
         return None
+    run.unpublished += 1
     return (
         f"{MONEYPUCK}: the goalie file of season {season} is not published yet, and the store "
         "holds no final game of that season; the next refresh reads it again"
@@ -174,6 +175,7 @@ def moneypuck(run: RefreshRun) -> None:
                 rows = fetch_goalie_games(run.client, season)
                 return _note_credit(run, write_goalie_games(run.conn, rows, stamp))
 
+            before = run.unpublished
             ok = run.attempt(
                 MONEYPUCK,
                 url,
@@ -184,7 +186,10 @@ def moneypuck(run: RefreshRun) -> None:
                 ),
             )
             tried += ok
-            failures = 0 if ok else failures + 1
+            # A file that MoneyPuck has not published yet says nothing about the host, so it
+            # keeps the count.
+            pending = run.unpublished > before
+            failures = failures if pending else (0 if ok else failures + 1)
     _note_unmatched(run)
 
 

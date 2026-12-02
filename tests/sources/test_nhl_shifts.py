@@ -66,6 +66,27 @@ def test_an_interval_with_no_length_is_kept_for_the_stint_step() -> None:
     assert shift.end_second == shift.start_second
 
 
+def test_an_empty_end_clock_of_no_length_is_a_shift_of_no_length() -> None:
+    payload = load()
+    row = _shift(payload)
+    row["endTime"] = ""
+    row["duration"] = "00:00"
+    shift = parse_shifts(payload, GAME).shifts[0]
+    assert shift.end_second == shift.start_second
+
+
+@pytest.mark.parametrize("duration", [None, "00:30", "x"])
+def test_an_empty_end_clock_with_another_duration_is_a_named_error(
+    duration: object,
+) -> None:
+    payload = load()
+    row = _shift(payload)
+    row["endTime"] = ""
+    row["duration"] = duration
+    with pytest.raises(SourceParseError, match="MM:SS"):
+        parse_shifts(payload, GAME)
+
+
 @pytest.mark.parametrize("key", ["data"])
 def test_a_renamed_top_level_key_is_a_named_error(key: str) -> None:
     payload = load()

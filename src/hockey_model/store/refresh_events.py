@@ -99,14 +99,14 @@ def due_event(
     """Return the read URL of a game, or why no read of it starts now.
 
     A known gap returns ``_Held.GAP``. A read that failed less than ``RETRY_FAILED_AFTER`` ago
-    returns ``_Held.WAITING``. A caller that orders its work by game applies the same rule as
-    ``read_events`` this way (#392). ``gaps`` is the answer of ``run.skipped(source)``, which
-    a caller that asks about many games reads once.
+    returns ``_Held.WAITING``, unless the run sets ``retry_failed``. A caller that orders its
+    work by game applies the same rule as ``read_events`` this way (#392). ``gaps`` is the
+    answer of ``run.skipped(source)``, which a caller that asks about many games reads once.
     """
     url = _KINDS[source].url(game_id)
     if url in (run.skipped(source) if gaps is None else gaps):
         return _Held.GAP
-    if failed_since(run.conn, source, url, run.now - RETRY_FAILED_AFTER):
+    if not run.retry_failed and failed_since(run.conn, source, url, run.now - RETRY_FAILED_AFTER):
         return _Held.WAITING
     return url
 
@@ -202,7 +202,9 @@ def _read_source(run: RefreshRun, source: str) -> None:
     waiting = games_missing_events(run, source)
     with run.step(source, "missing", len(waiting)):
         read_events(run, source, waiting)
-    revisit_source(run, source, _KINDS[source].url, lambda games: read_events(run, source, games))
+    revisit_source(
+        run, source, _KINDS[source].url, lambda games: read_events(run, source, games, settled=True)
+    )
 
 
 def events(run: RefreshRun) -> None:

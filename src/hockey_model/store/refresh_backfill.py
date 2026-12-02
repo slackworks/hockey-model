@@ -92,7 +92,9 @@ def nhl(run: RefreshRun) -> None:
             days_read = read_days(run, worklist, gaps, window_due, cutoff)
         missing = games_missing_boxscore(run.conn, start, end)
         with run.step("boxscores", f"{start}..{end}", len(missing)):
-            boxes = read_boxscores(run, missing, _recent_games(run, start, end, cutoff))
+            boxes = read_boxscores(
+                run, missing, _recent_games(run, start, end, cutoff), settled=True
+            )
         complete = complete and days_read.clean and boxes.clean
         progress += days_read.progress + boxes.progress
         finished += days_read.finished + boxes.finished

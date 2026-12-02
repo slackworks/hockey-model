@@ -1,7 +1,7 @@
 """Build the stints of a stored game, run the reconciliation checks, and store the status (#35).
 
-The status is ``provisional`` until both observations were read after the last revisit day of
-the game. Then it is ``reconciled`` when every check passed, and ``incomplete`` when one failed.
+The status is ``provisional`` until every input was read after the last revisit day of the game.
+Then it is ``reconciled`` when every check passed, and ``incomplete`` when one failed.
 Design: docs/design/pbp-shift-dataset.md
 """
 
@@ -47,13 +47,14 @@ from hockey_model.store.stint_build import (
     missing_inputs,
     write_stints,
 )
-from hockey_model.store.timestamps import iso_utc, parse_iso_utc
-from hockey_model.types import HockeyModelError
+from hockey_model.store.stored_time import read_stored_time
+from hockey_model.store.timestamps import iso_utc
 
 # An NHL game id is ten ASCII digits. isdigit() also accepts other scripts.
 _GAME_KEY = re.compile(r"[0-9]{10}")
 
 _NO_BOXSCORE_GOALS = "the newest boxscore revision gives no goal count"
+_OBSERVATION_FIX = "repair the row in observations"
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,38 +152,44 @@ def _espn_check(conn: sqlite3.Connection, inputs: GameInputs) -> CheckResult:
     return check_espn_teams([team for (team,) in teams], inputs.home, inputs.away)
 
 
-def _stored_time(game_id: int, text: str) -> datetime:
-    """Parse a time that the store wrote, or raise a store error that names the game."""
-    try:
-        return parse_iso_utc(text)
-    except (ValueError, HockeyModelError) as exc:
-        raise StoreError(
-            f"game {game_id}: the stored time {text!r} does not parse ({exc}); "
-            "fix the row, or read the game again"
-        ) from exc
-
-
 def _is_settled(conn: sqlite3.Connection, inputs: GameInputs) -> bool:
     """Return True when every input was read after the last revisit day of the game.
 
-    The inputs are the play-by-play, the shift chart, and the newest boxscore revision. A game
-    with no boxscore revision fails the player check, so it is judged on the other two.
+    The inputs are the play-by-play, the shift chart, the newest boxscore revision, and the
+    newest ESPN summary. A game with no boxscore revision fails the player check, and a game
+    with no ESPN summary skips the ESPN checks, so neither holds the game unsettled. A summary
+    read that holds no row is such a skip too, because a check reports the refusal and the game
+    never becomes settled otherwise.
     """
+    operation = f"reconcile game {inputs.game_id}"
     start = conn.execute(
         "SELECT start_utc FROM games WHERE game_id = ? ORDER BY fetched_at DESC LIMIT 1",
         (inputs.game_id,),
     ).fetchone()
     if start is None or start[0] is None:
-        return False
-    last = _stored_time(inputs.game_id, start[0]) + timedelta(days=max(REVISIT_AFTER_DAYS))
+        raise StoreError(
+            f"{operation}: the game has no start time; repair the row in games, or read the "
+            "game again"
+        )
+    last = read_stored_time(start[0], operation, "repair the row in games") + timedelta(
+        days=max(REVISIT_AFTER_DAYS)
+    )
     reads = conn.execute(
         "SELECT fetched_at FROM observations WHERE obs_id IN (?, ?)",
         (inputs.pbp_obs, inputs.shift_obs),
     )
-    times = [_stored_time(inputs.game_id, text) for (text,) in reads]
+    times = [read_stored_time(text, operation, _OBSERVATION_FIX) for (text,) in reads]
+    if len(times) < 2:
+        raise StoreError(
+            f"{operation}: the store holds no time for its play-by-play or its shift chart; "
+            "read the game again"
+        )
     revision = boxscore_rows(conn, inputs.game_id, policy=LATEST)
     if revision is not None:
         times.append(revision.fetched_at)
+    summary = newest_summary(conn, inputs.game_id)
+    if summary is not None and summary.usable:
+        times.append(summary.fetched_at)
     return min(times) >= last
 
 

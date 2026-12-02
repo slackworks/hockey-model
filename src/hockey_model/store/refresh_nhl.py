@@ -20,6 +20,7 @@ from hockey_model.sources.nhl import (
 from hockey_model.sources.shape_errors import SourceParseError
 from hockey_model.store.boxscore_revisions import record_revision
 from hockey_model.store.db import StoreError
+from hockey_model.store.event_unit import pending_note
 from hockey_model.store.nhl_writes import game_is_missing_boxscore, write_boxscore, write_games
 from hockey_model.store.reads import game_row, unresolved_games
 from hockey_model.store.recording import Reading
@@ -342,11 +343,15 @@ def _boxscore_worklist(run: RefreshRun, game_ids: list[int]) -> list[int]:
     return [g for g in unique if boxscore_url(g) not in gaps]
 
 
-def _boxscore_unit(run: RefreshRun, game_id: int) -> tuple[Callable[[datetime], int], Reading]:
+def _boxscore_unit(
+    run: RefreshRun, game_id: int, *, settled: bool = False
+) -> tuple[Callable[[datetime], int], Reading]:
     """Return the unit that reads one boxscore, and how its bytes are archived and versioned.
 
     The unit writes the first-final rows. The reading then writes the revision, once the
-    observation that holds the bytes has an id.
+    observation that holds the bytes has an id. ``settled`` is True for a game that ended long
+    ago: a boxscore that the feed never finalises then becomes a known gap, so it stops holding
+    the read.
     """
     held: BoxscoreRows | None = None
 
@@ -366,17 +371,31 @@ def _boxscore_unit(run: RefreshRun, game_id: int) -> tuple[Callable[[datetime], 
         record_revision(conn, game_id, held, obs_id)
         run.reconcile_in_unit(game_id)
 
-    return unit, Reading(BOXSCORE_PARSER, derive=derive)
+    def not_finalised(failure: Exception) -> str | None:
+        """Say that a boxscore is not complete yet. Such a read never counts as a gap."""
+        return pending_note(run, BOXSCORES, game_id, failure, settled=settled)
+
+    return unit, Reading(
+        BOXSCORE_PARSER, expected_absence=not_finalised, derive=derive, settled=settled
+    )
 
 
 def read_boxscores(
-    run: RefreshRun, game_ids: list[int], recent: Collection[int] = ()
+    run: RefreshRun,
+    game_ids: list[int],
+    recent: Collection[int] = (),
+    *,
+    settled: bool = False,
 ) -> ReadResult:
     """Read the boxscore of each game in ``game_ids``. Each game is its own unit.
 
     The result is clean when every game that is not a known gap now has its boxscore. A game
-    in ``recent`` is an arrival, so its read is not progress.
+    that the feed has not finalised yet is not a gap, so it leaves the read clean. A game in
+    ``recent`` is an arrival, so its read is not progress. With ``settled``, a game that is not
+    an arrival is old, so a boxscore that the feed never finalises becomes a known gap and does
+    not hold the read clean for ever.
     """
+    arrivals = set(recent)
     failures = 0
     skipped = 0
     progress = 0
@@ -394,16 +413,25 @@ def read_boxscores(
             run.stop(f"{BOXSCORES}: stopped, because the time ran out; {left} not tried")
             return _timed_out(run, progress, finished)
         url = boxscore_url(game_id)
-        if failed_since(run.conn, BOXSCORES, url, run.now - RETRY_FAILED_AFTER):
+        if not run.retry_failed and failed_since(
+            run.conn, BOXSCORES, url, run.now - RETRY_FAILED_AFTER
+        ):
             skipped += 1
             clean = False
             progress_log.advance()
             continue
 
-        unit, reading = _boxscore_unit(run, game_id)
+        late = settled and game_id not in arrivals
+        unit, reading = _boxscore_unit(run, game_id, settled=late)
+        before = run.unpublished
         ok = run.attempt(BOXSCORES, url, unit, reading)
-        failures = 0 if ok else failures + 1
-        clean = clean and ok
+        # A boxscore that the feed has not finalised yet says nothing about the host, so it keeps
+        # the count. It is not a gap either, so it leaves the read clean and the next refresh
+        # fills it. A game that ended long ago is the exception: the feed may never finalise it,
+        # so its pending read is a failed read, and two of them make a known gap.
+        pending = run.unpublished > before and not late
+        failures = failures if pending else (0 if ok else failures + 1)
+        clean = clean and (ok or pending)
         if ok and _after_read(run, game_id, unresolved):
             finished += 1
             progress += game_id not in recent

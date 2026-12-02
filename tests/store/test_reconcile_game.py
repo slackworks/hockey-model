@@ -11,7 +11,12 @@ from typing import Any
 import pytest
 from seeding import add_game
 
-from hockey_model.reconcile_toi import StintStrength, merged_shift_counts, stint_strengths
+from hockey_model.reconcile_toi import (
+    STRENGTH_TOI_TOLERANCE_S,
+    StintStrength,
+    merged_shift_counts,
+    stint_strengths,
+)
 from hockey_model.sources.espn_summary import EspnSkaterToi, EspnSummary, parse_summary
 from hockey_model.sources.nhl import BOXSCORE_PARSER, parse_boxscore
 from hockey_model.sources.nhl_events import parse_pbp
@@ -107,6 +112,54 @@ def test_a_game_read_before_the_last_revisit_is_provisional(conn: sqlite3.Connec
     assert all(_checks(conn).values())
 
 
+def test_a_summary_read_before_the_last_revisit_keeps_a_late_game_provisional(
+    conn: sqlite3.Connection,
+) -> None:
+    """The summary is an input, so a read of it on the game night does not settle the game."""
+    _boxscore(conn)
+    _store(conn, LATE)
+    _espn(conn, parse_summary(_json("espn/summary_401803060.json"), "401803060"), when=EARLY)
+    result = reconcile_game(conn, GAME, LATE)
+    assert result is not None
+    assert result.status == "provisional"
+
+
+def test_the_newest_summary_read_sets_the_revisit_rule(conn: sqlite3.Connection) -> None:
+    """An older summary read cannot settle a game whose newest read is late."""
+    _boxscore(conn)
+    _store(conn, LATE)
+    _espn(conn, parse_summary(_json("espn/summary_401803060.json"), "401803060"), when=EARLY)
+    _failed_espn(conn, LATE)
+    result = reconcile_game(conn, GAME, LATE)
+    assert result is not None
+    assert result.status == "incomplete"
+    assert _checks(conn)["espn_teams"] is False
+
+
+def test_a_summary_read_with_no_row_never_holds_a_game_provisional(
+    conn: sqlite3.Connection,
+) -> None:
+    """A failed summary read fails its check. Its own time must not keep the game unsettled."""
+    _boxscore(conn)
+    _store(conn, LATE)
+    _failed_espn(conn, EARLY)
+    result = reconcile_game(conn, GAME, LATE)
+    assert result is not None
+    assert result.status == "incomplete"
+    assert _checks(conn)["espn_teams"] is False
+
+
+def test_a_game_with_no_start_time_is_a_store_error_that_names_the_fix(
+    conn: sqlite3.Connection,
+) -> None:
+    """A NULL start cannot settle a game. It is a corrupt row, not a provisional game."""
+    _boxscore(conn)
+    _store(conn, LATE)
+    conn.execute("UPDATE games SET start_utc = NULL")
+    with pytest.raises(StoreError, match=rf"game {GAME}: the game has no start time"):
+        reconcile_game(conn, GAME, LATE)
+
+
 def test_a_missing_goal_makes_a_settled_game_incomplete_and_names_the_checks(
     conn: sqlite3.Connection,
 ) -> None:
@@ -157,9 +210,9 @@ def test_a_game_with_no_final_score_fails_the_team_check(conn: sqlite3.Connectio
     assert _checks(conn)["goals_by_team"] is False
 
 
-def _espn(conn: sqlite3.Connection, summary: EspnSummary) -> None:
+def _espn(conn: sqlite3.Connection, summary: EspnSummary, when: datetime = LATE) -> None:
     obs = record_observation(
-        conn, Fetch(ESPN_SUMMARY, "https://example.test/e", LATE, OK, "espn_summary:1", str(GAME))
+        conn, Fetch(ESPN_SUMMARY, "https://example.test/e", when, OK, "espn_summary:1", str(GAME))
     )
     write_espn(conn, obs, GAME, summary)
 
@@ -632,14 +685,16 @@ def test_the_strength_time_and_the_shift_count_of_the_stints_pass_the_check(
     assert _note(conn, "strength_toi") == {
         "check": "strength_toi",
         "passed": True,
-        "detail": {"tolerance": 5, "checked": 2},
+        "detail": {"tolerance": STRENGTH_TOI_TOLERANCE_S, "checked": 2},
     }
 
 
 def test_a_strength_time_that_differs_fails_the_strength_check(conn: sqlite3.Connection) -> None:
     home, _ = _named_game(conn)
     mine = _stint_totals(conn)[home]
-    over = _espn_row("EDM", 1, "Connor McDavid", mine, es_toi=mine.es_seconds + 60)
+    over = _espn_row(
+        "EDM", 1, "Connor McDavid", mine, es_toi=mine.es_seconds + STRENGTH_TOI_TOLERANCE_S + 1
+    )
     _espn(conn, EspnSummary((over,)))
     reconcile_game(conn, GAME, LATE)
     detail = _note(conn, "strength_toi")["detail"]

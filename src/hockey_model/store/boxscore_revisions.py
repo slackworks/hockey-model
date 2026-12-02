@@ -15,8 +15,8 @@ from enum import Enum
 from hockey_model.sources.nhl import BoxscoreRows, GoalieRow, SkaterRow
 from hockey_model.store.archive import Observation, observation_of
 from hockey_model.store.db import StoreError
-from hockey_model.store.timestamps import iso_utc, parse_iso_utc
-from hockey_model.types import HockeyModelError
+from hockey_model.store.stored_time import read_stored_time
+from hockey_model.store.timestamps import iso_utc
 
 COMPLETE = "complete"
 INCOMPLETE = "incomplete"
@@ -121,15 +121,13 @@ def _select(policy: Policy | AsOf) -> tuple[str, list[object]]:
     )
 
 
-def _revision_time(game_id: int, revision: int, text: str) -> datetime:
+def _revision_time(game_id: int, revision: int, text: object) -> datetime:
     """Parse the time that a revision row stores, or raise a store error that names the row."""
-    try:
-        return parse_iso_utc(text)
-    except HockeyModelError as exc:
-        raise StoreError(
-            f"game {game_id}: boxscore revision {revision} has a time that does not parse "
-            f"({exc}); fix the row, or read the boxscore again"
-        ) from exc
+    return read_stored_time(
+        text,
+        f"read game {game_id} boxscore revision {revision}",
+        "fix the row, or read the boxscore again",
+    )
 
 
 def _load(

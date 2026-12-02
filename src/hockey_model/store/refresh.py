@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta
 from hockey_model.sources.http import HttpClient
 from hockey_model.store.refresh_backfill import nhl
 from hockey_model.store.refresh_context import RefreshReport, RefreshRun
-from hockey_model.store.refresh_espn import espn_summaries
+from hockey_model.store.refresh_espn import espn_summaries, revisit_espn
 from hockey_model.store.refresh_event_backfill import event_backfill
 from hockey_model.store.refresh_events import events
 from hockey_model.store.refresh_nhl import score_days
@@ -19,6 +19,7 @@ _STEPS = (
     nhl,
     events,
     espn_summaries,
+    revisit_espn,
     moneypuck,
     espn_starters,
     espn_injuries,
@@ -51,6 +52,7 @@ def refresh(
     events_budget: timedelta | None = None,
     reread_moneypuck: bool = False,
     retry_skipped: bool = False,
+    retry_failed: bool = False,
 ) -> RefreshReport:
     """Read every source in order, and report what was written and what failed.
 
@@ -60,7 +62,8 @@ def refresh(
     spends it stops, and the report says the backfill is not complete. ``events_budget`` is how
     long a plain refresh may read the event backlog. The backlog step counts it from its own
     start, so the model inputs before it do not spend it (#392). ``retry_skipped`` reads the
-    units that earlier reads left as known gaps, once more.
+    units that earlier reads left as known gaps, once more. ``retry_failed`` reads a unit again
+    that failed less than a day ago, which a parser fix makes worthwhile.
     """
     if (budget is not None or events_budget is not None) and clock is None:
         raise ValueError("refresh: a budget needs a clock; pass clock to count the time spent")
@@ -74,6 +77,7 @@ def refresh(
         deadline,
         reread_moneypuck=reread_moneypuck,
         retry_skipped=retry_skipped,
+        retry_failed=retry_failed,
         events_budget=events_budget,
     )
     return _run(run, _STEPS)

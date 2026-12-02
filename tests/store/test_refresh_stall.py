@@ -82,6 +82,15 @@ def test_a_boxscore_that_failed_a_short_time_ago_is_not_old_work(
     assert old_work_left(_run(conn), FIRST, CUTOFF, set()) is False
 
 
+def test_retry_failed_makes_a_recent_failure_old_work_again(conn: sqlite3.Connection) -> None:
+    _read_every_old_day(conn)
+    add_game(conn, 2025020003, "2026-01-03T00:00:00Z")
+    failure = SourceError("nhl", boxscore_url(2025020003), "HTTP 500")
+    record_failed_read(conn, BOXSCORES, boxscore_url(2025020003), NOW, failure)
+    run = RefreshRun(conn, FakeClient(), NOW, backfill_from=FIRST, retry_failed=True)
+    assert old_work_left(run, FIRST, CUTOFF, set()) is True
+
+
 @pytest.mark.parametrize("later", [timedelta(0), timedelta(days=1)])
 def test_a_budget_stop_before_an_older_window_is_an_error_that_names_the_budget(
     conn: sqlite3.Connection, later: timedelta

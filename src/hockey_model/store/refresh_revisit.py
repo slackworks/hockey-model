@@ -39,11 +39,18 @@ def revisit_reads(
 
 
 def revisit_boxscores(run: RefreshRun) -> None:
-    """Read each final boxscore that is due again."""
+    """Read each final boxscore that is due again.
+
+    A due game ended long ago, so its read is settled: a boxscore that the feed never finalises
+    becomes a known gap, and the revisit stops when it does.
+    """
+
+    def read_due(games: list[int], _recent: list[int]) -> object:
+        """Read the boxscores of the due games as settled reads, with no arrival among them."""
+        return read_boxscores(run, games, settled=True)
+
     due = boxscores_due(run.conn, run.now, REVISIT_AFTER_DAYS)
-    revisit_reads(
-        run, BOXSCORES, due, boxscore_url, lambda games, recent: read_boxscores(run, games, recent)
-    )
+    revisit_reads(run, BOXSCORES, due, boxscore_url, read_due)
 
 
 def revisit_source(
