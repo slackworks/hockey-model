@@ -614,18 +614,149 @@
   "primary_window_features": [
     {
       "feature": "xg_decay",
-      "sd": 0.032314743550705724,
-      "neutral_games": 0
+      "sd": 0.032314743550705724
     },
     {
       "feature": "rating_xg",
-      "sd": 0.14448255928975634,
-      "neutral_games": 0
+      "sd": 0.14448255928975634
     },
     {
       "feature": "goalie_eb",
-      "sd": 0.045531872447165646,
-      "neutral_games": 0
+      "sd": 0.045531872447165646
+    }
+  ],
+  "input_coverage": [
+    {
+      "run": "actual",
+      "season": 20152016,
+      "games": 1321,
+      "team_sides_without_history": 0,
+      "starters_missing": 0,
+      "starters_without_history": 15
+    },
+    {
+      "run": "actual",
+      "season": 20162017,
+      "games": 1317,
+      "team_sides_without_history": 0,
+      "starters_missing": 0,
+      "starters_without_history": 10
+    },
+    {
+      "run": "actual",
+      "season": 20172018,
+      "games": 1355,
+      "team_sides_without_history": 1,
+      "starters_missing": 0,
+      "starters_without_history": 6
+    },
+    {
+      "run": "actual",
+      "season": 20182019,
+      "games": 1358,
+      "team_sides_without_history": 0,
+      "starters_missing": 0,
+      "starters_without_history": 7
+    },
+    {
+      "run": "actual",
+      "season": 20192020,
+      "games": 1212,
+      "team_sides_without_history": 0,
+      "starters_missing": 0,
+      "starters_without_history": 7
+    },
+    {
+      "run": "actual",
+      "season": 20202021,
+      "games": 952,
+      "team_sides_without_history": 0,
+      "starters_missing": 0,
+      "starters_without_history": 10
+    },
+    {
+      "run": "actual",
+      "season": 20212022,
+      "games": 1401,
+      "team_sides_without_history": 1,
+      "starters_missing": 0,
+      "starters_without_history": 13
+    },
+    {
+      "run": "actual",
+      "season": 20222023,
+      "games": 1400,
+      "team_sides_without_history": 0,
+      "starters_missing": 0,
+      "starters_without_history": 12
+    },
+    {
+      "run": "actual",
+      "season": 20232024,
+      "games": 1400,
+      "team_sides_without_history": 0,
+      "starters_missing": 0,
+      "starters_without_history": 4
+    },
+    {
+      "run": "actual",
+      "season": 20242025,
+      "games": 1398,
+      "team_sides_without_history": 0,
+      "starters_missing": 0,
+      "starters_without_history": 9
+    },
+    {
+      "run": "actual",
+      "season": 20252026,
+      "games": 1394,
+      "team_sides_without_history": 0,
+      "starters_missing": 0,
+      "starters_without_history": 8
+    },
+    {
+      "run": "guess",
+      "season": 20222023,
+      "games": 1400,
+      "team_sides_without_history": 0,
+      "starters_missing": 0,
+      "starters_without_history": 0
+    },
+    {
+      "run": "guess",
+      "season": 20232024,
+      "games": 1400,
+      "team_sides_without_history": 0,
+      "starters_missing": 0,
+      "starters_without_history": 0
+    },
+    {
+      "run": "guess",
+      "season": 20242025,
+      "games": 1398,
+      "team_sides_without_history": 0,
+      "starters_missing": 0,
+      "starters_without_history": 0
+    },
+    {
+      "run": "guess",
+      "season": 20252026,
+      "games": 1394,
+      "team_sides_without_history": 0,
+      "starters_missing": 0,
+      "starters_without_history": 0
+    }
+  ],
+  "goalie_row_gaps": [
+    {
+      "game_type": 2,
+      "final_games": 13512,
+      "games_without_goalie_rows": 6
+    },
+    {
+      "game_type": 3,
+      "final_games": 996,
+      "games_without_goalie_rows": 996
     }
   ],
   "games_csv_sha256": "a6621251d924e2a01d839823298975475308ba1888d34c032e595bf637b8d304"

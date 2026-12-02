@@ -149,6 +149,8 @@ uv run python3 scripts/research/market_gap_round.py \
 
 The run used the code of `306ea33` and the owner's store as read on 2026-12-02.
 It read no season after 2025-26.
+A review then added guards and input counts to the scripts (`1fb10da`).
+A second run of that code on the same store gave identical settings, comparisons, and per-game file.
 The full output, with every grid score, is in [2026-12-02-market-gap-round.json](2026-12-02-market-gap-round.json).
 The per-game file is not committed.
 It is `~/.cache/hockey-model/results/market-gap/games.csv` on the owner's machine, with SHA-256 `a6621251d924e2a01d839823298975475308ba1888d34c032e595bf637b8d304`.
@@ -168,6 +170,21 @@ It is `~/.cache/hockey-model/results/market-gap/games.csv` on the owner's machin
 
 Two settings sit at the end of their grid.
 The scores near them are almost flat, and the grid was not widened after the run.
+
+### Limits found after the run
+
+These add to the limits of the pre-registration, which is unchanged.
+
+1. The pre-registration says that a value reads only games that were over at the start of its game.
+   The actual-starter run has one exception: it takes the starter from the boxscore of the game itself.
+   The #38 protocol decides on that run.
+   The row "Joint, starters guessed" is the one without that knowledge.
+2. The store holds no goalie row for any playoff game (996 of 996), and none for 6 of 13,512 regular season games.
+   `goalie_eb`, its prior, and the library feature `goalie_gsax` therefore see regular season work only.
+3. A missing value is not always the neutral 0.
+   A team with no history gets the share one half and no rating strength, and a goalie with no history gets the first-season prior.
+   In 2025-26 the actual run had 8 starts by a goalie with no history, no team side without history, and no missing starter.
+   The counts of every season are in the JSON, under `input_coverage`.
 
 ### Difference of the mean log loss, candidate minus live model
 
