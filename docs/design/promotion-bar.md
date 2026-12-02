@@ -145,6 +145,38 @@ The checker cannot recompute that status, because the interval lives in the othe
 `hockey-model experiments run` refuses a consumer record and names the repository that runs it.
 A result of the games shape is refused on a consumer record, and a result of the consumer shape is refused on every other cohort, so the result shape matches the kind of its record.
 
+## Market comparison (required step)
+
+Every confirmation look includes a market comparison (#38 rule 5, #78 plan step 3).
+The look is not complete until #78 holds that comparison.
+The checker does not enforce this step, because hockey-model reads no price data.
+A `promoted` record therefore says that the log loss rule passed, and it says nothing about the market.
+
+Do these steps for each look:
+
+1. Run `hockey-model experiments run <id> --games-out games.csv`.
+2. Outside this repository, match each regular season game of the file to the DraftKings last pre-game line, and remove the vig.
+3. On the matched games, report the log loss of the line, of the candidate, and of the Elo, and the paired difference of candidate minus line with a block bootstrap interval.
+4. Apply the blend gate: fit a logistic regression of the result on the market log odds and the model log odds.
+   The gate passes only when the model weight is above zero and its interval lies fully above zero.
+5. Record on #78 the scorer repository and commit, the vig method, the matched and excluded game counts, and the result.
+
+The owner target is to beat the market.
+The bar for a bet is the blend gate against the market that the bet trades on, which is Kalshi (phaedrus1992/sportsbettr#1420).
+The DraftKings comparison is the cross-check.
+
+### Where the scorer lives
+
+No committed script scores a `--games-out` file against the DraftKings line.
+A search of phaedrus1992/sportsbettr at `f328fb0` on 2026-12-02 found none.
+The DraftKings table in [the backtest report](../backtest/2026-11-nhl-game-model.md) came from a script of a reviewer, which is in no repository that this project can name.
+The scorer belongs in phaedrus1992/sportsbettr, and it MUST be committed there before the first confirmation look.
+Record its path here when it is committed.
+
+The committed market study of that repository is `harness/nhl_bet_time_study.py` (#1420).
+It scores archived published reports against Kalshi quotes.
+It does not score a `--games-out` file against DraftKings.
+
 ## Power rule
 A run is inconclusive when the half-width of its interval is above the absolute `expected_effect`, even when the upper end lies below zero.
 A later look uses a smaller tail, so its interval is wider.

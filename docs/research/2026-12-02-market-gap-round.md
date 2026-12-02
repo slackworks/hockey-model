@@ -1,8 +1,63 @@
 # Market gap round (#78), 2026-12-02
 
 This note records plan steps 3 and 4 of #78.
-The pre-registration below is committed before the joint test runs.
-The result of the test is added afterwards, and the pre-registration does not change.
+The pre-registration was committed (`306ea33`) before the joint test ran.
+The result was added afterwards, and the pre-registration did not change.
+
+## Summary
+
+- The joint test is **inconclusive**.
+  On 2025-26 the candidate scores 0.6894 against 0.6903 for the live model: a difference of -0.0009, with an interval of -0.0036 to +0.0013.
+- No single change has an interval below zero either, so this round gives no feature for a confirmation record.
+- The market comparison is now a required step of the protocol, and its scorer script does not exist in any repository.
+- #78 stays open.
+  Its two closing conditions are a pass of the blend gate or an owner decision to stop, and neither has happened.
+
+## Plan step 3: the market comparison
+
+The market comparison is now a required step of every confirmation look.
+The steps are in [promotion-bar.md](../design/promotion-bar.md#market-comparison-required-step).
+
+The scorer script is not committed anywhere that this project can name.
+A search of phaedrus1992/sportsbettr at `f328fb0` on 2026-12-02 found no script that scores a `--games-out` file against the DraftKings line.
+The DraftKings table of the [backtest report](../backtest/2026-11-nhl-game-model.md) came from a reviewer's script.
+The script belongs in sportsbettr, and it has to be committed there before the first confirmation look.
+`harness/nhl_bet_time_study.py` in sportsbettr (#1420) is a different tool: it scores archived reports against Kalshi quotes.
+
+## Owner questions
+
+### (a) Is the target to beat DraftKings, or to match it?
+
+Beat it.
+The owner answered this on 2026-11-03 in #78.
+The model does not match the line yet: on 1,286 matched games of 2025-26 it was worse by 0.0085, with an interval of +0.0035 to +0.0140.
+
+### (b) Does a model that only matches DraftKings help sportsbettr?
+
+A match in log loss does not answer this.
+A model helps when it adds information to the price that the bet trades on, which is what the blend gate measures.
+In 2024-25 the model was level with the line (+0.0029, interval -0.0032 to +0.0091), and the blend gate still failed, with a model weight of +0.15 and an interval of -0.51 to +0.85.
+So a model that only matches the line has no shown use as a second opinion.
+
+sportsbettr trades on Kalshi, and no result yet says that Kalshi is softer than DraftKings.
+The one early read of sportsbettr (`docs/findings/nhl-exploratory-blend.md`, 89 games) has an interval that spans zero, so it decides nothing.
+The test that can decide is sportsbettr#1420.
+
+### (c) Which regular season is untouched for the next test?
+
+The 2026-27 regular season (#38).
+2024-25 and 2025-26 are spent.
+On 2026-12-02, 441 of its games were final, and 215 of those start after 2026-10-31, the cutoff of record 0002.
+At the rate so far, record 0002 reaches its 1,000 games late in March 2027.
+
+Two facts limit what "untouched" means here.
+
+1. A new confirmation record with a later cutoff makes `experiments run` refuse record 0002 for good.
+   A check against the real store on 2026-12-02, with a trial record cut off on 2026-11-30, gave that refusal for 209 games.
+   The owner has to choose: run record 0002 first, or withdraw it before the next round registers.
+   If record 0002 runs first, the 2026-27 regular season has little room left for a second look.
+2. The sportsbettr read in (b) used 89 games of 2026-27.
+   The registry here holds no record of that look.
 
 ## Pre-registration
 
@@ -89,3 +144,70 @@ They are the joint candidate on 2024-25, 2024-26, and 2022-26, the joint guess r
 uv run python3 scripts/research/market_gap_round.py \
     --db ~/.cache/hockey-model/real.db --out-dir ~/.cache/hockey-model/results/market-gap --workers 4
 ```
+
+## Plan step 4: the result
+
+The run used the code of `306ea33` and the owner's store as read on 2026-12-02.
+It read no season after 2025-26.
+The full output, with every grid score, is in [2026-12-02-market-gap-round.json](2026-12-02-market-gap-round.json).
+The per-game file is not committed.
+It is `~/.cache/hockey-model/results/market-gap/games.csv` on the owner's machine, with SHA-256 `a6621251d924e2a01d839823298975475308ba1888d34c032e595bf637b8d304`.
+
+### Settings that the tuning seasons chose
+
+| Setting | Chosen |
+| --- | --- |
+| `xg_decay` half-life | 20 games |
+| `xg_decay` prior | 60 expected goals (the end of the grid) |
+| Rating ridge | 16 (the end of the grid) |
+| Rating half-life | 120 days |
+| Goalie prior mean, first season | -0.105 goals saved per expected goal |
+| Goalie prior mean, other goalies | -0.026 |
+| Goalie prior strength | 259 expected goals |
+| Goalie half-life | 365 days |
+
+Two settings sit at the end of their grid.
+The scores near them are almost flat, and the grid was not widened after the run.
+
+### Difference of the mean log loss, candidate minus live model
+
+A value below zero favors the candidate.
+Each cell holds the difference, then the interval.
+
+| Candidate | 2025-26 (1,312 games), primary | 2024-25 (1,312) | 2022-26 (5,248) |
+| --- | --- | --- | --- |
+| **Joint** | -0.0009 (-0.0036, +0.0013) | -0.0003 (-0.0025, +0.0022) | -0.0001 (-0.0014, +0.0011) |
+| Joint, starters guessed | -0.0006 (-0.0031, +0.0014) | +0.0009 (-0.0013, +0.0030) | -0.0001 (-0.0014, +0.0011) |
+| Recency only (#39) | -0.0011 (-0.0034, +0.0009) | +0.0007 (-0.0014, +0.0028) | -0.0002 (-0.0013, +0.0010) |
+| Ratings in place of `xg_form` (#43) | -0.0006 (-0.0034, +0.0016) | +0.0024 (-0.0001, +0.0051) | +0.0003 (-0.0010, +0.0016) |
+| Ratings beside `xg_form` (#43) | -0.0011 (-0.0028, +0.0003) | +0.0013 (-0.0005, +0.0031) | -0.0002 (-0.0012, +0.0008) |
+| Goalie beside `xg_form` (#45) | +0.0003 (-0.0008, +0.0014) | -0.0008 (-0.0015, +0.0002) | +0.0002 (-0.0003, +0.0006) |
+
+For scale, the live model beats the Elo by 0.0121 on 2025-26 (-0.0171, -0.0075).
+
+### Reading
+
+1. By the decision rule, the joint candidate is inconclusive.
+   It is not a pass, and it is not shown to be worse.
+2. The point gain on 2025-26 is 0.0009, about one ninth of the 0.0085 gap to the DraftKings line.
+   The two numbers come from different game sets (1,312 games here, 1,286 matched games there), so the share is only a size guide.
+3. The gain does not repeat.
+   Over four seasons the joint difference is 0.0001.
+4. The ranking did not predict much.
+   On 2025-26 recency (rank 2) and ratings beside `xg_form` (rank 1) are level, and the goalie (rank 3) is last.
+   On 2024-25 the order is the reverse.
+5. The three candidates mostly restate results that the Elo and `xg_form` already hold.
+   This is a reading of the numbers, not a test of it.
+
+No DraftKings score exists for these runs, because the scorer is not committed.
+
+### What this means for the next step
+
+`docs/design/next-model-round.md` takes a feature into a confirmation record only when its exploration interval lies below zero.
+None of #39, #43, and #45 meets that rule, so the recommendation is to register no record from this round.
+The three issues stay open for the owner to close or to keep.
+
+The owner decides whether to go on.
+If the work goes on, the better bet is an input that the model does not have at all, such as the players who are out (#8) or strength-state rates (#41).
+That is a judgment, and no test here supports it.
+Stopping is also a sound choice: the model stays a research model.

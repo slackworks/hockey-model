@@ -1,0 +1,632 @@
+{
+  "label": "exploratory",
+  "last_season": 20252026,
+  "reference_features": [
+    "xg_form",
+    "rest"
+  ],
+  "joint_features": [
+    "xg_decay",
+    "rating_xg",
+    "goalie_eb",
+    "rest"
+  ],
+  "tuning": {
+    "recency": {
+      "half_life_games": 20.0,
+      "prior_xg": 60.0,
+      "score": 0.6657538099915055,
+      "grid": [
+        {
+          "half_life_games": 5.0,
+          "prior_xg": 0.0,
+          "score": 0.6669588825226987
+        },
+        {
+          "half_life_games": 5.0,
+          "prior_xg": 10.0,
+          "score": 0.6669457004483955
+        },
+        {
+          "half_life_games": 5.0,
+          "prior_xg": 30.0,
+          "score": 0.6669332618763899
+        },
+        {
+          "half_life_games": 5.0,
+          "prior_xg": 60.0,
+          "score": 0.6669242829945747
+        },
+        {
+          "half_life_games": 10.0,
+          "prior_xg": 0.0,
+          "score": 0.6661184513143126
+        },
+        {
+          "half_life_games": 10.0,
+          "prior_xg": 10.0,
+          "score": 0.6661024639343411
+        },
+        {
+          "half_life_games": 10.0,
+          "prior_xg": 30.0,
+          "score": 0.6660943969402285
+        },
+        {
+          "half_life_games": 10.0,
+          "prior_xg": 60.0,
+          "score": 0.6660869519598694
+        },
+        {
+          "half_life_games": 20.0,
+          "prior_xg": 0.0,
+          "score": 0.6657792871217597
+        },
+        {
+          "half_life_games": 20.0,
+          "prior_xg": 10.0,
+          "score": 0.6657580194039583
+        },
+        {
+          "half_life_games": 20.0,
+          "prior_xg": 30.0,
+          "score": 0.6657561384800084
+        },
+        {
+          "half_life_games": 20.0,
+          "prior_xg": 60.0,
+          "score": 0.6657538099915055
+        },
+        {
+          "half_life_games": 40.0,
+          "prior_xg": 0.0,
+          "score": 0.666264916431292
+        },
+        {
+          "half_life_games": 40.0,
+          "prior_xg": 10.0,
+          "score": 0.6662391401235924
+        },
+        {
+          "half_life_games": 40.0,
+          "prior_xg": 30.0,
+          "score": 0.6662376375031748
+        },
+        {
+          "half_life_games": 40.0,
+          "prior_xg": 60.0,
+          "score": 0.6662351414141489
+        },
+        {
+          "half_life_games": 80.0,
+          "prior_xg": 0.0,
+          "score": 0.6672698419793457
+        },
+        {
+          "half_life_games": 80.0,
+          "prior_xg": 10.0,
+          "score": 0.6672460031497763
+        },
+        {
+          "half_life_games": 80.0,
+          "prior_xg": 30.0,
+          "score": 0.6672412986203207
+        },
+        {
+          "half_life_games": 80.0,
+          "prior_xg": 60.0,
+          "score": 0.6672341715183233
+        }
+      ]
+    },
+    "ratings": {
+      "ridge": 16.0,
+      "half_life_days": 120.0,
+      "score": 1.912044191886249,
+      "grid": [
+        {
+          "ridge": 1.0,
+          "half_life_days": 60.0,
+          "score": 1.915241180533225
+        },
+        {
+          "ridge": 1.0,
+          "half_life_days": 120.0,
+          "score": 1.9123389485098885
+        },
+        {
+          "ridge": 1.0,
+          "half_life_days": 240.0,
+          "score": 1.9128416571863198
+        },
+        {
+          "ridge": 4.0,
+          "half_life_days": 60.0,
+          "score": 1.9145210399331916
+        },
+        {
+          "ridge": 4.0,
+          "half_life_days": 120.0,
+          "score": 1.9122289240068675
+        },
+        {
+          "ridge": 4.0,
+          "half_life_days": 240.0,
+          "score": 1.9128270359162647
+        },
+        {
+          "ridge": 16.0,
+          "half_life_days": 60.0,
+          "score": 1.9133567208084437
+        },
+        {
+          "ridge": 16.0,
+          "half_life_days": 120.0,
+          "score": 1.912044191886249
+        },
+        {
+          "ridge": 16.0,
+          "half_life_days": 240.0,
+          "score": 1.9128357572705827
+        }
+      ]
+    },
+    "goalie": {
+      "half_life_days": 365.0,
+      "score": 1971.9115152534512,
+      "new_mean": -0.1051295548350134,
+      "known_mean": -0.02613864855939696,
+      "strength": 259.0786315292727,
+      "grid": [
+        {
+          "half_life_days": null,
+          "score": 1989.4989357566
+        },
+        {
+          "half_life_days": 365.0,
+          "score": 1971.9115152534512
+        },
+        {
+          "half_life_days": 730.0,
+          "score": 1976.0151133054826
+        }
+      ]
+    }
+  },
+  "comparisons": [
+    {
+      "window": "2025-26",
+      "arm": "joint",
+      "against": "reference",
+      "games": 1312,
+      "log_loss": 0.6893878119735715,
+      "reference_log_loss": 0.6903096615997122,
+      "difference": -0.0009218496261406974,
+      "interval": [
+        -0.003645436091793111,
+        0.0013425904465876692
+      ]
+    },
+    {
+      "window": "2025-26",
+      "arm": "recency",
+      "against": "reference",
+      "games": 1312,
+      "log_loss": 0.6891745800896515,
+      "reference_log_loss": 0.6903096615997122,
+      "difference": -0.0011350815100606467,
+      "interval": [
+        -0.0034343029892350023,
+        0.000937398664492496
+      ]
+    },
+    {
+      "window": "2025-26",
+      "arm": "ratings_replace",
+      "against": "reference",
+      "games": 1312,
+      "log_loss": 0.6896904577963916,
+      "reference_log_loss": 0.6903096615997122,
+      "difference": -0.0006192038033205537,
+      "interval": [
+        -0.0033539156695616317,
+        0.001588786737326671
+      ]
+    },
+    {
+      "window": "2025-26",
+      "arm": "ratings_add",
+      "against": "reference",
+      "games": 1312,
+      "log_loss": 0.6891972429847978,
+      "reference_log_loss": 0.6903096615997122,
+      "difference": -0.001112418614914436,
+      "interval": [
+        -0.0028204553628175194,
+        0.00032049716863502385
+      ]
+    },
+    {
+      "window": "2025-26",
+      "arm": "goalie",
+      "against": "reference",
+      "games": 1312,
+      "log_loss": 0.6906476346880808,
+      "reference_log_loss": 0.6903096615997122,
+      "difference": 0.00033797308836861905,
+      "interval": [
+        -0.0007593236441485711,
+        0.001397533691181269
+      ]
+    },
+    {
+      "window": "2025-26",
+      "arm": "joint_guess",
+      "against": "reference_guess",
+      "games": 1312,
+      "log_loss": 0.6897040455254149,
+      "reference_log_loss": 0.6903096615997122,
+      "difference": -0.000605616074297241,
+      "interval": [
+        -0.003104428082655123,
+        0.0014479569538549215
+      ]
+    },
+    {
+      "window": "2025-26",
+      "arm": "reference",
+      "against": "elo",
+      "games": 1312,
+      "log_loss": 0.6903096615997122,
+      "reference_log_loss": 0.702434210441986,
+      "difference": -0.012124548842273788,
+      "interval": [
+        -0.017055348520819264,
+        -0.007480246647372442
+      ]
+    },
+    {
+      "window": "2025-26",
+      "arm": "joint",
+      "against": "elo",
+      "games": 1312,
+      "log_loss": 0.6893878119735715,
+      "reference_log_loss": 0.702434210441986,
+      "difference": -0.013046398468414485,
+      "interval": [
+        -0.018575592772510495,
+        -0.008292069524751908
+      ]
+    },
+    {
+      "window": "2024-25",
+      "arm": "joint",
+      "against": "reference",
+      "games": 1312,
+      "log_loss": 0.6639771052947175,
+      "reference_log_loss": 0.6642992489503317,
+      "difference": -0.0003221436556141038,
+      "interval": [
+        -0.0024971019776372813,
+        0.0021892730571791705
+      ]
+    },
+    {
+      "window": "2024-25",
+      "arm": "recency",
+      "against": "reference",
+      "games": 1312,
+      "log_loss": 0.6650288829286838,
+      "reference_log_loss": 0.6642992489503317,
+      "difference": 0.0007296339783521863,
+      "interval": [
+        -0.0013651700344314722,
+        0.0027766618482462486
+      ]
+    },
+    {
+      "window": "2024-25",
+      "arm": "ratings_replace",
+      "against": "reference",
+      "games": 1312,
+      "log_loss": 0.666736032083825,
+      "reference_log_loss": 0.6642992489503317,
+      "difference": 0.0024367831334934495,
+      "interval": [
+        -0.00014154654902103,
+        0.005131814041541544
+      ]
+    },
+    {
+      "window": "2024-25",
+      "arm": "ratings_add",
+      "against": "reference",
+      "games": 1312,
+      "log_loss": 0.6655999626319616,
+      "reference_log_loss": 0.6642992489503317,
+      "difference": 0.0013007136816299534,
+      "interval": [
+        -0.0005031923710419419,
+        0.003137536720377865
+      ]
+    },
+    {
+      "window": "2024-25",
+      "arm": "goalie",
+      "against": "reference",
+      "games": 1312,
+      "log_loss": 0.6634859341855357,
+      "reference_log_loss": 0.6642992489503317,
+      "difference": -0.0008133147647959842,
+      "interval": [
+        -0.0015179196172854562,
+        0.00016546801114419545
+      ]
+    },
+    {
+      "window": "2024-25",
+      "arm": "joint_guess",
+      "against": "reference_guess",
+      "games": 1312,
+      "log_loss": 0.6651569686646748,
+      "reference_log_loss": 0.6642992489503317,
+      "difference": 0.000857719714343116,
+      "interval": [
+        -0.0012504777397888476,
+        0.002960755216515051
+      ]
+    },
+    {
+      "window": "2024-25",
+      "arm": "reference",
+      "against": "elo",
+      "games": 1312,
+      "log_loss": 0.6642992489503317,
+      "reference_log_loss": 0.6754300438150344,
+      "difference": -0.011130794864702694,
+      "interval": [
+        -0.015911771019259145,
+        -0.006681169513292395
+      ]
+    },
+    {
+      "window": "2024-25",
+      "arm": "joint",
+      "against": "elo",
+      "games": 1312,
+      "log_loss": 0.6639771052947175,
+      "reference_log_loss": 0.6754300438150344,
+      "difference": -0.011452938520316798,
+      "interval": [
+        -0.016367804000231,
+        -0.006548713195765569
+      ]
+    },
+    {
+      "window": "2024-26",
+      "arm": "joint",
+      "against": "reference",
+      "games": 2624,
+      "log_loss": 0.6766824586341446,
+      "reference_log_loss": 0.6773044552750219,
+      "difference": -0.0006219966408774005,
+      "interval": [
+        -0.002306607475115328,
+        0.0011059613249266716
+      ]
+    },
+    {
+      "window": "2024-26",
+      "arm": "recency",
+      "against": "reference",
+      "games": 2624,
+      "log_loss": 0.6771017315091677,
+      "reference_log_loss": 0.6773044552750219,
+      "difference": -0.00020272376585423024,
+      "interval": [
+        -0.0016937367765511376,
+        0.0014331054138018663
+      ]
+    },
+    {
+      "window": "2024-26",
+      "arm": "ratings_replace",
+      "against": "reference",
+      "games": 2624,
+      "log_loss": 0.6782132449401084,
+      "reference_log_loss": 0.6773044552750219,
+      "difference": 0.000908789665086448,
+      "interval": [
+        -0.0008732178940679806,
+        0.002814766149335548
+      ]
+    },
+    {
+      "window": "2024-26",
+      "arm": "ratings_add",
+      "against": "reference",
+      "games": 2624,
+      "log_loss": 0.6773986028083797,
+      "reference_log_loss": 0.6773044552750219,
+      "difference": 9.41475333577587e-05,
+      "interval": [
+        -0.001095412385407965,
+        0.001307901159909982
+      ]
+    },
+    {
+      "window": "2024-26",
+      "arm": "goalie",
+      "against": "reference",
+      "games": 2624,
+      "log_loss": 0.6770667844368082,
+      "reference_log_loss": 0.6773044552750219,
+      "difference": -0.00023767083821368262,
+      "interval": [
+        -0.0009010753997115233,
+        0.00045969987716409667
+      ]
+    },
+    {
+      "window": "2024-26",
+      "arm": "joint_guess",
+      "against": "reference_guess",
+      "games": 2624,
+      "log_loss": 0.6774305070950448,
+      "reference_log_loss": 0.6773044552750219,
+      "difference": 0.0001260518200229375,
+      "interval": [
+        -0.0013774519522994895,
+        0.0017244798786319466
+      ]
+    },
+    {
+      "window": "2024-26",
+      "arm": "reference",
+      "against": "elo",
+      "games": 2624,
+      "log_loss": 0.6773044552750219,
+      "reference_log_loss": 0.6889321271285102,
+      "difference": -0.01162767185348824,
+      "interval": [
+        -0.014794410519205362,
+        -0.008534021683994773
+      ]
+    },
+    {
+      "window": "2024-26",
+      "arm": "joint",
+      "against": "elo",
+      "games": 2624,
+      "log_loss": 0.6766824586341446,
+      "reference_log_loss": 0.6889321271285102,
+      "difference": -0.012249668494365642,
+      "interval": [
+        -0.015764251493191002,
+        -0.008952600907564017
+      ]
+    },
+    {
+      "window": "2022-26",
+      "arm": "joint",
+      "against": "reference",
+      "games": 5248,
+      "log_loss": 0.6674585291051778,
+      "reference_log_loss": 0.6675923377886179,
+      "difference": -0.00013380868344013504,
+      "interval": [
+        -0.0013610579345465603,
+        0.001074465793767981
+      ]
+    },
+    {
+      "window": "2022-26",
+      "arm": "recency",
+      "against": "reference",
+      "games": 5248,
+      "log_loss": 0.6674265333070939,
+      "reference_log_loss": 0.6675923377886179,
+      "difference": -0.00016580448152409073,
+      "interval": [
+        -0.0013381330032965616,
+        0.0009781485649561072
+      ]
+    },
+    {
+      "window": "2022-26",
+      "arm": "ratings_replace",
+      "against": "reference",
+      "games": 5248,
+      "log_loss": 0.6679066995213315,
+      "reference_log_loss": 0.6675923377886179,
+      "difference": 0.00031436173271351327,
+      "interval": [
+        -0.001023945165120956,
+        0.0015967781489209768
+      ]
+    },
+    {
+      "window": "2022-26",
+      "arm": "ratings_add",
+      "against": "reference",
+      "games": 5248,
+      "log_loss": 0.6673921865633117,
+      "reference_log_loss": 0.6675923377886179,
+      "difference": -0.00020015122530625185,
+      "interval": [
+        -0.001175870432435017,
+        0.0007604139616181192
+      ]
+    },
+    {
+      "window": "2022-26",
+      "arm": "goalie",
+      "against": "reference",
+      "games": 5248,
+      "log_loss": 0.6677556606328929,
+      "reference_log_loss": 0.6675923377886179,
+      "difference": 0.00016332284427491087,
+      "interval": [
+        -0.00034383751775246514,
+        0.0006257640293541396
+      ]
+    },
+    {
+      "window": "2022-26",
+      "arm": "joint_guess",
+      "against": "reference_guess",
+      "games": 5248,
+      "log_loss": 0.6674990338711374,
+      "reference_log_loss": 0.6675923377886179,
+      "difference": -9.330391748060044e-05,
+      "interval": [
+        -0.0013515911653954821,
+        0.0010931811422779153
+      ]
+    },
+    {
+      "window": "2022-26",
+      "arm": "reference",
+      "against": "elo",
+      "games": 5248,
+      "log_loss": 0.6675923377886179,
+      "reference_log_loss": 0.6765173927440952,
+      "difference": -0.008925054955477211,
+      "interval": [
+        -0.011087825435578826,
+        -0.006790965012248267
+      ]
+    },
+    {
+      "window": "2022-26",
+      "arm": "joint",
+      "against": "elo",
+      "games": 5248,
+      "log_loss": 0.6674585291051778,
+      "reference_log_loss": 0.6765173927440952,
+      "difference": -0.009058863638917345,
+      "interval": [
+        -0.011554232338645784,
+        -0.0067034639501810794
+      ]
+    }
+  ],
+  "primary_window_features": [
+    {
+      "feature": "xg_decay",
+      "sd": 0.032314743550705724,
+      "neutral_games": 0
+    },
+    {
+      "feature": "rating_xg",
+      "sd": 0.14448255928975634,
+      "neutral_games": 0
+    },
+    {
+      "feature": "goalie_eb",
+      "sd": 0.045531872447165646,
+      "neutral_games": 0
+    }
+  ],
+  "games_csv_sha256": "a6621251d924e2a01d839823298975475308ba1888d34c032e595bf637b8d304"
+}

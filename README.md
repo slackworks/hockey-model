@@ -343,9 +343,13 @@ It spends games and spends no look, because it does not promote a hockey-model f
 No market price enters hockey-model, so its result is a link to the report in the other repository and a hash of it.
 Its `status` is `promoted` when the forecast added value to the price and `rejected` when it did not.
 It carries no baseline, no primary metric, and no candidate features.
-Its status is never `inconclusive`, because the other repository answers yes or no about the forecast.
+Its status is `inconclusive` when the other repository's interval was wider than the effect that its protocol expects.
 `hockey-model experiments run` refuses a consumer record, because the other repository runs the look.
 The issue, the game manifest, and the result link are checked for their meaning, not only their shape: a start that is not a real UTC date and time is refused, as is a path outside the consumer repository.
+
+Every confirmation look also needs a market comparison against the DraftKings line and the blend gate, which runs outside this repository.
+The checker does not enforce it.
+The steps are in [docs/design/promotion-bar.md](docs/design/promotion-bar.md#market-comparison-required-step).
 
 Run the registry commands from the repository root.
 The records live in `experiments/`, relative to the working directory. The schema
