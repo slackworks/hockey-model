@@ -40,6 +40,23 @@ def fingerprint(conn: sqlite3.Connection) -> dict[str, dict[str, Any]]:
     return found
 
 
+# Each of these views groups its whole table again for every read, and the evaluation reads
+# them for every game. A temporary table of the same name holds the same rows, with an index.
+SNAPSHOTS = {
+    "latest_final_games": ("game_id", "start_utc"),
+    "latest_mp_team_games": ("team, game_id",),
+    "latest_mp_goalie_games": ("nhl_id, game_id",),
+}
+
+
+def snapshot_views(conn: sqlite3.Connection) -> None:
+    """Shadow each view of ``SNAPSHOTS`` with a temporary table. The store does not change."""
+    for view, indexes in SNAPSHOTS.items():
+        conn.execute(f"CREATE TEMP TABLE {view} AS SELECT * FROM main.{view}")
+        for number, columns in enumerate(indexes):
+            conn.execute(f"CREATE INDEX temp.{view}_{number} ON {view} ({columns})")
+
+
 def code_commit() -> str:
     """Return the commit of the code, with ``-dirty`` when a tracked file differs from it."""
     done = subprocess.run(
@@ -188,7 +205,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     conn = sqlite3.connect(f"{args.db.resolve().as_uri()}?mode=ro", uri=True)
     try:
-        result = {"commit": code_commit(), "store": fingerprint(conn), **evaluate_strength(conn)}
+        found = {"commit": code_commit(), "store": fingerprint(conn)}
+        snapshot_views(conn)
+        result = {**found, **evaluate_strength(conn)}
     finally:
         conn.close()
     args.out.parent.mkdir(parents=True, exist_ok=True)

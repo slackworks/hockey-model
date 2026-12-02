@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from mutation_copy import require_path
+from seeding import add_game, add_team_form
 
 PATH = require_path(
     Path(__file__).resolve().parents[1] / "scripts" / "research" / "strength_rates.py"
@@ -84,3 +85,15 @@ def test_the_fingerprint_counts_each_table(store: sqlite3.Connection) -> None:
 
     assert set(found) == set(script.TABLES)
     assert found["games"] == {"rows": 0, "newest": None}
+
+
+def test_a_snapshot_gives_the_rows_of_the_view(store: sqlite3.Connection) -> None:
+    add_game(store, 2025020001, "2025-10-08T23:00:00.000000+00:00")
+    add_team_form(store, 2025020001, "TOR", 3.0, 2.0)
+    queries = [f"SELECT * FROM {view} ORDER BY game_id" for view in script.SNAPSHOTS]
+    before = [store.execute(q).fetchall() for q in queries]
+
+    script.snapshot_views(store)
+
+    assert [store.execute(q).fetchall() for q in queries] == before
+    assert before[0] and before[1]
