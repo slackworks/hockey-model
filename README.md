@@ -289,6 +289,7 @@ A day published before the index existed has no entry for its older builds.
 `src/hockey_model/backtest_report.schema.json` is the JSON Schema of the JSON file, and it ships in the wheel.
 `backtest` checks its report against the schema before it prints the report or writes the CSV.
 `backtest-check --report PATH --games PATH` checks the JSON against the schema and the CSV header against the column list below.
+It also checks that each CSV row has every column, and that the row count of each run equals `games` of that run in the JSON.
 It prints `schema_version` and `columns`, and it exits 3 when a file does not match.
 Any other exit code means that the check did not run.
 `scripts/publish-daily-report.sh` runs it before any release call.

@@ -101,7 +101,9 @@ The check runs in two places.
 `scripts/daily-prepare.sh` runs the same command on a prepared day, and rebuilds a day whose files fail it.
 `backtest-check` exits 3 for files that do not match, and the scripts rebuild or stop on that code only.
 A crash or a broken install exits 2, because a rebuild takes hours and cannot fix it.
-The check reads the CSV header only, because the same code writes the header and the rows.
+For the CSV, the check compares the header, the value count of each row, and the row count of each run with `runs[].games`.
+That finds a cut file and most pairs of files from two runs.
+It does not read the values, and two runs with equal counts pass.
 
 A release from before version 1 has a JSON file with no `schema_version`.
 It stays as published.

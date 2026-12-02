@@ -7,12 +7,13 @@ prices (#408). The schema file sits beside this module and ships in the wheel.
 
 import csv
 import sys
-from collections.abc import Mapping
+from collections import Counter
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from hockey_model.backtest.runner import BacktestReport
+from hockey_model.backtest.runner import RECORDED_RUNS, BacktestReport
 from hockey_model.json_schema import packaged_schema, read_json_object, validate_json
 from hockey_model.types import HockeyModelError
 
@@ -37,20 +38,41 @@ def backtest_payload(report: BacktestReport) -> dict[str, Any]:
     return payload
 
 
-def check_games_header(path: Path) -> None:
-    """Raise ``HockeyModelError`` unless the header of the CSV is ``GAMES_CSV_COLUMNS``."""
+def _read_csv(path: Path) -> list[list[str]]:
     try:
         with path.open(newline="", encoding="utf-8") as handle:
-            header = tuple(next(csv.reader(handle), ()))
+            return list(csv.reader(handle, strict=True))
     except (OSError, UnicodeDecodeError, csv.Error) as error:
         raise HockeyModelError(
             f"backtest-check: cannot read the games CSV {path}: {error}; "
             "pass the file that `backtest --games-out` wrote"
         ) from error
-    if header != GAMES_CSV_COLUMNS:
+
+
+def check_games_csv(path: Path, runs: Sequence[Mapping[str, Any]]) -> None:
+    """Raise unless the CSV has the columns, whole rows, and the row count of each run.
+
+    ``runs`` is the ``runs`` list of the backtest report that the same run wrote.
+    """
+    header, *rows = _read_csv(path) or [[]]
+    if tuple(header) != GAMES_CSV_COLUMNS:
         raise HockeyModelError(
             f"backtest-check: the columns of {path} are {','.join(header)!r}, not "
             f"{','.join(GAMES_CSV_COLUMNS)!r}; build the file again with `backtest --games-out`"
+        )
+    width = len(GAMES_CSV_COLUMNS)
+    broken = next((line for line, row in enumerate(rows, 2) if len(row) != width), None)
+    if broken is not None:
+        raise HockeyModelError(
+            f"backtest-check: row {broken} of {path} does not have {width} values; "
+            "build the file again with `backtest --games-out`"
+        )
+    expected = Counter({r["name"]: r["games"] for r in runs if r["name"] in RECORDED_RUNS})
+    found = Counter(row[GAMES_CSV_COLUMNS.index("run")] for row in rows)
+    if found != expected:
+        raise HockeyModelError(
+            f"backtest-check: {path} has the rows {dict(found)} for each run, and the report "
+            f"counts {dict(expected)}; build both files again with one `backtest --games-out`"
         )
 
 
@@ -64,7 +86,7 @@ def check_backtest_files(report_path: Path, games_path: Path) -> dict[str, Any]:
             f"backtest-check: {report_path} does not match the contract: {error}. "
             "Run daily-prepare for the day again, which builds the files again"
         ) from error
-    check_games_header(games_path)
+    check_games_csv(games_path, report["runs"])
     return {"schema_version": BACKTEST_SCHEMA_VERSION, "columns": list(GAMES_CSV_COLUMNS)}
 
 

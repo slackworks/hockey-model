@@ -30,7 +30,7 @@ from hockey_model.backtest_contract import (
     GAMES_CSV_COLUMNS,
     backtest_payload,
     check_backtest,
-    check_games_header,
+    check_games_csv,
 )
 from hockey_model.game_model.features import FEATURES
 from hockey_model.game_model.imputation import FeatureQuality
@@ -103,7 +103,7 @@ def test_the_columns_are_the_fields_of_a_game_record() -> None:
 def test_the_header_of_the_written_csv_passes(tmp_path: Path) -> None:
     path = tmp_path / "games.csv"
     write_game_records(path, [])
-    check_games_header(path)
+    check_games_csv(path, [])
 
 
 @pytest.mark.parametrize(
@@ -121,7 +121,7 @@ def test_another_header_is_refused(tmp_path: Path, header: str) -> None:
     path = tmp_path / "games.csv"
     path.write_text(header, encoding="utf-8")
     with pytest.raises(HockeyModelError, match=re.escape(GAMES_HEADER)):
-        check_games_header(path)
+        check_games_csv(path, [])
 
 
 @pytest.mark.parametrize("content", [None, b"\xff\xfe\n"], ids=["missing", "not_utf8"])
@@ -130,7 +130,7 @@ def test_a_csv_that_cannot_be_read_names_the_file(tmp_path: Path, content: bytes
     if content is not None:
         path.write_bytes(content)
     with pytest.raises(HockeyModelError, match=r"cannot read .*games\.csv"):
-        check_games_header(path)
+        check_games_csv(path, [])
 
 
 def _files(tmp_path: Path, report: str, header: str) -> list[str]:
@@ -190,3 +190,41 @@ def test_a_missing_schema_is_not_a_mismatch(
     monkeypatch.setattr(backtest_contract, "BACKTEST_SCHEMA_FILE", "absent.schema.json")
     assert cli.main(_files(tmp_path, json.dumps(valid_backtest()), GAMES_HEADER)) == 2
     assert "absent.schema.json" in capsys.readouterr().err
+
+
+def test_the_csv_of_a_real_run_matches_the_row_counts_of_its_report(
+    store: sqlite3.Connection, tmp_path: Path
+) -> None:
+    seed(store, range(1, 8))
+    report, records = run_backtest(store, PLAN, candidates=FEATURES)
+    path = tmp_path / "games.csv"
+    write_game_records(path, records)
+    runs = backtest_payload(report)["runs"]
+    check_games_csv(path, runs)
+    whole = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    path.write_text("".join(whole[:-1]), encoding="utf-8")
+    with pytest.raises(HockeyModelError, match="rows"):
+        check_games_csv(path, runs)
+
+
+def _row(run: str) -> str:
+    return f"1,2026-11-04T00:00:00.000000+00:00,TOR,BOS,{run},0.5,True\n"
+
+
+@pytest.mark.parametrize(
+    ("rows", "message"),
+    [
+        pytest.param("", "rows", id="no_row"),
+        pytest.param(_row("elo") * 2, "rows", id="one_more"),
+        pytest.param(_row("model"), "rows", id="unknown_run"),
+        pytest.param("1,2026-11-04\n", "row 2", id="cut_row"),
+        pytest.param(_row("elo") + '1,"TOR', "cannot read", id="cut_quote"),
+    ],
+)
+def test_rows_that_do_not_match_the_report_are_refused(
+    tmp_path: Path, rows: str, message: str
+) -> None:
+    path = tmp_path / "games.csv"
+    path.write_text(f"{GAMES_HEADER}\n{rows}", encoding="utf-8")
+    with pytest.raises(HockeyModelError, match=message):
+        check_games_csv(path, [{"name": "elo", "games": 1}, {"name": "home_rate", "games": 1}])
