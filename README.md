@@ -309,7 +309,7 @@ The guess run vetoed goalie goals saved above expected.
 MoneyPuck's expected-goals model may have trained on the scored games, so the gain may look larger than it was.
 Issue #77 tested this with a form built from shot-attempt counts. The form is gone, and `docs/backtest/2026-11-attempt-form-leak-test.md` names the commit that holds it.
 A reviewer then scored the model against the last pre-game DraftKings line on matched regular season games.
-The model is level with the line in 2024-25 (0.6633 against 0.6604) and worse in 2025-26 (0.6911 against 0.6826, interval +0.0035 to +0.0140).
+The model is level with the line in 2024-25 (0.6633 against 0.6604) and worse in 2025-26 (0.6911 against 0.6826, 95% interval +0.0035 to +0.0140).
 The model does not pass the blend gate for betting.
 The full report is in [docs/backtest/2026-11-nhl-game-model.md](docs/backtest/2026-11-nhl-game-model.md).
 
@@ -343,9 +343,13 @@ It spends games and spends no look, because it does not promote a hockey-model f
 No market price enters hockey-model, so its result is a link to the report in the other repository and a hash of it.
 Its `status` is `promoted` when the forecast added value to the price and `rejected` when it did not.
 It carries no baseline, no primary metric, and no candidate features.
-Its status is never `inconclusive`, because the other repository answers yes or no about the forecast.
+Its status is `inconclusive` when the other repository's interval was wider than the effect that its protocol expects.
 `hockey-model experiments run` refuses a consumer record, because the other repository runs the look.
 The issue, the game manifest, and the result link are checked for their meaning, not only their shape: a start that is not a real UTC date and time is refused, as is a path outside the consumer repository.
+
+Every confirmation look also needs a market comparison against the DraftKings line and the blend gate, which runs outside this repository.
+The checker does not enforce it.
+The steps are in [docs/design/promotion-bar.md](docs/design/promotion-bar.md#market-comparison-required-step).
 
 Run the registry commands from the repository root.
 The records live in `experiments/`, relative to the working directory. The schema
