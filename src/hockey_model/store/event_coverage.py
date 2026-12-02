@@ -39,6 +39,7 @@ _STRENGTHS = (EVEN_STRENGTH, POWER_PLAY, SHORT_HANDED)
 _STINT_REFUSED = "the stints of the game could not be built"
 _STORE_REFUSED = "the stored rows of the game could not be read"
 _SUMMARY_REFUSED = "the ESPN summary gave no line"
+_NO_INPUTS = "the game has no stored inputs to measure"
 
 
 def percentile(values: Sequence[int], pct: int) -> int:
@@ -84,6 +85,7 @@ class _Season:
     shift_count: Counter[int] = field(default_factory=Counter)
     espn_games: int = 0
     espn_unjoined: int = 0
+    espn_no_shift: int = 0
     espn_refused: Counter[str] = field(default_factory=Counter)
 
     def add(self, other: _Season) -> None:
@@ -97,40 +99,44 @@ class _Season:
         self.shift_count.update(other.shift_count)
         self.espn_games += other.espn_games
         self.espn_unjoined += other.espn_unjoined
+        self.espn_no_shift += other.espn_no_shift
         self.espn_refused.update(other.espn_refused)
 
 
 def strength_differences(
     espn: Sequence[EspnStrength], stints: dict[int, StintStrength]
-) -> tuple[dict[str, list[int]], Counter[int]]:
-    """Return the absolute differences by strength, and the count of each shift count gap.
+) -> tuple[dict[str, list[int]], Counter[int], int]:
+    """Return the differences by strength, the shift count gaps, and the skaters with no stint.
 
     A skater counts at a strength when the summary or the stints show time there, so a skater with
-    no time on either side adds nothing. A skater with no stint is left out, as the check does.
+    no time on either side adds nothing. A skater with an ESPN line and no stint gives no
+    difference, and the check fails the game on that skater, so this count names them.
     """
     by_strength: dict[str, list[int]] = {s: [] for s in _STRENGTHS}
     gaps: Counter[int] = Counter()
+    no_shift = 0
     for row in espn:
         mine = stints.get(row.player)
         if mine is None:
+            no_shift += 1 if row.toi or row.shifts else 0
             continue
         for strength, theirs, ours in strength_triples(row, mine):
             if theirs or ours:
                 by_strength[strength].append(abs(ours - theirs))
         gaps[mine.shifts - row.shifts] += 1
-    return by_strength, gaps
+    return by_strength, gaps, no_shift
 
 
 def _measure_shift_toi(conn: sqlite3.Connection, game_id: int, into: _Season) -> bool:
-    """Add the shift time differences of one game.
+    """Add the shift time differences of one game, and return True when it gave a line.
 
-    Return False when the game gives no measure: it has no inputs, or the stored rows of the
-    game cannot be read. A refused game counts under a stable key, so the count of refusals
-    stays readable.
+    A game that gives no line counts under a stable key, so the count of refusals stays readable.
+    The keys name what the store lacks: no inputs, unreadable rows, or no skater line.
     """
     try:
         inputs = game_inputs(conn, game_id)
         if inputs is None:
+            into.shift_toi_refused[_NO_INPUTS] += 1
             return False
         skaters = skater_times(conn, inputs)
     except StoreError:
@@ -138,29 +144,40 @@ def _measure_shift_toi(conn: sqlite3.Connection, game_id: int, into: _Season) ->
         return False
     if isinstance(skaters, CheckResult):
         into.shift_toi_refused[_reason(skaters, _SUMMARY_REFUSED)] += 1
-    else:
-        into.shift_toi.extend(abs(s.shift_seconds - s.boxscore_seconds) for s in skaters)
+        return False
+    into.shift_toi.extend(abs(s.shift_seconds - s.boxscore_seconds) for s in skaters)
     return True
 
 
 def _measure_strength(conn: sqlite3.Connection, game_id: int, into: _Season) -> None:
-    """Add the strength time and shift count differences of one game with an ESPN summary."""
+    """Add the strength time and shift count differences of one game with an ESPN summary.
+
+    A game that gives no line counts under the reason that it names, so the ESPN rows reconcile
+    with the settled games: the count of games, the count of skaters with no shift, and the
+    refusals add up.
+    """
     try:
         built = build_game_stints(conn, game_id)
-        if built is None:
-            return
-        pairs = strength_pairs(conn, built)
     except StoreError:
         into.espn_refused[_STINT_REFUSED] += 1
         return
-    if isinstance(pairs, CheckResult):
-        if not pairs.passed:
-            into.espn_refused[_reason(pairs, _SUMMARY_REFUSED)] += 1
+    if built is None:
+        into.espn_refused[_STINT_REFUSED] += 1
         return
-    by_strength, gaps = strength_differences(pairs.espn, pairs.stints)
+    try:
+        pairs = strength_pairs(conn, built)
+    except StoreError:
+        into.espn_refused[_STORE_REFUSED] += 1
+        return
+    if isinstance(pairs, CheckResult):
+        reason = pairs.detail.get("reason") or pairs.detail.get("skipped") or _SUMMARY_REFUSED
+        into.espn_refused[str(reason)] += 1
+        return
+    by_strength, gaps, no_shift = strength_differences(pairs.espn, pairs.stints)
     for strength, values in by_strength.items():
         into.strength[strength].extend(values)
     into.shift_count.update(gaps)
+    into.espn_no_shift += no_shift
     into.espn_games += 1
     into.espn_unjoined += len(pairs.unjoined)
 
@@ -197,6 +214,7 @@ def _season_json(season: _Season) -> dict[str, Any]:
         },
         "espn_games": season.espn_games,
         "espn_unjoined": season.espn_unjoined,
+        "espn_no_shift": season.espn_no_shift,
         "espn_refused": dict(season.espn_refused),
     }
 
@@ -215,7 +233,7 @@ def coverage(conn: sqlite3.Connection) -> dict[str, Any]:
             continue
         if _measure_shift_toi(conn, game_id, found):
             found.measured += 1
-            _measure_strength(conn, game_id, found)
+        _measure_strength(conn, game_id, found)
     total = _Season()
     for found in seasons.values():
         total.add(found)

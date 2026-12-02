@@ -145,16 +145,18 @@ def test_spread_of_no_difference_has_no_percentile() -> None:
 def test_strength_differences_skip_a_skater_with_no_stint_and_an_empty_strength() -> None:
     espn = [EspnStrength(1, 1200, 0, 0, 1200, 20), EspnStrength(2, 900, 0, 0, 900, 15)]
     stints = {1: StintStrength(1, pp_seconds=0, sh_seconds=0, es_seconds=1190, shifts=21)}
-    by_strength, gaps = strength_differences(espn, stints)
+    by_strength, gaps, no_shift = strength_differences(espn, stints)
     assert by_strength == {"ES": [10], "PP": [], "SH": []}
     assert gaps == Counter({1: 1})
+    assert no_shift == 1
 
 
 def test_strength_differences_count_a_strength_that_only_one_side_shows() -> None:
     espn = [EspnStrength(1, 100, 30, 0, 70, 3)]
     stints = {1: StintStrength(1, pp_seconds=0, sh_seconds=12, es_seconds=70, shifts=3)}
-    by_strength, _ = strength_differences(espn, stints)
+    by_strength, _, no_shift = strength_differences(espn, stints)
     assert by_strength == {"ES": [0], "PP": [30], "SH": [12]}
+    assert no_shift == 0
 
 
 @given(
@@ -193,9 +195,10 @@ def test_every_strength_difference_is_absolute_and_every_match_counts_once(
         row[0]: StintStrength(row[0], row[1] // 2, row[2] // 3, row[3] // 4, row[5] + 1)
         for row in rows
     }
-    by_strength, gaps = strength_differences(espn, stints)
+    by_strength, gaps, no_shift = strength_differences(espn, stints)
     assert all(value >= 0 for values in by_strength.values() for value in values)
     assert sum(gaps.values()) == len(rows)
+    assert no_shift == 0
 
 
 @given(
@@ -266,6 +269,7 @@ def test_a_game_with_no_boxscore_is_named_and_adds_no_line(conn: sqlite3.Connect
     conn.execute("DELETE FROM goalie_game_revisions")
     conn.execute("DELETE FROM boxscore_revisions")
     season = _season(conn)
+    assert season["measured_games"] == 0
     assert season["shift_toi"]["lines"] == 0
     assert season["shift_toi_refused"] == {"the game has no boxscore": 1}
 
@@ -305,6 +309,7 @@ def test_an_espn_skater_that_matches_the_stints_adds_exact_lines(
     _espn(conn)
     season = _season(conn)
     assert season["espn_games"] == 1
+    assert season["espn_no_shift"] == 0
     assert season["strength_toi"]["ES"]["lines"] == 1
     assert season["strength_toi"]["ES"]["largest"] == 0
     assert season["shift_count"] == {"rows": 1, "stints_minus_espn": {"0": 1}, "over": 0}
