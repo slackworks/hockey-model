@@ -1,7 +1,7 @@
 # Strength rates against the aggregate form (#41)
 
 This report is exploratory. Earlier work inspected every scored season, so no result here promotes a feature.
-Code commit: `e465aa15da13`.
+Code commit: `04de63f3144e`.
 Method and pre-registration: [strength-rates.md](../design/strength-rates.md).
 The numbers and the store fingerprint are in the JSON file beside this report.
 
@@ -81,19 +81,21 @@ The reference `xg_form,rest` has a log loss of 0.66851.
 
 ## Coverage
 
-| Season | Scored games | Fallback games | Games with strength totals | Left out |
-| --- | --- | --- | --- | --- |
-| 20152016 | 1321 | 0 | 1123 | status incomplete: 198 |
-| 20162017 | 1317 | 0 | 1146 | status incomplete: 171 |
-| 20172018 | 1355 | 11 | 1150 | status incomplete: 205 |
-| 20182019 | 1358 | 0 | 1161 | status incomplete: 197 |
-| 20192020 | 1212 | 0 | 804 | status incomplete: 408 |
-| 20202021 | 952 | 0 | 457 | status incomplete: 495 |
-| 20212022 | 1401 | 24 | 890 | no event status: 1, status incomplete: 510 |
-| 20222023 | 1400 | 0 | 1121 | status incomplete: 279 |
-| 20232024 | 1400 | 0 | 1089 | status incomplete: 311 |
-| 20242025 | 1398 | 0 | 1035 | no event status: 57, status incomplete: 306 |
-| 20252026 | 1394 | 0 | 1096 | no event status: 1, status incomplete: 297 |
+| Season | Scored | With strength totals | Fallback | Of them, no league values | `v1` without MoneyPuck | Reference features imputed | `other` time | Left out |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 20142015 | 0 | 1127 | 0 | 0 | 0 | 0 | 0.0228% | status incomplete: 192 |
+| 20152016 | 1321 | 1123 | 0 | 0 | 0 | 0 | 0.0176% | status incomplete: 198 |
+| 20162017 | 1317 | 1146 | 0 | 0 | 0 | 0 | 0.0210% | status incomplete: 171 |
+| 20172018 | 1355 | 1150 | 11 | 0 | 1 | 1 | 0.0222% | status incomplete: 205 |
+| 20182019 | 1358 | 1161 | 0 | 0 | 0 | 0 | 0.0117% | status incomplete: 197 |
+| 20192020 | 1212 | 804 | 0 | 0 | 0 | 0 | 0.0332% | status incomplete: 408 |
+| 20202021 | 952 | 457 | 0 | 0 | 0 | 0 | 0.0822% | status incomplete: 495 |
+| 20212022 | 1401 | 890 | 24 | 0 | 1 | 1 | 0.0459% | no event status: 1, status incomplete: 510 |
+| 20222023 | 1400 | 1121 | 0 | 0 | 0 | 0 | 0.0118% | status incomplete: 279 |
+| 20232024 | 1400 | 1089 | 0 | 0 | 0 | 0 | 0.0163% | status incomplete: 311 |
+| 20242025 | 1398 | 1035 | 0 | 0 | 0 | 0 | 0.0110% | no event status: 57, status incomplete: 306 |
+| 20252026 | 1394 | 1096 | 0 | 0 | 0 | 0 | 0.0149% | no event status: 1, status incomplete: 297 |
+| 20262027 | 0 | 159 | 0 | 0 | 0 | 0 | 0.0078% | no event status: 110, status incomplete: 45, status provisional: 130 |
 
 ## Limits
 

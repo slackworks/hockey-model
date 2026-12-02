@@ -1,5 +1,5 @@
 {
-  "commit": "e465aa15da13",
+  "commit": "04de63f3144e",
   "store": {
     "games": {
       "rows": 16381,
@@ -41,10 +41,26 @@
     }
   },
   "coverage": {
+    "20142015": {
+      "scored_games": 0,
+      "fallback_games": 0,
+      "fallback_no_league": 0,
+      "v1_substituted": 0,
+      "reference_imputed": 0,
+      "strength_games": 1127,
+      "other_share": 0.00022817418264834652,
+      "excluded": {
+        "status incomplete": 192
+      }
+    },
     "20152016": {
       "scored_games": 1321,
       "fallback_games": 0,
+      "fallback_no_league": 0,
+      "v1_substituted": 0,
+      "reference_imputed": 0,
       "strength_games": 1123,
+      "other_share": 0.00017593672905841197,
       "excluded": {
         "status incomplete": 198
       }
@@ -52,7 +68,11 @@
     "20162017": {
       "scored_games": 1317,
       "fallback_games": 0,
+      "fallback_no_league": 0,
+      "v1_substituted": 0,
+      "reference_imputed": 0,
       "strength_games": 1146,
+      "other_share": 0.00021029429983097686,
       "excluded": {
         "status incomplete": 171
       }
@@ -60,7 +80,11 @@
     "20172018": {
       "scored_games": 1355,
       "fallback_games": 11,
+      "fallback_no_league": 0,
+      "v1_substituted": 1,
+      "reference_imputed": 1,
       "strength_games": 1150,
+      "other_share": 0.0002224974986897899,
       "excluded": {
         "status incomplete": 205
       }
@@ -68,7 +92,11 @@
     "20182019": {
       "scored_games": 1358,
       "fallback_games": 0,
+      "fallback_no_league": 0,
+      "v1_substituted": 0,
+      "reference_imputed": 0,
       "strength_games": 1161,
+      "other_share": 0.00011673180253988553,
       "excluded": {
         "status incomplete": 197
       }
@@ -76,7 +104,11 @@
     "20192020": {
       "scored_games": 1212,
       "fallback_games": 0,
+      "fallback_no_league": 0,
+      "v1_substituted": 0,
+      "reference_imputed": 0,
       "strength_games": 804,
+      "other_share": 0.0003323315520088622,
       "excluded": {
         "status incomplete": 408
       }
@@ -84,7 +116,11 @@
     "20202021": {
       "scored_games": 952,
       "fallback_games": 0,
+      "fallback_no_league": 0,
+      "v1_substituted": 0,
+      "reference_imputed": 0,
       "strength_games": 457,
+      "other_share": 0.0008221658819268381,
       "excluded": {
         "status incomplete": 495
       }
@@ -92,7 +128,11 @@
     "20212022": {
       "scored_games": 1401,
       "fallback_games": 24,
+      "fallback_no_league": 0,
+      "v1_substituted": 1,
+      "reference_imputed": 1,
       "strength_games": 890,
+      "other_share": 0.00045895412999836995,
       "excluded": {
         "no event status": 1,
         "status incomplete": 510
@@ -101,7 +141,11 @@
     "20222023": {
       "scored_games": 1400,
       "fallback_games": 0,
+      "fallback_no_league": 0,
+      "v1_substituted": 0,
+      "reference_imputed": 0,
       "strength_games": 1121,
+      "other_share": 0.00011777433015236317,
       "excluded": {
         "status incomplete": 279
       }
@@ -109,7 +153,11 @@
     "20232024": {
       "scored_games": 1400,
       "fallback_games": 0,
+      "fallback_no_league": 0,
+      "v1_substituted": 0,
+      "reference_imputed": 0,
       "strength_games": 1089,
+      "other_share": 0.00016308666496393705,
       "excluded": {
         "status incomplete": 311
       }
@@ -117,7 +165,11 @@
     "20242025": {
       "scored_games": 1398,
       "fallback_games": 0,
+      "fallback_no_league": 0,
+      "v1_substituted": 0,
+      "reference_imputed": 0,
       "strength_games": 1035,
+      "other_share": 0.00011029400964658648,
       "excluded": {
         "no event status": 57,
         "status incomplete": 306
@@ -126,13 +178,32 @@
     "20252026": {
       "scored_games": 1394,
       "fallback_games": 0,
+      "fallback_no_league": 0,
+      "v1_substituted": 0,
+      "reference_imputed": 0,
       "strength_games": 1096,
+      "other_share": 0.00014851358258486007,
       "excluded": {
         "no event status": 1,
         "status incomplete": 297
       }
+    },
+    "20262027": {
+      "scored_games": 0,
+      "fallback_games": 0,
+      "fallback_no_league": 0,
+      "v1_substituted": 0,
+      "reference_imputed": 0,
+      "strength_games": 159,
+      "other_share": 7.808433107756377e-05,
+      "excluded": {
+        "no event status": 110,
+        "status incomplete": 45,
+        "status provisional": 130
+      }
     }
   },
+  "faults": [],
   "goals": {
     "all": {
       "games": 13187,
