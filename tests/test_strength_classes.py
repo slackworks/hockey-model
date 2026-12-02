@@ -50,6 +50,8 @@ def _stint(start: int, end: int, home: int, away: int, *, goalies: tuple = (1, 1
         (6, 5, (1, 1), (StrengthClass.OTHER, StrengthClass.OTHER)),
         (2, 5, (1, 1), (StrengthClass.OTHER, StrengthClass.OTHER)),
         (7, 5, (0, 1), (StrengthClass.OTHER, StrengthClass.OTHER)),
+        (3, 5, (0, 1), (StrengthClass.EN_FOR, StrengthClass.EN_AGAINST)),
+        (6, 3, (0, 1), (StrengthClass.EN_FOR, StrengthClass.EN_AGAINST)),
     ],
 )
 def test_classify_names_the_class_of_each_side(home, away, goalies, expected) -> None:
@@ -172,3 +174,18 @@ def test_team_time_is_conserved_and_the_sides_mirror(rows) -> None:
 
     assert sum(home.seconds.values()) == sum(away.seconds.values()) == start
     assert {mirror(c): s for c, s in home.seconds.items()} == dict(away.seconds)
+
+
+def test_an_away_goal_takes_the_class_of_the_away_side() -> None:
+    _, away = game_totals([_stint(0, 60, 5, 4)], [GoalMark(1, 30, home=False)])
+
+    assert away.goals == {StrengthClass.PK1: 1}
+
+
+def test_class_seconds_that_do_not_mirror_do_not_reconcile() -> None:
+    home = TeamTotals({StrengthClass.PP1: 60}, {})
+    away = TeamTotals({StrengthClass.EV5: 60}, {})
+
+    problem = totals_problem(home, away, (0, 0), 60)
+
+    assert problem == "the class seconds of the two teams do not mirror"

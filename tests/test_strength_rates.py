@@ -12,12 +12,14 @@ from hockey_model.game_model.strength_rates import (
     MIN_TEAM_GAMES,
     NO_LEAGUE,
     Settings,
+    StrengthForecast,
     StrengthHistory,
     StrengthModel,
     TeamRates,
     TeamSums,
     collapse,
     league_baseline,
+    log_ratio,
     matched_goals,
     strength_forecast,
     team_rates,
@@ -198,7 +200,7 @@ def test_no_league_baseline_takes_the_aggregate_rates_with_a_note() -> None:
 def test_the_log_ratio_floors_a_rate_of_zero() -> None:
     found = _forecast(0, aggregate=(0.0, 1.0))
 
-    assert found.log_ratio == pytest.approx(-2.302585092994046)
+    assert log_ratio(found) == pytest.approx(-2.302585092994046)
 
 
 def test_a_later_game_does_not_change_an_earlier_forecast() -> None:
@@ -335,3 +337,36 @@ def test_two_league_average_teams_score_the_league_goals() -> None:
     home, _ = matched_goals(average, average, league)
 
     assert home == pytest.approx(sum(league.seconds[c] * league.rates[c] for c in league.seconds))
+
+
+def test_the_log_ratio_is_the_home_goals_over_the_away_goals() -> None:
+    assert log_ratio(StrengthForecast(3.0, 1.5)) == pytest.approx(0.6931471805599453)
+    assert log_ratio(StrengthForecast(1.0, 0.0)) == pytest.approx(2.302585092994046)
+
+
+def test_a_game_with_no_rated_class_adds_a_game_and_no_totals() -> None:
+    game = strength_game(0, home_side={C.EV3: (60, 0)}, away_goals={})
+
+    sums = StrengthHistory([game]).sums("EDM", LATER, window=82)
+
+    assert sums == TeamSums(1, 0, 0, 0, 0, 0, 0, 0)
+
+
+def test_collapse_of_a_game_with_no_goal_holds_no_goal_class() -> None:
+    game = strength_game(0, home_side={C.EV5: (3600, 0)}, away_goals={})
+
+    assert collapse(game).home_totals.goals == {}
+
+
+def test_a_class_with_no_second_has_a_rate_of_zero() -> None:
+    league = _league([strength_game(0, home_side={C.EV3: (0, 0)}, away_goals={})])
+
+    assert league.rates == {C.EV3: 0.0}
+
+
+def test_a_class_that_the_league_never_played_has_a_rate_of_zero() -> None:
+    league = _league([strength_game(0, home_side={C.OTHER: (60, 0)}, away_goals={})])
+
+    rates = team_rates(TeamSums(1, 0, 0, 0, 0, 0, 0, 0), league, SETTINGS)
+
+    assert rates == TeamRates(0.0, 0.0, 0.0, 0.0)

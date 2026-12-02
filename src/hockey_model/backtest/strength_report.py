@@ -29,7 +29,12 @@ from hockey_model.game_model.features import GoalieMode
 from hockey_model.game_model.logistic import fit_logistic, predict_logistic
 from hockey_model.game_model.nhl_model import goal_projection
 from hockey_model.game_model.strength_classes import StrengthClass
-from hockey_model.game_model.strength_rates import NO_LEAGUE, Settings, StrengthForecast
+from hockey_model.game_model.strength_rates import (
+    NO_LEAGUE,
+    Settings,
+    StrengthForecast,
+    log_ratio,
+)
 from hockey_model.game_model.training import TrainingRow, training_rows
 from hockey_model.store.strength_reads import StrengthRead, strength_games
 
@@ -222,7 +227,7 @@ def score_strength(conn: sqlite3.Connection, read: StrengthRead, plan: Plan) -> 
     ]
     check_split_data(primary, "primary reading")
     ratios = {
-        g.game.game_id: (s.log_ratio, a.log_ratio)
+        g.game.game_id: (log_ratio(s), log_ratio(a))
         for g, s, a in zip(games, forecasts[STRENGTH], forecasts[AGGREGATE], strict=True)
     }
     rows = training_rows(conn, plan.fit_first, plan.score[1], GoalieMode.ACTUAL, names=REFERENCE)

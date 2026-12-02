@@ -68,6 +68,11 @@ class TeamSums(NamedTuple):
     pk_sec: int
 
 
+# The places of the ``TeamSums`` fields after ``games``, and their totals before a first game.
+_FIELDS = range(len(TeamSums._fields) - 1)
+_NO_GAMES = tuple(0 for _ in _FIELDS)
+
+
 @dataclass(frozen=True, slots=True)
 class TeamRates:
     """The shrunk rates of one team, in goals per second."""
@@ -86,10 +91,11 @@ class StrengthForecast:
     away_goals: float
     fallback: str | None = None
 
-    @property
-    def log_ratio(self) -> float:
-        """Return the log of the home goals over the away goals."""
-        return math.log(max(self.home_goals, MIN_GOALS) / max(self.away_goals, MIN_GOALS))
+
+def log_ratio(forecast: StrengthForecast) -> float:
+    """Return the log of the home goals over the away goals: the winner feature."""
+    home, away = max(forecast.home_goals, MIN_GOALS), max(forecast.away_goals, MIN_GOALS)
+    return math.log(home / away)
 
 
 def collapse(game: StrengthGame) -> StrengthGame:
@@ -139,9 +145,8 @@ class StrengthHistory:
     """The running totals of each franchise, so that a window of games is one subtraction."""
 
     def __init__(self, games: Sequence[StrengthGame]) -> None:
-        width = len(TeamSums._fields) - 1
         self._starts: dict[str, list[datetime]] = defaultdict(list)
-        self._running: dict[str, list[tuple[int, ...]]] = defaultdict(lambda: [(0,) * width])
+        self._running: dict[str, list[tuple[int, ...]]] = defaultdict(lambda: [_NO_GAMES])
         for game in sorted(games, key=lambda g: (g.start, g.game_id)):
             sides = (
                 (game.home, game.home_totals, game.away_totals),
@@ -151,9 +156,8 @@ class StrengthHistory:
                 key = franchise(team)
                 last = self._running[key][-1]
                 self._starts[key].append(game.start)
-                self._running[key].append(
-                    tuple(a + b for a, b in zip(last, _line(mine, theirs), strict=True))
-                )
+                line = _line(mine, theirs)
+                self._running[key].append(tuple(last[i] + line[i] for i in _FIELDS))
 
     def sums(self, team: str, cutoff: datetime, window: int) -> TeamSums:
         """Return the totals of the newest ``window`` games that were over at ``cutoff``."""
@@ -161,8 +165,8 @@ class StrengthHistory:
         end = bisect_right(self._starts.get(key, []), cutoff - RESULT_DELAY)
         first = max(end - window, 0)
         running = self._running[key]
-        found = (high - low for high, low in zip(running[end], running[first], strict=True))
-        return TeamSums(end - first, *found)
+        totals = (running[end][i] - running[first][i] for i in _FIELDS)
+        return TeamSums(end - first, *totals)
 
 
 def _shrunk(goals: int, seconds: int, prior: float, league_rate: float) -> float:
@@ -223,10 +227,10 @@ def strength_forecast(
     league, settings = model.league, model.settings
     if league is None or not league.seconds.get(_EV):
         return StrengthForecast(*aggregate(), NO_LEAGUE)
-    sums = [model.history.sums(team, cutoff, settings.window) for team in teams]
-    short = [t for t, s in zip(teams, sums, strict=True) if s.games < MIN_TEAM_GAMES]
+    sums = {team: model.history.sums(team, cutoff, settings.window) for team in teams}
+    short = [team for team, found in sums.items() if found.games < MIN_TEAM_GAMES]
     if short:
         note = f"{', '.join(short)}: fewer than {MIN_TEAM_GAMES} reconciled games"
         return StrengthForecast(*aggregate(), note)
-    home, away = (team_rates(s, league, settings) for s in sums)
+    home, away = (team_rates(sums[team], league, settings) for team in teams)
     return StrengthForecast(*matched_goals(home, away, league))

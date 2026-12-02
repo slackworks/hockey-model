@@ -41,7 +41,13 @@ _MIRRORS = {
 }
 _MIRRORS |= {theirs: mine for mine, theirs in _MIRRORS.items()}
 _EVEN = {5: StrengthClass.EV5, 4: StrengthClass.EV4, 3: StrengthClass.EV3}
-_ADVANTAGE = {1: StrengthClass.PP1, 2: StrengthClass.PP2}
+# The class of a team by its lead in skaters.
+_BY_LEAD = {
+    1: StrengthClass.PP1,
+    2: StrengthClass.PP2,
+    -1: StrengthClass.PK1,
+    -2: StrengthClass.PK2,
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,10 +84,7 @@ def _empty_net(home: int, away: int, *, home_empty: bool) -> tuple[StrengthClass
 def _two_goalies(home: int, away: int) -> tuple[StrengthClass, StrengthClass]:
     if not all(MIN_SKATERS <= count <= MAX_SKATERS for count in (home, away)):
         return StrengthClass.OTHER, StrengthClass.OTHER
-    if home == away:
-        return _EVEN[home], _EVEN[home]
-    mine = _ADVANTAGE[abs(home - away)]
-    mine = mine if home > away else mirror(mine)
+    mine = _EVEN[home] if home == away else _BY_LEAD[home - away]
     return mine, mirror(mine)
 
 
