@@ -11,7 +11,12 @@ from typing import Any
 import pytest
 from seeding import add_game
 
-from hockey_model.reconcile_toi import StintStrength, merged_shift_counts, stint_strengths
+from hockey_model.reconcile_toi import (
+    STRENGTH_TOI_TOLERANCE_S,
+    StintStrength,
+    merged_shift_counts,
+    stint_strengths,
+)
 from hockey_model.sources.espn_summary import EspnSkaterToi, EspnSummary, parse_summary
 from hockey_model.sources.nhl import BOXSCORE_PARSER, parse_boxscore
 from hockey_model.sources.nhl_events import parse_pbp
@@ -632,14 +637,16 @@ def test_the_strength_time_and_the_shift_count_of_the_stints_pass_the_check(
     assert _note(conn, "strength_toi") == {
         "check": "strength_toi",
         "passed": True,
-        "detail": {"tolerance": 5, "checked": 2},
+        "detail": {"tolerance": STRENGTH_TOI_TOLERANCE_S, "checked": 2},
     }
 
 
 def test_a_strength_time_that_differs_fails_the_strength_check(conn: sqlite3.Connection) -> None:
     home, _ = _named_game(conn)
     mine = _stint_totals(conn)[home]
-    over = _espn_row("EDM", 1, "Connor McDavid", mine, es_toi=mine.es_seconds + 60)
+    over = _espn_row(
+        "EDM", 1, "Connor McDavid", mine, es_toi=mine.es_seconds + STRENGTH_TOI_TOLERANCE_S + 1
+    )
     _espn(conn, EspnSummary((over,)))
     reconcile_game(conn, GAME, LATE)
     detail = _note(conn, "strength_toi")["detail"]

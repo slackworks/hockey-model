@@ -14,6 +14,9 @@ from refresh_support import NOW
 from seeding import add_game
 
 from hockey_model.reconcile_toi import (
+    SHIFT_COUNT_TOLERANCE,
+    STRENGTH_TOI_TOLERANCE_S,
+    TOI_TOLERANCE_S,
     EspnStrength,
     StintStrength,
     merged_shift_counts,
@@ -193,10 +196,11 @@ def test_an_espn_skater_that_matches_the_stints_adds_exact_lines(
 def test_an_espn_time_that_differs_is_over_the_tolerance(conn: sqlite3.Connection) -> None:
     reconciled_game(conn)
     mine = _totals(conn)[_mcdavid(conn)]
-    _espn(conn, es_toi=mine.es_seconds + 60, shifts=mine.shifts + 2)
+    over = STRENGTH_TOI_TOLERANCE_S + 1
+    _espn(conn, es_toi=mine.es_seconds + over, shifts=mine.shifts + 2)
     season = _season(conn)
     assert season["strength_toi"]["ES"]["over"] == 1
-    assert season["strength_toi"]["ES"]["largest"] == 60
+    assert season["strength_toi"]["ES"]["largest"] == over
     assert season["shift_count"]["over"] == 1
     assert season["shift_count"]["stints_minus_espn"] == {"-2": 1}
 
@@ -213,7 +217,11 @@ def test_the_total_adds_the_seasons_and_names_the_tolerances(conn: sqlite3.Conne
         "incomplete": 0,
         "unread": 2,
     }
-    assert report["tolerances"] == {"toi_s": 5, "strength_toi_s": 5, "shift_count": 1}
+    assert report["tolerances"] == {
+        "toi_s": TOI_TOLERANCE_S,
+        "strength_toi_s": STRENGTH_TOI_TOLERANCE_S,
+        "shift_count": SHIFT_COUNT_TOLERANCE,
+    }
 
 
 def test_coverage_writes_nothing(conn: sqlite3.Connection) -> None:

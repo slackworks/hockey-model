@@ -14,10 +14,11 @@ from dataclasses import dataclass
 from hockey_model.reconcile import MAX_LISTED, CheckResult
 from hockey_model.stints import Interval, Stint, merge_intervals
 
-# The difference in seconds that each check allows. Delivery step 4 measured both values on the
-# backfill of the real store: docs/research/2026-11-29-pbp-shift-backfill.md.
+# The difference in seconds that each check allows: the 99th percentile of the measured rows,
+# rounded up to 5 seconds. The real backfill measured both values on every season:
+# docs/research/2026-12-01-pbp-shift-coverage.md.
 TOI_TOLERANCE_S = 5
-STRENGTH_TOI_TOLERANCE_S = 5
+STRENGTH_TOI_TOLERANCE_S = 70
 
 # The shift chart of the NHL feed writes a short window beside a period end, and ESPN counts that
 # window as part of the shift next to it. The count of the stints is therefore off by one on a
