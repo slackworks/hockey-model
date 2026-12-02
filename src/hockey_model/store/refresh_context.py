@@ -116,6 +116,9 @@ class RefreshRun:
     reread_moneypuck: bool = False
     # Read a unit again that earlier reads left as a known gap. One good read clears the gap.
     retry_skipped: bool = False
+    # Read an event feed again that failed less than ``RETRY_FAILED_AFTER`` ago. A parser fix
+    # makes the wait pointless, and the archived bytes then still hold the feed (#35).
+    retry_failed: bool = False
     credits: list[str] = field(default_factory=list)
     # True once a step stopped because the time budget ran out. It is the only reason that
     # makes a stopped backfill a budget stall, so a source failure is never blamed on the budget.

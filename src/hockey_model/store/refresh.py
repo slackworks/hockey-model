@@ -51,6 +51,7 @@ def refresh(
     events_budget: timedelta | None = None,
     reread_moneypuck: bool = False,
     retry_skipped: bool = False,
+    retry_failed: bool = False,
 ) -> RefreshReport:
     """Read every source in order, and report what was written and what failed.
 
@@ -60,7 +61,8 @@ def refresh(
     spends it stops, and the report says the backfill is not complete. ``events_budget`` is how
     long a plain refresh may read the event backlog. The backlog step counts it from its own
     start, so the model inputs before it do not spend it (#392). ``retry_skipped`` reads the
-    units that earlier reads left as known gaps, once more.
+    units that earlier reads left as known gaps, once more. ``retry_failed`` reads an event feed
+    that failed less than a day ago, which a parser fix makes worthwhile.
     """
     if (budget is not None or events_budget is not None) and clock is None:
         raise ValueError("refresh: a budget needs a clock; pass clock to count the time spent")
@@ -74,6 +76,7 @@ def refresh(
         deadline,
         reread_moneypuck=reread_moneypuck,
         retry_skipped=retry_skipped,
+        retry_failed=retry_failed,
         events_budget=events_budget,
     )
     return _run(run, _STEPS)

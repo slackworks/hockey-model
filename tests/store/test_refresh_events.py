@@ -172,6 +172,15 @@ def test_a_failed_read_is_not_tried_again_within_a_day(conn: sqlite3.Connection)
     assert waited in report.notes
 
 
+def test_retry_failed_reads_a_unit_within_a_day(conn: sqlite3.Connection) -> None:
+    refresh(conn, FakeClient(_failing(pbp_url(GAME))), now=NOW)
+    client = FakeClient()
+    report = refresh(conn, client, now=NOW + timedelta(hours=2), retry_failed=True)
+    assert pbp_url(GAME) in client.urls
+    assert GAME in _games(conn, "pbp_events")
+    assert not any("failed a day ago" in note for note in report.notes)
+
+
 def test_a_revisit_bound_names_the_games_left_for_the_next_refresh(
     conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
 ) -> None:

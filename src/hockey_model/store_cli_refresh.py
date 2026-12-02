@@ -89,6 +89,7 @@ def refresh_command(args: argparse.Namespace) -> tuple[object, int]:
                 clock=lambda: datetime.now(UTC),
                 reread_moneypuck=args.reread_moneypuck,
                 retry_skipped=args.retry_skipped,
+                retry_failed=args.retry_failed,
                 budget=budget,
                 events_budget=events_budget,
             )
