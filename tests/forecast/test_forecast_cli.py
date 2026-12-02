@@ -105,6 +105,19 @@ def test_forecast_replay_and_artifacts(
     assert db.exists()
 
 
+def test_artifacts_with_a_bad_forecast_file_exits_one(
+    db: Path, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    _fit(capsys)
+    folder = tmp_path / "out" / "archived"
+    folder.mkdir(parents=True)
+    (folder / f"forecast-{'0' * 64}.json").write_text("{")
+    status = _run(capsys, "artifacts", "--forecast-dir", str(tmp_path / "out"), code=1)
+
+    assert status["forecasts"][0]["error"]
+    assert db.exists()
+
+
 def test_forecast_of_a_past_time_takes_the_mode_and_the_fit_id(
     db: Path, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:

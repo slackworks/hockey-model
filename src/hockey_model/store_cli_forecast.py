@@ -57,7 +57,11 @@ def add_forecast_commands(add_parser: Callable[..., argparse.ArgumentParser]) ->
         "replay", help="run a forecast file again from its snapshot; exit 1 when a value differs"
     )
     replay.add_argument("forecast", type=Path, metavar="PATH")
-    artifacts = add_parser("artifacts", help="say which saved fits need a rebuild, as JSON")
+    artifacts = add_parser(
+        "artifacts",
+        help="say which saved fits need a rebuild, as JSON; exit 1 when a forecast"
+        " file cannot be read",
+    )
     artifacts.add_argument(
         "--forecast-dir",
         type=Path,
@@ -121,4 +125,6 @@ def artifacts_command(args: argparse.Namespace) -> tuple[object, int]:
         status = artifact_status(conn, args.forecast_dir)
     finally:
         conn.close()
-    return {**status, "limitations": [MONEYPUCK_LEAK_NOTE]}, 0
+    # A file that cannot be read must not look like success to a caller.
+    code = 1 if any(entry["error"] for entry in status["forecasts"]) else 0
+    return {**status, "limitations": [MONEYPUCK_LEAK_NOTE]}, code

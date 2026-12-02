@@ -158,7 +158,7 @@ def load_fit(conn: sqlite3.Connection, ref: FitRef) -> FitArtifact:
     """
     fit_id = ref.fit_id if ref.fit_id is not None else _fit_id_of_label(conn, ref.label or "")
     row = fit_row(conn, fit_id)
-    return artifact_from_row(fit_id, row, _labels_of(conn, fit_id))
+    return artifact_from_row(fit_id, row, labels_of(conn, fit_id))
 
 
 def fit_row(conn: sqlite3.Connection, fit_id: int) -> tuple[int | None, str, str, str]:
@@ -238,7 +238,7 @@ def _fit_id_of_label(conn: sqlite3.Connection, label: str) -> int:
     )
 
 
-def _labels_of(conn: sqlite3.Connection, fit_id: int) -> tuple[str, ...]:
+def labels_of(conn: sqlite3.Connection, fit_id: int) -> tuple[str, ...]:
     """Return the labels that serve ``fit_id`` now, in label order.
 
     A label that moved to a newer fit stays in the table, because the rows are kept. It no

@@ -12,6 +12,7 @@ from seeding import add_game, add_team_form, utc
 from hockey_model.forecast.status import artifact_status
 from hockey_model.game_model.logistic import LogisticFit
 from hockey_model.store.fits import FitRecord, save_fit
+from hockey_model.types import HockeyModelError
 
 LATER = utc("2027-01-01T00:00")
 
@@ -112,16 +113,73 @@ def test_each_forecast_says_whether_the_live_fit_made_it(
     assert old.exists()
 
 
-def test_an_empty_store_has_no_artifacts(store: sqlite3.Connection, tmp_path: Path) -> None:
-    status = artifact_status(store, tmp_path)
+def test_an_empty_store_has_no_artifacts(store: sqlite3.Connection) -> None:
+    status = artifact_status(store, None)
 
     assert (status["fits"], status["forecasts"]) == ([], [])
 
 
-def test_a_forecast_directory_that_is_not_there_is_refused(
+@pytest.mark.parametrize(
+    ("folder", "message"),
+    [("gone", "not a directory"), ("out/archived", "no forecast file"), ("empty", "no forecast")],
+)
+def test_a_directory_with_no_forecast_is_refused(
+    store: sqlite3.Connection, tmp_path: Path, folder: str, message: str
+) -> None:
+    seed_forecast(store)
+    export(store, tmp_path / "out")
+    (tmp_path / "empty").mkdir()
+
+    with pytest.raises(HockeyModelError, match=message):
+        artifact_status(store, tmp_path / folder)
+
+
+def test_a_live_fit_that_this_code_cannot_use_still_lists_the_forecasts(
+    store: sqlite3.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seed_forecast(store)
+    export(store, tmp_path)
+    monkeypatch.setattr("hockey_model.game_model.basis.FORM_WINDOW", 11)
+    status = artifact_status(store, tmp_path)
+
+    assert [fit["status"] for fit in status["fits"]] == ["incompatible"]
+    assert [f["uses_live_fit"] for f in status["forecasts"]] == [True]
+
+
+def test_one_bad_forecast_file_is_named_and_the_others_are_listed(
     store: sqlite3.Connection, tmp_path: Path
 ) -> None:
-    from hockey_model.types import HockeyModelError
+    seed_forecast(store)
+    good = export(store, tmp_path)
+    bad = good.parent / f"forecast-{'0' * 64}.json"
+    bad.write_text("{")
+    first, second = artifact_status(store, tmp_path)["forecasts"]
 
-    with pytest.raises(HockeyModelError, match="not a directory"):
-        artifact_status(store, tmp_path / "gone")
+    assert (first["file"], second["file"]) == (str(bad), str(good))
+    assert str(bad) in first["error"]
+    assert (second["error"], second["uses_live_fit"]) == (None, True)
+
+
+def test_with_no_live_fit_the_use_of_it_is_unknown(
+    store: sqlite3.Connection, tmp_path: Path
+) -> None:
+    seed_forecast(store)
+    export(store, tmp_path)
+    store.execute("DELETE FROM fit_labels")
+
+    assert artifact_status(store, tmp_path)["forecasts"][0]["uses_live_fit"] is None
+
+
+@pytest.mark.parametrize(
+    "weights",
+    ["[]", "{", '{"artifact_id": "x", "provenance": {"basis": {}}}'],
+    ids=["list", "not-json", "wrong-id"],
+)
+def test_a_damaged_row_is_invalid_and_does_not_stop_the_report(
+    store: sqlite3.Connection, weights: str
+) -> None:
+    seed_inputs(store)
+    save_provenanced(store)
+    store.execute("UPDATE model_fits SET weights = ?", (weights,))
+
+    assert _only_fit(store)["status"] == "invalid"
