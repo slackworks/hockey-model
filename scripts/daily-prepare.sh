@@ -201,6 +201,10 @@ fi
 # the fit succeeds, so a failed rebuild keeps the files of a day that was already prepared.
 run_step backtest uv run hockey-model backtest --games-out "$backtest_games.new" \
   --workers "$workers" >"$backtest_json.new"
+# A new file that fails the publish check stops here, before the fit and before it replaces
+# the files of the day.
+run_step check uv run hockey-model backtest-check --report "$backtest_json.new" \
+  --games "$backtest_games.new" >/dev/null
 # The fit serves only the features that passed the backtest's joint test. An empty list is
 # the Elo alone, and the fit command takes it as an empty --features value.
 if ! live_features="$(jq -er '.live_features | if type == "array" and all(type == "string") then join(",") else error("not names") end' "$backtest_json.new")"; then

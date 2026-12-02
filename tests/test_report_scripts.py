@@ -8,7 +8,6 @@ import pytest
 from mutation_copy import require_path
 from report_script_support import (
     DAY,
-    LIVE,
     STARTED,
     TAG,
     _calls,
@@ -16,6 +15,7 @@ from report_script_support import (
     _run,
     due_json,
     store_path,
+    valid_backtest,
 )
 
 require_path(Path(__file__).resolve().parents[1] / "scripts")
@@ -619,7 +619,7 @@ def test_prepare_writes_the_backtest_and_the_marker_and_drops_old_days(
 def test_prepare_fits_on_the_features_the_backtest_kept(fakes: Path, tmp_path: Path) -> None:
     """The served fit uses live_features, so a vetoed candidate never reaches the report."""
     env = _env(fakes, tmp_path, HOCKEY_MODEL_DB=str(store_path(tmp_path)))
-    env["FAKE_BACKTEST_JSON"] = json.dumps({"live_features": ["rest"], "tested_features": LIVE})
+    env["FAKE_BACKTEST_JSON"] = json.dumps(valid_backtest(live_features=["rest"]))
     assert _run("daily-prepare.sh", env, "--date", DAY).returncode == 0
     fits = [line for line in _calls(tmp_path) if "hockey-model fit" in line]
     assert fits == ["uv run hockey-model fit --features rest --label live --workers 4"]
@@ -628,7 +628,7 @@ def test_prepare_fits_on_the_features_the_backtest_kept(fakes: Path, tmp_path: P
 def test_prepare_fits_the_elo_alone_when_the_joint_test_failed(fakes: Path, tmp_path: Path) -> None:
     """An empty live_features list is the raw Elo: the fit command gets an empty value."""
     env = _env(fakes, tmp_path, HOCKEY_MODEL_DB=str(store_path(tmp_path)))
-    env["FAKE_BACKTEST_JSON"] = json.dumps({"live_features": []})
+    env["FAKE_BACKTEST_JSON"] = json.dumps(valid_backtest(live_features=[]))
     result = _run("daily-prepare.sh", env, "--date", DAY)
     assert result.returncode == 0
     fits = [line for line in _calls(tmp_path) if "hockey-model fit" in line]
@@ -641,10 +641,12 @@ def test_prepare_stops_when_the_backtest_names_no_live_features(
 ) -> None:
     """A report without live_features is an error, not a fit on a guess."""
     env = _env(fakes, tmp_path, HOCKEY_MODEL_DB=str(store_path(tmp_path)))
-    env["FAKE_BACKTEST_JSON"] = "{}"
+    report = valid_backtest()
+    del report["live_features"]
+    env["FAKE_BACKTEST_JSON"] = json.dumps(report)
     result = _run("daily-prepare.sh", env, "--date", DAY)
-    assert result.returncode == 1
-    assert "no live_features list" in result.stderr
+    assert result.returncode == 2
+    assert "'live_features' is a required property" in result.stderr
     assert not any("hockey-model fit" in line for line in _calls(tmp_path))
     assert not (tmp_path / "store" / f"prepared-{DAY}").exists()
 
@@ -740,10 +742,10 @@ def test_prepare_stops_when_live_features_holds_a_value_that_is_not_a_name(
 ) -> None:
     """A null in the list would vanish in a join and change the feature set."""
     env = _env(fakes, tmp_path, HOCKEY_MODEL_DB=str(store_path(tmp_path)))
-    env["FAKE_BACKTEST_JSON"] = json.dumps({"live_features": [None, "rest"]})
+    env["FAKE_BACKTEST_JSON"] = json.dumps(valid_backtest(live_features=[None, "rest"]))
     result = _run("daily-prepare.sh", env, "--date", DAY)
-    assert result.returncode == 1
-    assert "no live_features list of names" in result.stderr
+    assert result.returncode == 2
+    assert "$.live_features" in result.stderr
     assert not any("hockey-model fit" in line for line in _calls(tmp_path))
 
 
@@ -752,10 +754,10 @@ def test_prepare_stops_when_live_features_is_an_object_of_names(
 ) -> None:
     """An object of strings would iterate as a list of names, so only an array may pass."""
     env = _env(fakes, tmp_path, HOCKEY_MODEL_DB=str(store_path(tmp_path)))
-    env["FAKE_BACKTEST_JSON"] = json.dumps({"live_features": {"a": "rest"}})
+    env["FAKE_BACKTEST_JSON"] = json.dumps(valid_backtest(live_features={"a": "rest"}))
     result = _run("daily-prepare.sh", env, "--date", DAY)
-    assert result.returncode == 1
-    assert "no live_features list of names" in result.stderr
+    assert result.returncode == 2
+    assert "$.live_features" in result.stderr
     assert not any("hockey-model fit" in line for line in _calls(tmp_path))
 
 
