@@ -136,6 +136,30 @@ def test_the_newest_summary_read_sets_the_revisit_rule(conn: sqlite3.Connection)
     assert _checks(conn)["espn_teams"] is False
 
 
+def test_a_summary_read_with_no_row_never_holds_a_game_provisional(
+    conn: sqlite3.Connection,
+) -> None:
+    """A failed summary read fails its check. Its own time must not keep the game unsettled."""
+    _boxscore(conn)
+    _store(conn, LATE)
+    _failed_espn(conn, EARLY)
+    result = reconcile_game(conn, GAME, LATE)
+    assert result is not None
+    assert result.status == "incomplete"
+    assert _checks(conn)["espn_teams"] is False
+
+
+def test_a_game_with_no_start_time_is_a_store_error_that_names_the_fix(
+    conn: sqlite3.Connection,
+) -> None:
+    """A NULL start cannot settle a game. It is a corrupt row, not a provisional game."""
+    _boxscore(conn)
+    _store(conn, LATE)
+    conn.execute("UPDATE games SET start_utc = NULL")
+    with pytest.raises(StoreError, match=rf"game {GAME}: the game has no start time"):
+        reconcile_game(conn, GAME, LATE)
+
+
 def test_a_missing_goal_makes_a_settled_game_incomplete_and_names_the_checks(
     conn: sqlite3.Connection,
 ) -> None:

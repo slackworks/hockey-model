@@ -12,8 +12,10 @@ def iso_utc(moment: datetime) -> str:
     return moment.astimezone(UTC).isoformat(timespec="microseconds")
 
 
-def parse_iso_utc(text: str) -> datetime:
-    """Parse text that ``iso_utc`` wrote."""
+def parse_iso_utc(text: object) -> datetime:
+    """Parse text that ``iso_utc`` wrote. A value that is not text is an error."""
+    if not isinstance(text, str):
+        raise HockeyModelError(f"read store time {text!r}: not text; the store writes UTC text")
     try:
         moment = datetime.fromisoformat(text)
     except ValueError as exc:

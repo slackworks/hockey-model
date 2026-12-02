@@ -43,3 +43,10 @@ def test_parse_iso_utc_rejects_a_naive_text() -> None:
 def test_parse_iso_utc_names_a_text_that_is_not_a_time(text: str) -> None:
     with pytest.raises(HockeyModelError, match=r"read store time .* not an ISO 8601 time"):
         parse_iso_utc(text)
+
+
+@pytest.mark.parametrize("value", [None, 42, 1.5, b"2026-01-01T00:00:00+00:00"])
+def test_parse_iso_utc_refuses_a_value_that_is_not_text(value: object) -> None:
+    """A NULL column gives None. That is an error of the row, not a bare TypeError."""
+    with pytest.raises(HockeyModelError, match="not text"):
+        parse_iso_utc(value)

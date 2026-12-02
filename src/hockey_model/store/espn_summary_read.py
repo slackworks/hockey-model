@@ -10,10 +10,8 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from hockey_model.store.archive import OK, SHAPE_ERROR
-from hockey_model.store.db import StoreError
 from hockey_model.store.source_reads import ESPN_SUMMARY
-from hockey_model.store.timestamps import parse_iso_utc
-from hockey_model.types import HockeyModelError
+from hockey_model.store.stored_time import read_stored_time
 
 NO_SUMMARY = (
     "no ESPN summary is stored for the game, because no ESPN event matched it "
@@ -23,6 +21,7 @@ NO_ROWS = "the newest ESPN summary has no rows"
 REFUSED = "the newest ESPN summary was refused ({error})"
 FAILED_READ = "the newest ESPN summary read did not give rows: status {status} ({error})"
 NO_REASON = "no reason recorded"
+_ROW_FIX = "repair the row in observations"
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,19 +57,12 @@ def newest_summary(conn: sqlite3.Connection, game_id: int) -> SummaryRead | None
     if found is None:
         return None
     return SummaryRead(
-        found[0], found[1], bool(found[2]), _stored_time(game_id, found[3]), found[4]
+        found[0],
+        found[1],
+        bool(found[2]),
+        read_stored_time(found[3], f"read the newest ESPN summary of game {game_id}", _ROW_FIX),
+        found[4],
     )
-
-
-def _stored_time(game_id: int, text: str) -> datetime:
-    """Parse a stored read time, or raise a store error that names the game and the row."""
-    try:
-        return parse_iso_utc(text)
-    except (ValueError, HockeyModelError) as exc:
-        raise StoreError(
-            f"read the newest ESPN summary of game {game_id}: the stored time {text!r} does "
-            f"not parse ({exc}); repair the row in observations"
-        ) from exc
 
 
 def reason_for_no_rows(read: SummaryRead) -> str:
