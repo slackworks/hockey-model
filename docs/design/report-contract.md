@@ -95,7 +95,7 @@ A new JSON field that the schema marks optional does not raise the version.
 A new candidate feature does not raise the version: feature names are values of lists and keys of `validation`, and the schema does not enumerate them.
 A change that raises the version MUST say so in `CHANGELOG.md`.
 
-The check runs in two places.
+The check runs in these places.
 `backtest` checks the report before it prints it or writes the CSV.
 `scripts/publish-daily-report.sh` runs `backtest-check` before any release call.
 `scripts/daily-prepare.sh` runs the same command on new files, before they replace the files of the day.

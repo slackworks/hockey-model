@@ -15,8 +15,8 @@
 # the index gets an index of the new build only, and a warning names the builds it leaves out.
 # The report-index command checks the report and the index against their schemas first, so a
 # report that does not match stops the script before any upload.
-# The backtest-check command checks the backtest JSON against its schema, and the header of the
-# backtest CSV against its column list, before any release call.
+# The backtest-check command checks the backtest JSON against its schema, and the columns and
+# row counts of the backtest CSV, before any release call.
 # Only the release calls need GH_TOKEN. The script reads it once, unsets it, and gives it to
 # each release call alone, so the package commands never see the write token.
 # The release notes open with one line for each game: the favorite, its win chance, and the range
