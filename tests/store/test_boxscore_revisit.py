@@ -118,6 +118,24 @@ def test_a_known_gap_does_not_use_a_slot_of_the_bound(
     assert [u for u in client.urls if "/boxscore" in u] == [boxscore_url(second)]
 
 
+def test_a_revisit_reads_its_boxscores_as_settled(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A due game ended long ago, so its read is settled, and no game counts as an arrival."""
+    calls: list[dict[str, object]] = []
+
+    def capture(_run: object, games: list[int], **kwargs: object) -> object:
+        calls.append({"games": games, **kwargs})
+        return None
+
+    monkeypatch.setattr(refresh_revisit, "read_boxscores", capture)
+    refresh(conn, FakeClient(), now=datetime(2026, 1, 10, 21, 0, tzinfo=UTC))
+    refresh(conn, FakeClient(), now=datetime(2026, 1, 14, 9, 0, tzinfo=UTC))
+    revisits = [call for call in calls if call.get("settled")]
+    assert revisits
+    assert all("recent" not in call for call in revisits)
+
+
 def test_a_stored_time_that_is_not_a_time_names_the_game(conn: sqlite3.Connection) -> None:
     conn.execute(
         "INSERT INTO games (game_id, state, start_utc, fetched_at) VALUES (7, 'OFF', 'soon', 'x')"

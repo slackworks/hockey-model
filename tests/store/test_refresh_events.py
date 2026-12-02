@@ -303,6 +303,22 @@ def test_a_bug_in_the_reconcile_code_leaves_the_boxscore_read_intact(
     assert sum(type(failure).__name__ in note for note in later.notes) == 1
 
 
+def test_a_revisit_reads_its_events_as_settled(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A due game ended long ago, so an empty feed from its revisit can make a known gap."""
+    calls: list[tuple[str, bool]] = []
+
+    def capture(_run: object, source: str, _games: object, *, settled: bool = False) -> None:
+        calls.append((source, settled))
+
+    monkeypatch.setattr(refresh_events, "read_events", capture)
+    refresh(conn, FakeClient(), now=NOW)
+    refresh(conn, FakeClient(), now=NOW + timedelta(days=21))
+    assert (NHL_PBP, True) in calls
+    assert (NHL_SHIFTS, True) in calls
+
+
 def test_a_run_reconciles_at_most_the_bound_and_names_the_rest(
     conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -202,7 +202,9 @@ def _read_source(run: RefreshRun, source: str) -> None:
     waiting = games_missing_events(run, source)
     with run.step(source, "missing", len(waiting)):
         read_events(run, source, waiting)
-    revisit_source(run, source, _KINDS[source].url, lambda games: read_events(run, source, games))
+    revisit_source(
+        run, source, _KINDS[source].url, lambda games: read_events(run, source, games, settled=True)
+    )
 
 
 def events(run: RefreshRun) -> None:
