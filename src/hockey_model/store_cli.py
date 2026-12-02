@@ -36,9 +36,15 @@ from hockey_model.sources.http import HttpClient
 from hockey_model.sources.nhl import GameRow, fetch_score_day
 from hockey_model.store.db import connect, db_path_from_env
 from hockey_model.store.fits import LIVE_LABEL, FitRecord, FitRef, load_fit, save_fit
+from hockey_model.store.provenance import check_inputs_unchanged, fit_provenance
 from hockey_model.store.reads import game_row
 from hockey_model.store.timestamps import iso_utc, parse_iso_utc
 from hockey_model.store_cli_batch import pbp_publish_command
+from hockey_model.store_cli_forecast import (
+    artifacts_command,
+    forecast_command,
+    replay_command,
+)
 from hockey_model.store_cli_pbp import pbp_export_command, pbp_index_command
 from hockey_model.store_cli_refresh import refresh_command
 from hockey_model.store_group import run_store_group
@@ -61,6 +67,9 @@ STORE_COMMANDS = frozenset(
         "pbp-index",
         "pbp-publish",
         "store",
+        "forecast",
+        "replay",
+        "artifacts",
     }
 )
 
@@ -115,6 +124,12 @@ def _fit(args: argparse.Namespace) -> tuple[object, int]:
                 f"fit through {through}: the store holds no final game after {newest}; "
                 f"run `hockey-model refresh`, or pass --through-season {newest}"
             )
+        # The newest game that the fit reads, not one that a coarser season cutoff names. The
+        # Elo-only fit reads no feature row, but its ratings read the results to this bound.
+        trained_through = last_trained_start(conn, through)
+        # Actions sets GITHUB_SHA. A local run has no commit to name.
+        code = os.environ.get("GITHUB_SHA") or None
+        provenance = fit_provenance(conn, features, through, trained_through, code_revision=code)
         if features:
             rows = actual_rows(conn, FIT_FIRST, through, features, args.workers)
             if not rows:
@@ -126,13 +141,9 @@ def _fit(args: argparse.Namespace) -> tuple[object, int]:
             quality = [asdict(q) for q in check_imputation([r.features for r in rows], features)]
             fit = fit_logistic([r.features for r in rows], [r.home_won for r in rows], features)
             games = len(rows)
-            # The newest game that this fit read, not one that a coarser season cutoff names.
-            trained_through = rows[-1].game.start
         else:
             quality, fit, games = [], ELO_ONLY, 0
-            # The Elo replayed every stored result, so the season cutoff's newest game is the
-            # bound. It read no feature row, but its ratings did read those results.
-            trained_through = last_trained_start(conn, through)
+        check_inputs_unchanged(conn, provenance)
         fit_id = save_fit(
             conn,
             FitRecord(
@@ -142,12 +153,15 @@ def _fit(args: argparse.Namespace) -> tuple[object, int]:
                 quality,
                 label=args.label,
                 trained_through=trained_through,
+                provenance=provenance,
             ),
         )
+        artifact_id = load_fit(conn, FitRef(fit_id=fit_id)).artifact_id
     finally:
         conn.close()
     return {
         "fit_id": fit_id,
+        "artifact_id": artifact_id,
         "through_season": through,
         "trained_through": None if trained_through is None else iso_utc(trained_through),
         "games": games,
@@ -310,12 +324,27 @@ _HANDLERS = {
     "pbp-index": pbp_index_command,
     "pbp-publish": pbp_publish_command,
     "store": _store,
+    "forecast": forecast_command,
+    "replay": replay_command,
+    "artifacts": artifacts_command,
 }
 
 
 # These commands can run for more than a minute, so each logs its progress on stderr.
 _LONG_COMMANDS = frozenset(
-    {"refresh", "fit", "backtest", "daily", "experiments", "report-due", "pbp-publish", "store"}
+    {
+        "refresh",
+        "fit",
+        "backtest",
+        "daily",
+        "experiments",
+        "report-due",
+        "pbp-publish",
+        "store",
+        "forecast",
+        "replay",
+        "artifacts",
+    }
 )
 
 

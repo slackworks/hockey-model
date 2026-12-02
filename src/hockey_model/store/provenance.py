@@ -15,7 +15,8 @@ from hockey_model.game_model.basis import feature_basis, hyperparameters
 from hockey_model.game_model.seasons import ELO_BURN_IN, FIT_FIRST
 from hockey_model.json_hash import json_sha256
 from hockey_model.store.reads import LATEST_GAME
-from hockey_model.store.timestamps import iso_utc
+from hockey_model.store.timestamps import iso_utc, parse_iso_utc
+from hockey_model.types import HockeyModelError
 
 # The final games that a fit read. The Elo replays from the burn-in season.
 _TRAINED = (
@@ -110,3 +111,20 @@ def fit_provenance(
         # The artifact that a fit comes from is the set of its training inputs.
         "parents": [training["inputs_sha256"]],
     }
+
+
+def check_inputs_unchanged(conn: sqlite3.Connection, provenance: dict[str, Any]) -> None:
+    """Raise when a write changed a training input after ``provenance`` was taken.
+
+    A fit reads the store for minutes, so the record could name rows that the fit did not read.
+    """
+    saved = provenance["training"]
+    cutoff = saved["trained_through"]
+    now = training_inputs(
+        conn, saved["through_season"], None if cutoff is None else parse_iso_utc(cutoff)
+    )
+    if now["inputs_sha256"] != saved["inputs_sha256"]:
+        raise HockeyModelError(
+            "fit: a training input changed while the fit ran, so nothing was saved; "
+            "stop the other writer, then run `hockey-model fit` again"
+        )
