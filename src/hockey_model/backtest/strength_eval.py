@@ -7,10 +7,11 @@ The pre-registration is in docs/design/strength-rates.md.
 
 import math
 import sqlite3
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from itertools import product
 
+from hockey_model.game import MissingKind
 from hockey_model.game_model.nhl_model import aggregate_goal_rates
 from hockey_model.game_model.seasons import EXPLORATION, FIT_FIRST, SELECT_TRAIN
 from hockey_model.game_model.strength_rates import (
@@ -37,6 +38,9 @@ WINDOWS = (20, 41, 82)
 EV_PRIOR_GAMES = (5, 10, 20, 40, 80)
 ST_PRIOR_GAMES = (10, 20, 40, 80, 160)
 ALL_PRIOR_GAMES = (5, 10, 20, 40, 80)
+# A larger share of fallback forecasts means that the split data are broken or absent,
+# so a score would compare v1 with itself.
+MAX_FALLBACK_SHARE = 0.25
 
 STRENGTH_GRID = tuple(
     Settings(w, ev * EV_GAME_SECONDS, st * ST_GAME_SECONDS)
@@ -60,11 +64,15 @@ class Plan:
 
 @dataclass(frozen=True, slots=True)
 class GoalGame:
-    """A scored game: the goals in play of each side, and the v1 forecast."""
+    """A scored game: the goals in play of each side, and the v1 forecast.
+
+    ``v1_substituted`` says that v1 used actual goals or a constant, not MoneyPuck values.
+    """
 
     game: GameRow
     observed: tuple[int, int]
     v1: StrengthForecast
+    v1_substituted: bool = False
 
 
 def count_log_score(mean: float, observed: int) -> float:
@@ -96,9 +104,14 @@ def goal_games(conn: sqlite3.Connection, first: int, last: int) -> list[GoalGame
         )
         if isinstance(goals, str):
             raise ValueError(f"score game {game.game_id}: {goals}; refresh the game again")
-        home, away, _, _ = aggregate_goal_rates(conn, game.home, game.away, game.start)
+        home, away, notes, _ = aggregate_goal_rates(conn, game.home, game.away, game.start)
         found.append(
-            GoalGame(game, (goals[game.home], goals[game.away]), StrengthForecast(home, away))
+            GoalGame(
+                game,
+                (goals[game.home], goals[game.away]),
+                StrengthForecast(home, away),
+                any(note.kind is MissingKind.XG_FORM for note in notes),
+            )
         )
     return found
 
@@ -130,6 +143,17 @@ class Forecaster:
         ]
 
 
+def check_split_data(forecasts: Sequence[StrengthForecast], label: str) -> None:
+    """Raise when too many ``forecasts`` are the v1 fallback for a comparison to mean anything."""
+    reasons = [f.fallback for f in forecasts if f.fallback is not None]
+    if len(reasons) > MAX_FALLBACK_SHARE * len(forecasts):
+        raise ValueError(
+            f"evaluate strength rates: {len(reasons)} of {len(forecasts)} games of the {label} "
+            f"took the v1 fallback ({reasons[0]}); run the event backfill and store reconcile, "
+            "then run again"
+        )
+
+
 def select_settings(
     forecaster: Forecaster, games: Sequence[GoalGame], grid: Sequence[Settings]
 ) -> tuple[Settings, float]:
@@ -142,15 +166,5 @@ def select_settings(
         total = sum(game_log_score(f, g.observed) for f, g in zip(found, games, strict=True))
         scored.append((total / len(games), grid.index(settings)))
     score, index = min(scored)
+    check_split_data(forecaster.forecasts(games, grid[index]), "selection seasons")
     return grid[index], score
-
-
-def fallback_counts(
-    games: Sequence[GoalGame], forecasts: Sequence[StrengthForecast]
-) -> Mapping[int, tuple[int, int]]:
-    """Return the games and the fallback games of each season."""
-    found: dict[int, tuple[int, int]] = {}
-    for game, forecast in zip(games, forecasts, strict=True):
-        total, fallback = found.get(game.game.season, (0, 0))
-        found[game.game.season] = (total + 1, fallback + (forecast.fallback is not None))
-    return found

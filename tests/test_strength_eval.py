@@ -2,6 +2,7 @@
 
 import math
 import sqlite3
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
@@ -14,15 +15,21 @@ from hockey_model.backtest.strength_eval import (
     Forecaster,
     GoalGame,
     Plan,
+    check_split_data,
     count_log_score,
-    fallback_counts,
     goal_games,
     select_settings,
 )
-from hockey_model.backtest.strength_report import evaluate_strength, paired
+from hockey_model.backtest.strength_report import (
+    evaluate_strength,
+    paired,
+    score_strength,
+)
 from hockey_model.game_model.strength_classes import StrengthClass
-from hockey_model.game_model.strength_rates import Settings, StrengthForecast
+from hockey_model.game_model.strength_rates import NO_LEAGUE, Settings, StrengthForecast
 from hockey_model.sources.nhl import GameRow
+from hockey_model.store.reads import LATEST_GAME, final_games_before
+from hockey_model.store.strength_reads import StrengthRead
 
 C = StrengthClass
 
@@ -60,7 +67,7 @@ def test_a_season_reads_league_values_from_earlier_seasons_only() -> None:
         [_goal_game(50, 20192020), _goal_game(200, 20202021)], settings
     )
 
-    assert first.fallback == "no reconciled game in the training seasons"
+    assert first.fallback == NO_LEAGUE
     assert second.fallback is None
 
 
@@ -95,15 +102,12 @@ def test_the_selection_with_no_game_raises() -> None:
         select_settings(Forecaster([]), [], STRENGTH_GRID)
 
 
-def test_fallback_games_are_counted_by_season() -> None:
-    games = [_goal_game(1, 20192020), _goal_game(2, 20192020), _goal_game(3, 20202021)]
-    forecasts = [
-        StrengthForecast(1, 1, "no data"),
-        StrengthForecast(1, 1),
-        StrengthForecast(1, 1),
-    ]
+def test_a_forecast_set_that_is_mostly_fallback_raises() -> None:
+    real, fallback = StrengthForecast(1, 1), StrengthForecast(1, 1, "no data")
 
-    assert fallback_counts(games, forecasts) == {20192020: (2, 1), 20202021: (1, 0)}
+    check_split_data([real, real, real, fallback], "test games")
+    with pytest.raises(ValueError, match="2 of 4 games of the test games took the v1 fallback"):
+        check_split_data([real, real, fallback, fallback], "test games")
 
 
 def test_equal_losses_give_a_difference_of_exactly_zero() -> None:
@@ -141,25 +145,64 @@ def _seed_seasons(conn: sqlite3.Connection, per_season: int = 200) -> None:
             )
 
 
-def test_with_no_split_data_the_strength_forecast_equals_v1(store: sqlite3.Connection) -> None:
-    _seed_seasons(store)
-    plan = Plan(
-        select=(20162017, 20162017),
-        score=(20162017, 20172018),
-        primary=(20172018, 20172018),
-        fit_first=20152016,
+PLAN = Plan(
+    select=(20162017, 20162017),
+    score=(20162017, 20172018),
+    primary=(20172018, 20172018),
+    fit_first=20152016,
+)
+
+
+def _split_data(conn: sqlite3.Connection) -> StrengthRead:
+    """Return strength totals for every seeded game."""
+    return StrengthRead(
+        tuple(
+            replace(
+                strength_game(0, g.home, g.away, season=g.season),
+                game_id=g.game_id,
+                start=g.start,
+            )
+            for g in final_games_before(conn, LATEST_GAME)
+        ),
+        {(20152016, "status incomplete"): 3},
     )
 
-    found = evaluate_strength(store, plan)
 
-    primary = found["goals"]["primary"]
-    assert primary["games"] == 200
-    assert primary["strength_minus_v1"] == {"mean_difference": 0.0, "interval": [0.0, 0.0]}
-    assert found["coverage"]["20172018"]["fallback_games"] == 200
-    assert found["coverage"]["20172018"]["excluded"] == {"no event status": 200}
+def test_the_evaluation_scores_every_estimator_and_lists_each_season(
+    store: sqlite3.Connection,
+) -> None:
+    _seed_seasons(store)
+
+    found = score_strength(store, _split_data(store), PLAN)
+
+    assert found["goals"]["primary"]["games"] == 200
+    assert set(found["goals"]["primary"]["estimators"]) == {"v1", "aggregate", "strength"}
     assert found["wins"]["primary"]["games"] == 200
     assert set(found["wins"]["all"]["candidates"]) == {
         "strength_xg,rest",
         "xg_form,strength_xg,rest",
         "aggregate_xg,rest",
     }
+    history, scored = found["coverage"]["20152016"], found["coverage"]["20172018"]
+    # The first season feeds the history only, and the report lists it.
+    assert (history["scored_games"], history["strength_games"]) == (200, 200)
+    assert history["excluded"] == {"status incomplete": 3}
+    assert scored["fallback_games"] == 0
+    assert scored["v1_substituted"] == 200
+    assert scored["other_share"] == 0.0
+
+
+def test_a_store_with_no_split_data_raises_instead_of_a_verdict(
+    store: sqlite3.Connection,
+) -> None:
+    _seed_seasons(store)
+
+    with pytest.raises(ValueError, match="took the v1 fallback"):
+        evaluate_strength(store, PLAN)
+
+
+def test_a_primary_season_with_no_game_raises(store: sqlite3.Connection) -> None:
+    _seed_seasons(store)
+
+    with pytest.raises(ValueError, match="no final game of season 20182019"):
+        score_strength(store, StrengthRead((), {}), replace(PLAN, primary=(20172018, 20182019)))
