@@ -14,7 +14,12 @@ from pathlib import Path
 from typing import Any
 
 from hockey_model.backtest.runner import RECORDED_RUNS, BacktestReport
-from hockey_model.json_schema import packaged_schema, read_json_object, validate_json
+from hockey_model.json_schema import (
+    check_schema,
+    packaged_schema,
+    read_json_object,
+    validate_json,
+)
 from hockey_model.types import HockeyModelError
 
 BACKTEST_SCHEMA_VERSION = 1
@@ -92,8 +97,8 @@ def check_backtest_files(report_path: Path, games_path: Path) -> dict[str, Any]:
 
 def backtest_check_command(report_path: Path, games_path: Path) -> tuple[dict[str, Any], int]:
     """Run ``backtest-check``. Return the payload and the exit code."""
-    # A broken install raises here, so no caller reads it as files that a rebuild can fix.
-    packaged_schema(BACKTEST_SCHEMA_FILE)
+    # A broken install or a bad schema raises here, so no caller asks for a rebuild for it.
+    check_schema(packaged_schema(BACKTEST_SCHEMA_FILE), BACKTEST_SCHEMA_FILE)
     try:
         return check_backtest_files(report_path, games_path), 0
     except HockeyModelError as error:

@@ -184,6 +184,16 @@ def test_a_missing_schema_is_not_a_mismatch(
     assert "absent.schema.json" in capsys.readouterr().err
 
 
+def test_a_schema_that_the_validator_refuses_is_not_a_mismatch(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A rebuild cannot fix a bad schema, so the command must not ask for one."""
+    schema = {"type": "string", "format": "date-time"}
+    monkeypatch.setattr(backtest_contract, "packaged_schema", lambda _: schema)
+    assert cli.main(_files(tmp_path, json.dumps(valid_backtest()), GAMES_HEADER)) == 2
+    assert "has no checker here" in capsys.readouterr().err
+
+
 def test_the_csv_of_a_real_run_matches_the_row_counts_of_its_report(
     store: sqlite3.Connection, tmp_path: Path
 ) -> None:
