@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Frozen NHL forecast",
+  "description": "A forecast-<content_sha256>.json file. docs/design/artifact-provenance.md describes the fields.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "export_version",
+    "mode",
+    "date",
+    "as_of",
+    "created_at",
+    "level",
+    "package_version",
+    "code_revision",
+    "fit",
+    "basis",
+    "snapshot",
+    "games",
+    "left_out",
+    "limitations",
+    "content_sha256"
+  ],
+  "properties": {
+    "export_version": {"const": 1},
+    "mode": {"enum": ["archived", "strict", "restatement"]},
+    "date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "format": "date"},
+    "as_of": {"$ref": "#/$defs/instant"},
+    "created_at": {"$ref": "#/$defs/instant"},
+    "level": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1},
+    "package_version": {"type": "string"},
+    "code_revision": {"type": ["string", "null"]},
+    "fit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "fit_id",
+        "labels",
+        "artifact_id",
+        "provenance_status",
+        "fit_through_season",
+        "features",
+        "weights",
+        "created_at"
+      ],
+      "properties": {
+        "fit_id": {"type": "integer", "minimum": 1},
+        "labels": {"type": "array", "items": {"type": "string"}},
+        "artifact_id": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+        "provenance_status": {"enum": ["recorded", "legacy"]},
+        "fit_through_season": {"type": ["integer", "null"]},
+        "features": {"type": "string"},
+        "weights": {"type": "string"},
+        "created_at": {"$ref": "#/$defs/instant"}
+      }
+    },
+    "basis": {"type": "object"},
+    "snapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "sha256"],
+      "properties": {"file": {"type": "string"}, "sha256": {"$ref": "#/$defs/sha256"}}
+    },
+    "games": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["game_id", "home", "away", "start_utc", "as_of", "prediction"],
+        "properties": {
+          "game_id": {"type": "integer"},
+          "home": {"type": "string"},
+          "away": {"type": "string"},
+          "start_utc": {"$ref": "#/$defs/instant"},
+          "as_of": {"$ref": "#/$defs/instant"},
+          "prediction": {"type": "object"}
+        }
+      }
+    },
+    "left_out": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["game_id", "reason"],
+        "properties": {"game_id": {"type": "integer"}, "reason": {"type": "string"}}
+      }
+    },
+    "limitations": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+    "content_sha256": {"$ref": "#/$defs/sha256"}
+  },
+  "$defs": {
+    "instant": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}\\+00:00$"
+    },
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}
