@@ -101,6 +101,7 @@ The check runs in these places.
 `scripts/daily-prepare.sh` runs the same command on new files, before they replace the files of the day.
 It also runs it on a prepared day, and rebuilds a day whose files fail it.
 `scripts/daily-report.sh` runs it before it builds a report.
+On refused files before the first puck drop, that script skips with exit code 0, because the next hourly prepare builds them again.
 `backtest-check` exits 3 for files that do not match, and the scripts rebuild or stop on that code only.
 A crash, a broken install, a schema that the validator refuses, and a file that the system refuses to read exit 2, because a rebuild takes hours and cannot fix them.
 For the CSV, the check compares the header, the value count of each row, and the row count of each run with `runs[].games`.

@@ -293,6 +293,7 @@ It also checks that each CSV row has every column, and that the row count of eac
 It prints `schema_version` and `columns`, and it exits 3 when a file does not match.
 Any other exit code means that the check did not run.
 `scripts/publish-daily-report.sh` runs it before any release call.
+`scripts/daily-report.sh` does not build on files that fail it: before the first puck drop it skips, and after it stops.
 A release that was published before this version has a JSON file with no `schema_version`.
 [docs/design/report-contract.md](docs/design/report-contract.md) says when the version changes.
 
