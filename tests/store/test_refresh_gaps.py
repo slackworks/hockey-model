@@ -35,7 +35,12 @@ from hockey_model.store.refresh import refresh, refresh_starters
 from hockey_model.store.refresh_context import RefreshRun
 from hockey_model.store.refresh_nhl import read_boxscores
 from hockey_model.store.refresh_other import _stop_for_time
-from hockey_model.store.source_reads import abandoned_urls, last_ok_read, record_read
+from hockey_model.store.source_reads import (
+    abandoned_urls,
+    failed_since,
+    last_ok_read,
+    record_read,
+)
 
 GAME = 2025020697
 BAD_BOX = f"{BOX_URL}{GAME}/boxscore"
@@ -272,6 +277,44 @@ def test_a_boxscore_at_final_holds_back_no_backfill_step(conn: sqlite3.Connectio
     assert any("reaches OFF" in note for note in report.notes)
     assert report.backfill_complete is True
     assert not any("sample skipped" in note for note in report.notes)
+
+
+def _pending_boxscore() -> bytes:
+    """Return a boxscore at FINAL with no goalie starter, which the feed adds only at OFF."""
+    pending = json.loads(FakeClient._boxscore(GAME))
+    pending["gameState"] = "FINAL"
+    for side in pending["playerByGameStats"].values():
+        for goalie in side["goalies"]:
+            goalie.pop("starter")
+    return json.dumps(pending).encode()
+
+
+def test_a_pending_boxscore_of_an_old_game_is_a_failed_read(conn: sqlite3.Connection) -> None:
+    # A feed that stops finalising a boxscore must not hold the read clean for ever, so the
+    # read of an old game is a failed read, and two of them make a known gap.
+    client = FakeClient({BAD_BOX: _pending_boxscore()})
+    run = RefreshRun(conn, client, NOW)
+    result = read_boxscores(run, [GAME], settled=True)
+    assert result.clean is False
+    assert any("two such reads make a known gap" in note for note in run.notes)
+    assert failed_since(conn, "nhl_boxscores", BAD_BOX, NOW - timedelta(days=1)) is True
+
+
+def test_an_arrival_keeps_a_pending_boxscore_clean_under_settled(
+    conn: sqlite3.Connection,
+) -> None:
+    client = FakeClient({BAD_BOX: _pending_boxscore()})
+    run = RefreshRun(conn, client, NOW)
+    result = read_boxscores(run, [GAME], recent=[GAME], settled=True)
+    assert result.clean is True
+    assert not any("two such reads" in note for note in run.notes)
+    assert BOX_URL not in abandoned_urls(conn, "nhl_boxscores")
+
+
+def test_the_report_counts_a_pending_read(conn: sqlite3.Connection) -> None:
+    overrides: dict[str, bytes | Exception] = {BAD_BOX: _pending_boxscore()}
+    report = refresh(conn, FakeClient(overrides), now=NOW, backfill_from=date(2026, 1, 10))
+    assert report.pending >= 1
 
 
 def test_retry_failed_reads_a_boxscore_within_a_day(conn: sqlite3.Connection) -> None:

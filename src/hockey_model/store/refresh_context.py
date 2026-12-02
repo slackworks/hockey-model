@@ -89,6 +89,9 @@ class RefreshReport:
     # The season of the newest game that the event backlog read of a plain refresh tried, as
     # ``YYYYYYYY``. None means that the read did not run, so the report names no year.
     events_year: int | None = None
+    # The count of reads that found a resource not published yet. A count that stays high over
+    # many runs names a feed that stopped publishing, not a run that waited.
+    pending: int = 0
 
 
 @dataclass
@@ -126,8 +129,9 @@ class RefreshRun:
     # True once a read of an event source stopped because the event budget of a plain refresh ran
     # out. See ``RefreshReport.events_timed_out``.
     events_timed_out: bool = False
-    # The count of reads that found an event feed not published yet. A read of that kind is
-    # no failure, so a loop that counts failures compares this count before and after a unit.
+    # The count of reads that found a resource not published yet, such as an event feed or a
+    # boxscore. A read of that kind is no failure, so a loop that counts failures compares this
+    # count before and after a unit. See ``RefreshReport.pending``.
     unpublished: int = 0
     # The boxscores this refresh already read, so one game costs one request per refresh.
     boxscores_read: set[int] = field(default_factory=set)
@@ -312,4 +316,5 @@ class RefreshRun:
             self.events_timed_out,
             dict(self.events_unread),
             self.events_year,
+            self.unpublished,
         )

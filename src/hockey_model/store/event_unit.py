@@ -20,6 +20,23 @@ from hockey_model.store.source_reads import ESPN_SUMMARY
 Writer = Callable[[sqlite3.Connection, int], None]
 
 
+def pending_note(
+    run: RefreshRun, source: str, game_id: int, failure: Exception, *, settled: bool = False
+) -> str | None:
+    """Say that a resource is not published yet. Such a read never counts toward a known gap.
+
+    ``settled`` is True for a resource that ended long ago: its absence becomes a known gap after
+    two reads, so a feed that never publishes it does not hold the run for ever.
+    """
+    if not isinstance(failure, SourcePendingError):
+        return None
+    run.unpublished += 1
+    again = "the next refresh reads it again"
+    if settled:
+        again = "two such reads make a known gap"
+    return f"{source}: game {game_id}: {failure}; {again}"
+
+
 def event_unit(
     run: RefreshRun,
     source: str,
@@ -54,13 +71,7 @@ def event_unit(
 
     def not_yet(failure: Exception) -> str | None:
         """Say that a feed is not published yet. Such a read never counts toward a known gap."""
-        if isinstance(failure, SourcePendingError):
-            run.unpublished += 1
-            again = "the next refresh reads it again"
-            if settled:
-                again = "two such reads make a known gap"
-            return f"{source}: game {game_id}: {failure}; {again}"
-        return None
+        return pending_note(run, source, game_id, failure, settled=settled)
 
     # The URL of an ESPN summary names the ESPN event, so its key is the NHL game id.
     key = str(game_id) if source == ESPN_SUMMARY else None

@@ -25,6 +25,7 @@ def _report_json(report: RefreshReport) -> dict[str, object]:
         "events_timed_out": report.events_timed_out,
         "events_unread": dict(report.events_unread),
         "events_year": report.events_year,
+        "pending": report.pending,
     }
 
 
