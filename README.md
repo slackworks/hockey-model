@@ -390,7 +390,8 @@ A day with no stored game writes no file and fails.
 | `restatement` | The rows of now | Required | What the current data and the chosen fit say. It is exploratory. |
 
 `replay` needs the two files and no store.
-It exits 1 when a value differs, and it refuses a changed file, snapshot, fit, or feature basis.
+It exits 1 when a value differs. It refuses a file or snapshot that does not match its hash, a fit that does not match its `artifact_id`, and another feature basis.
+The hashes find an accidental change. They are not signatures: they do not show who wrote a file, or when.
 `artifacts` gives each saved fit one status: `current`, `stale`, `incompatible`, `invalid`, or `legacy`.
 
 A hash names the data that a fit or a forecast used.

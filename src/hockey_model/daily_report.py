@@ -237,7 +237,7 @@ def inputs_sha256(report: DailyReport) -> str:
         "level": report.level,
         "credits": _credits(report),
         "games": [_fingerprint_line(line) for line in report.lines],
-        "model": _model_json(report.model),
+        "model": _fingerprint_model(report.model),
         "training_gaps": list(report.footer_gaps),
     }
     return json_sha256(values)
@@ -253,18 +253,10 @@ def report_json(report: DailyReport) -> dict[str, Any]:
         "level": report.level,
         "games": [_line_json(line) for line in report.lines],
         "credits": _credits(report),
-        "model": _published_model_json(report.model),
+        "model": _model_json(report.model),
         "training_gaps": list(report.footer_gaps),
         "limitations": [MONEYPUCK_LEAK_NOTE],
     }
-
-
-def _published_model_json(model: ModelIdentity | None) -> dict[str, Any] | None:
-    found = _model_json(model)
-    if model is None or found is None:
-        return None
-    provenance = None if model.provenance is None else dict(model.provenance)
-    return {**found, "artifact_id": model.artifact_id, "provenance": provenance}
 
 
 def _model_json(model: ModelIdentity | None) -> dict[str, Any] | None:
@@ -275,7 +267,20 @@ def _model_json(model: ModelIdentity | None) -> dict[str, Any] | None:
         "fit_sha256": model.fit_sha256,
         "code_sha": model.code_sha,
         "version": model.version,
+        "artifact_id": model.artifact_id,
+        "provenance": None if model.provenance is None else dict(model.provenance),
     }
+
+
+# The report fields that name the saved fit. They change no number that a reader sees.
+_ARTIFACT_FIELDS = ("artifact_id", "provenance")
+
+
+def _fingerprint_model(model: ModelIdentity | None) -> dict[str, Any] | None:
+    found = _model_json(model)
+    if found is None:
+        return None
+    return {key: value for key, value in found.items() if key not in _ARTIFACT_FIELDS}
 
 
 def _cell(text: str) -> str:

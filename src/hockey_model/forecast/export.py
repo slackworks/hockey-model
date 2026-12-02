@@ -11,13 +11,14 @@ from pathlib import Path
 from typing import Any
 
 from hockey_model.backtest.report_notes import MONEYPUCK_LEAK_NOTE
-from hockey_model.forecast.files import canonical_bytes, content_sha256, write_once
+from hockey_model.forecast.files import content_sha256, write_once
 from hockey_model.forecast.predict import predict_games
 from hockey_model.forecast.snapshot import load_snapshot, take_snapshot
 from hockey_model.forecast.strict import check_strict_evidence
 from hockey_model.game_model.basis import feature_basis
 from hockey_model.json_schema import packaged_schema, validate_json
 from hockey_model.sources.nhl import GameRow
+from hockey_model.store.archive import canonical_bytes
 from hockey_model.store.fits import FitArtifact, FitRef, fit_row, load_fit
 from hockey_model.store.reads import LATEST_GAME, games_on_day
 from hockey_model.store.timestamps import iso_utc, parse_iso_utc

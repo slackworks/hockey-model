@@ -25,7 +25,8 @@ A later source correction or a later fit changed the answer for an old `as_of`.
 | `parents` | The ids of the artifacts that the fit came from: the hash of the training input hashes. |
 
 `artifact_id` is the SHA-256 of the whole saved record: the features in order, the season cutoff, the weights, the diagnostics, and the provenance.
-It holds no clock time, so two fits of the same inputs by the same code have one id.
+It holds no save time, so two fits of the same inputs and the same source reads by the same code have one id.
+A new fetch of unchanged bytes changes the source counts, so it gives a new id.
 
 `load_fit` computes the id again and refuses a row that differs.
 It also refuses a fit whose `basis` differs from the basis of the running code.
@@ -41,6 +42,7 @@ No hash is made up for data that the store did not keep.
 Each id is a hash of content that includes the parent ids.
 A cycle would need an id that is part of its own input, so a file with a cycle cannot pass the id check.
 A replay refuses a missing snapshot file and a snapshot whose hash differs.
+The hashes find an accidental change. A person who edits a file can compute them again, so authenticity and the time of issue come from the place that publishes the file.
 
 ## Snapshot
 
