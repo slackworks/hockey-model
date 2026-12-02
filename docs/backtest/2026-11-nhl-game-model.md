@@ -92,12 +92,12 @@ The log loss of each run is below.
 | Model (actual starters) | 0.6633 | 0.6911 |
 | Results-only Elo | 0.6741 | 0.7035 |
 
-1. The model minus the line is +0.0029 in 2024-25, with a 90% block-bootstrap interval (5th to 95th percentile) of -0.0032 to +0.0091.
+1. The model minus the line is +0.0029 in 2024-25, with a 95% block-bootstrap interval (2.5th to 97.5th percentile) of -0.0032 to +0.0091.
    The model is level with the line.
-2. The model minus the line is +0.0085 in 2025-26, with an interval of +0.0035 to +0.0140.
+2. The model minus the line is +0.0085 in 2025-26, with a 95% interval of +0.0035 to +0.0140.
    The model is significantly worse than the line.
 3. The blend gate fails in both seasons.
-   A logistic regression of the result on the market log-odds and the model log-odds gives the model a weight of +0.15 in 2024-25 (interval -0.51 to +0.85) and -0.43 in 2025-26 (interval -1.01 to +0.13).
+   A logistic regression of the result on the market log-odds and the model log-odds gives the model a weight of +0.15 in 2024-25 (95% interval -0.51 to +0.85) and -0.43 in 2025-26 (95% interval -1.01 to +0.13).
    The gate needs a weight above zero with an interval fully above zero.
 4. The model beats the Elo by about 0.011 to 0.012 in both seasons.
    This gain depends on the leak test of #77.

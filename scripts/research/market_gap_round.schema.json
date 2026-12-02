@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "label",
+    "last_season",
+    "reference_features",
+    "joint_features",
+    "tuning",
+    "comparisons",
+    "primary_window_features",
+    "input_coverage",
+    "goalie_row_gaps"
+  ],
+  "properties": {
+    "label": {"const": "exploratory"},
+    "last_season": {"type": "integer", "maximum": 20252026},
+    "reference_features": {"type": "array", "items": {"type": "string"}},
+    "joint_features": {"type": "array", "items": {"type": "string"}},
+    "games_csv_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "tuning": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["recency", "ratings", "goalie"],
+      "properties": {
+        "recency": {"type": "object", "required": ["half_life_games", "prior_xg", "grid"]},
+        "ratings": {"type": "object", "required": ["ridge", "half_life_days", "grid"]},
+        "goalie": {
+          "type": "object",
+          "required": ["half_life_days", "new_mean", "known_mean", "strength", "grid"]
+        }
+      }
+    },
+    "comparisons": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "window",
+          "arm",
+          "against",
+          "games",
+          "log_loss",
+          "reference_log_loss",
+          "difference",
+          "interval"
+        ],
+        "properties": {
+          "window": {"type": "string"},
+          "arm": {"type": "string"},
+          "against": {"type": "string"},
+          "games": {"type": "integer", "minimum": 1},
+          "log_loss": {"type": "number", "minimum": 0},
+          "reference_log_loss": {"type": "number", "minimum": 0},
+          "difference": {"type": "number"},
+          "interval": {
+            "oneOf": [
+              {"type": "null"},
+              {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}
+            ]
+          }
+        }
+      }
+    },
+    "primary_window_features": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["feature", "sd"],
+        "properties": {
+          "feature": {"type": "string"},
+          "sd": {"type": "number", "minimum": 0}
+        }
+      }
+    },
+    "input_coverage": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "run",
+          "season",
+          "games",
+          "team_sides_without_history",
+          "starters_missing",
+          "starters_without_history"
+        ],
+        "properties": {
+          "run": {"enum": ["actual", "guess"]},
+          "season": {"type": "integer"},
+          "games": {"type": "integer", "minimum": 1},
+          "team_sides_without_history": {"type": "integer", "minimum": 0},
+          "starters_missing": {"type": "integer", "minimum": 0},
+          "starters_without_history": {"type": "integer", "minimum": 0}
+        }
+      }
+    },
+    "goalie_row_gaps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["game_type", "final_games", "games_without_goalie_rows"],
+        "properties": {
+          "game_type": {"type": "integer"},
+          "final_games": {"type": "integer", "minimum": 1},
+          "games_without_goalie_rows": {"type": "integer", "minimum": 0}
+        }
+      }
+    }
+  }
+}

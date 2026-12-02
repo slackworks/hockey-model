@@ -145,6 +145,44 @@ The checker cannot recompute that status, because the interval lives in the othe
 `hockey-model experiments run` refuses a consumer record and names the repository that runs it.
 A result of the games shape is refused on a consumer record, and a result of the consumer shape is refused on every other cohort, so the result shape matches the kind of its record.
 
+## Market comparison (required step)
+
+Every confirmation look includes a market comparison (#38 rule 5, #78 plan step 3).
+The look is not complete until #78 holds that comparison.
+The checker does not enforce this step, because hockey-model reads no price data.
+A `promoted` record therefore says that the log loss rule passed, and it says nothing about the market.
+
+Do these steps for each look:
+
+1. Run `hockey-model experiments run <id> --games-out games.csv`.
+2. Outside this repository, match each regular season game of the file to the DraftKings moneyline, and remove the vig in proportion (the multiplicative method).
+   The line of a game is the last snapshot before puck drop, among the snapshots of the same date whose start time is within 90 minutes of the game.
+   It is not always the closing line, so report when the snapshots were taken.
+3. On the matched games, report the log loss of the line, of the candidate, and of the Elo, and the paired difference of candidate minus line.
+4. Apply the blend gate: fit `home_won ~ a + b * logit(market) + c * logit(model)`.
+   The gate passes only when the interval of `c` lies fully above zero.
+5. Record on #78 the scorer repository and commit, the vig method, the snapshot times, the matched and excluded game counts, and the result.
+
+Each interval of this comparison is a 95% interval (2.5th to 97.5th percentile).
+The bootstrap uses blocks of 16 games in start order and at least 2,000 draws.
+This is the level of the 2026-11 comparison, and it does not follow the look schedule.
+
+The owner target is to beat the market.
+The bar for a bet is the blend gate against the market that the bet trades on, which is Kalshi (phaedrus1992/sportsbettr#1420).
+The DraftKings comparison is the cross-check.
+
+### Where the scorer lives
+
+The scorer is `nhl/score_rick.py` in the own workspace of the reviewer (Vince), and it is in no repository (PR #411).
+It made the DraftKings table in [the backtest report](../backtest/2026-11-nhl-game-model.md).
+A search of phaedrus1992/sportsbettr at `f328fb0` on 2026-12-02 found no such script.
+The scorer belongs in phaedrus1992/sportsbettr, and it MUST be committed there before the first confirmation look.
+Record its path here when it is committed.
+
+The committed market study of that repository is `harness/nhl_bet_time_study.py` (#1420).
+It scores archived published reports against Kalshi quotes.
+It does not score a `--games-out` file against DraftKings.
+
 ## Power rule
 A run is inconclusive when the half-width of its interval is above the absolute `expected_effect`, even when the upper end lies below zero.
 A later look uses a smaller tail, so its interval is wider.
