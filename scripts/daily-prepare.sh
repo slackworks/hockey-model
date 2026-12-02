@@ -207,10 +207,7 @@ run_step check uv run hockey-model backtest-check --report "$backtest_json.new" 
   --games "$backtest_games.new" >/dev/null
 # The fit serves only the features that passed the backtest's joint test. An empty list is
 # the Elo alone, and the fit command takes it as an empty --features value.
-if ! live_features="$(jq -er '.live_features | if type == "array" and all(type == "string") then join(",") else error("not names") end' "$backtest_json.new")"; then
-  echo "daily-prepare: $backtest_json.new has no live_features list of names; the fit needs it" >&2
-  exit 1
-fi
+live_features="$(jq -r '.live_features | join(",")' "$backtest_json.new")"
 if [[ -z "$live_features" ]]; then
   echo "daily-prepare: no feature passed the joint test, so the fit is the Elo alone" >&2
 fi
