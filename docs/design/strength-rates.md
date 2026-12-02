@@ -37,11 +37,14 @@ A shootout goal counts nowhere.
 
 The strength totals of a game reconcile when:
 
-1. The class seconds of each team add to the stint seconds of the game.
+1. The class seconds of each team add to the playing time of the game, within `TOI_TOLERANCE_S`.
 2. The seconds of each class of one team equal the seconds of the mirror class of the other team.
 3. The class goals of each team add to the final score without the shootout goal.
 
-A game that does not reconcile feeds no rate, and the report counts it.
+The playing time is regulation, or regulation and the whole overtime when a shootout follows.
+An overtime with no shootout ends on its goal.
+A game that does not reconcile feeds no rate.
+The report counts it, and `faults` in the JSON file names it with the detail.
 
 ## Rates
 
@@ -71,10 +74,14 @@ The league rates and the class seconds per team game come from all reconciled ga
 The game takes the aggregate v1 goal rates (`aggregate_goal_rates`, the live path) for both sides, and `strength_xg` is the log of their ratio, when:
 
 - a team has fewer than `MIN_TEAM_GAMES = 10` reconciled games before the cutoff, or
-- the training seasons hold no reconciled game.
+- the training seasons hold no reconciled even-strength time.
 
 The forecast carries a note that names the reason and the team.
 The report counts the fallback games by season.
+It also counts the games where `v1` itself had no MoneyPuck values.
+
+The evaluation stops with an error when more than `MAX_FALLBACK_SHARE` of the selection games or of the primary games take the fallback.
+Without split data every difference is zero, and a zero difference would read as a negative result.
 
 ## Pre-registration
 
@@ -125,6 +132,9 @@ The hypothesis is not supported.
 - Win probabilities with `strength_xg` in place of `xg_form` are worse than the reference, and beside `xg_form` they add nothing that the interval can tell from zero.
 - `strength` chose the longest `RATE_WINDOW` of its grid, so a longer window is an open question.
 - No production feature changes, and `strength_xg` is not a candidate for a confirmation record.
+
+The playing time rule, the fallback limit, and the extra coverage counts came from the review of the code, after the first scores.
+The rule and the limit leave every number of the first run unchanged.
 
 ## Code
 
