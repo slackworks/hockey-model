@@ -162,6 +162,7 @@ def test_the_command_accepts_files_that_match(
         pytest.param("<html>", GAMES_HEADER, "cannot read the backtest report", id="not_json"),
         pytest.param("[]", GAMES_HEADER, "not a JSON object", id="not_an_object"),
         pytest.param("{}", GAMES_HEADER, "required property", id="empty_object"),
+        pytest.param("{}", GAMES_HEADER, "backtest.json does not match", id="names_file"),
         pytest.param(json.dumps(valid_backtest()), "game_id", "columns", id="bad_header"),
     ],
 )

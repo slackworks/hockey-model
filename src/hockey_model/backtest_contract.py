@@ -56,7 +56,14 @@ def check_games_header(path: Path) -> None:
 
 def check_backtest_files(report_path: Path, games_path: Path) -> dict[str, Any]:
     """Check the two backtest files of one day. Return the version and the columns that passed."""
-    check_backtest(read_json_object(report_path, "backtest-check", "backtest report"))
+    report = read_json_object(report_path, "backtest-check", "backtest report")
+    try:
+        check_backtest(report)
+    except HockeyModelError as error:
+        raise HockeyModelError(
+            f"backtest-check: {report_path} does not match the contract: {error}. "
+            "Run daily-prepare for the day again, which builds the files again"
+        ) from error
     check_games_header(games_path)
     return {"schema_version": BACKTEST_SCHEMA_VERSION, "columns": list(GAMES_CSV_COLUMNS)}
 
