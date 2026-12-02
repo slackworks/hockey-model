@@ -113,7 +113,7 @@ Role map for `player1` to `player3` (verify on the fixtures, and change the map 
 
 For each game and period:
 
-1. Shift clocks are `MM:SS` from the period start. Convert to game seconds. Compute the length from the start and the end, because `duration` can be null.
+1. Shift clocks are `MM:SS` from the period start. Convert to game seconds. Compute the length from the start and the end, because `duration` can be null. A 2019-20 chart gives an empty end clock on a row whose duration is `00:00`, and that row is a shift of no length, so its end is its start.
 2. Drop a shift with `end <= start` and add its row to the status notes.
 3. Merge the shifts of one player that overlap or touch into one interval.
 4. The boundaries are every merged start and end. Between two neighbor boundaries `a < b`, the players on the ice are the merged intervals with `start <= a` and `end >= b`.

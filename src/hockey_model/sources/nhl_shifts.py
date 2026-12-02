@@ -2,10 +2,12 @@
 
 A row with ``typeCode`` 517 is one shift of one player. A row with ``typeCode`` 505 is a goal
 event, which the play-by-play already holds, so it is not a shift. The ``duration`` of a row can
-be null, so a length always comes from the start and the end.
+be null, so a length comes from the start and the end. The 2019-20 charts give an empty end clock
+on a row whose duration is ``00:00``, and that row is a shift of no length.
 Design: docs/design/pbp-shift-dataset.md
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from hockey_model.sources.http import HttpClient
@@ -29,7 +31,7 @@ from hockey_model.team_codes import NHL_TEAM_CODES
 SOURCE = "nhl_shifts"
 SHIFTS_URL = "https://api.nhle.com/stats/rest/en/shiftcharts"
 # Change the version when a parser change can change a parsed row.
-SHIFTS_PARSER = "nhl_shifts:1"
+SHIFTS_PARSER = "nhl_shifts:2"
 SHIFT_TYPE_CODE = 517
 
 
@@ -54,6 +56,19 @@ class ShiftRows:
     rows: int
 
 
+def _end_clock(row: Mapping[str, object], start: int, where: str) -> int:
+    """Return the end clock of a shift in seconds.
+
+    The 2019-20 charts give an empty end clock on 1,129 rows of 174 games, and every one of those
+    rows gives a duration of ``00:00``. The feed states a shift of no length, so the end is the
+    start. A row that gives another duration, or none, still raises a named error.
+    """
+    end = field(SOURCE, row, "endTime", where)
+    if end == "" and row.get("duration") == "00:00":
+        return start
+    return clock_seconds(end, where)
+
+
 def _parse_shift(raw: object, game_id: int) -> ShiftRow | None:
     row = as_mapping(SOURCE, raw, "a shift chart row")
     where = f"shift chart row {row.get('id')!r} of game {game_id}"
@@ -68,7 +83,7 @@ def _parse_shift(raw: object, game_id: int) -> ShiftRow | None:
     if not 1 <= period <= MAX_PERIOD:
         raise SourceParseError(SOURCE, f"{where} period must be 1 to {MAX_PERIOD}, got {period}")
     start = clock_seconds(field(SOURCE, row, "startTime", where), where)
-    end = clock_seconds(field(SOURCE, row, "endTime", where), where)
+    end = _end_clock(row, start, where)
     number = row.get("shiftNumber")
     if number is not None:
         number = bounded_int(SOURCE, row, "shiftNumber", where)
