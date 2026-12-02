@@ -382,7 +382,8 @@ def read_boxscores(
     """Read the boxscore of each game in ``game_ids``. Each game is its own unit.
 
     The result is clean when every game that is not a known gap now has its boxscore. A game
-    in ``recent`` is an arrival, so its read is not progress.
+    that the feed has not finalised yet is not a gap, so it leaves the read clean. A game in
+    ``recent`` is an arrival, so its read is not progress.
     """
     failures = 0
     skipped = 0
@@ -412,9 +413,12 @@ def read_boxscores(
         unit, reading = _boxscore_unit(run, game_id)
         before = run.unpublished
         ok = run.attempt(BOXSCORES, url, unit, reading)
-        # A boxscore that is not finalised yet says nothing about the host, so it keeps the count.
-        failures = failures if run.unpublished > before else (0 if ok else failures + 1)
-        clean = clean and ok
+        # A boxscore that the feed has not finalised yet says nothing about the host, so it keeps
+        # the count. It is not a gap either, so it leaves the read clean and the next refresh
+        # fills it.
+        pending = run.unpublished > before
+        failures = failures if pending else (0 if ok else failures + 1)
+        clean = clean and (ok or pending)
         if ok and _after_read(run, game_id, unresolved):
             finished += 1
             progress += game_id not in recent

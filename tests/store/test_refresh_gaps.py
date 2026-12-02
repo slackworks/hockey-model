@@ -252,12 +252,26 @@ def test_a_boxscore_at_final_is_read_again_once_the_game_reaches_off(
             goalie.pop("starter")
     first = RefreshRun(conn, FakeClient({BAD_BOX: json.dumps(pending).encode()}), NOW)
     result = read_boxscores(first, [GAME])
-    assert result.clean is False
+    # The feed has not finalised the game, so the read is not a gap, and the next read fills it.
+    assert result.clean is True
     assert any(str(GAME) in note and "reaches OFF" in note for note in first.notes)
     assert BAD_BOX not in abandoned_urls(conn, "nhl_boxscores")
     client = FakeClient()
     assert read_boxscores(RefreshRun(conn, client, NOW + timedelta(hours=2)), [GAME]).clean
     assert BAD_BOX in client.urls
+
+
+def test_a_boxscore_at_final_holds_back_no_backfill_step(conn: sqlite3.Connection) -> None:
+    pending = json.loads(FakeClient._boxscore(GAME))
+    pending["gameState"] = "FINAL"
+    for side in pending["playerByGameStats"].values():
+        for goalie in side["goalies"]:
+            goalie.pop("starter")
+    overrides: dict[str, bytes | Exception] = {BAD_BOX: json.dumps(pending).encode()}
+    report = refresh(conn, FakeClient(overrides), now=NOW, backfill_from=date(2026, 1, 10))
+    assert any("reaches OFF" in note for note in report.notes)
+    assert report.backfill_complete is True
+    assert not any("sample skipped" in note for note in report.notes)
 
 
 def test_retry_failed_reads_a_boxscore_within_a_day(conn: sqlite3.Connection) -> None:
