@@ -102,7 +102,7 @@ The check runs in these places.
 It also runs it on a prepared day, and rebuilds a day whose files fail it.
 `scripts/daily-report.sh` runs it before it builds a report.
 `backtest-check` exits 3 for files that do not match, and the scripts rebuild or stop on that code only.
-A crash or a broken install exits 2, because a rebuild takes hours and cannot fix it.
+A crash, a broken install, a schema that the validator refuses, and a file that the system refuses to read exit 2, because a rebuild takes hours and cannot fix them.
 For the CSV, the check compares the header, the value count of each row, and the row count of each run with `runs[].games`.
 That finds a cut file and most pairs of files from two runs.
 It does not read the values, and two runs with equal counts pass.

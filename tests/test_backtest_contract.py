@@ -194,6 +194,18 @@ def test_a_schema_that_the_validator_refuses_is_not_a_mismatch(
     assert "has no checker here" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("name", ["backtest.json", "games.csv"])
+def test_a_file_that_the_system_refuses_to_read_is_not_a_mismatch(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    """A directory stands for a read fault, such as EACCES or EIO."""
+    args = _files(tmp_path, json.dumps(valid_backtest()), GAMES_HEADER)
+    (tmp_path / name).unlink()
+    (tmp_path / name).mkdir()
+    assert cli.main(args) == 2
+    assert name in capsys.readouterr().err
+
+
 def test_the_csv_of_a_real_run_matches_the_row_counts_of_its_report(
     store: sqlite3.Connection, tmp_path: Path
 ) -> None:

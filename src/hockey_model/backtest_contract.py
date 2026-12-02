@@ -102,5 +102,9 @@ def backtest_check_command(report_path: Path, games_path: Path) -> tuple[dict[st
     try:
         return check_backtest_files(report_path, games_path), 0
     except HockeyModelError as error:
+        cause = error.__cause__
+        # A missing file can be built again. A rebuild cannot fix a refused or failed read.
+        if isinstance(cause, OSError) and not isinstance(cause, FileNotFoundError):
+            raise
         print(f"error: {error}", file=sys.stderr)
         return {"error": str(error)}, BACKTEST_MISMATCH_EXIT
