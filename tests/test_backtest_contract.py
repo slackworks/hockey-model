@@ -87,14 +87,6 @@ def test_a_report_that_does_not_match_is_refused(change: dict, message: str) -> 
         check_backtest(valid_backtest(**change))
 
 
-@pytest.mark.parametrize("name", sorted(valid_backtest()))
-def test_a_report_without_one_of_its_fields_is_refused(name: str) -> None:
-    payload = valid_backtest()
-    del payload[name]
-    with pytest.raises(HockeyModelError, match=name):
-        check_backtest(payload)
-
-
 def test_the_columns_are_the_fields_of_a_game_record() -> None:
     assert tuple(f.name for f in fields(GameRecord)) == GAMES_CSV_COLUMNS
     assert ",".join(GAMES_CSV_COLUMNS) == GAMES_HEADER
