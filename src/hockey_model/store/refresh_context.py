@@ -152,19 +152,29 @@ class RefreshRun:
 
         The reconcile code runs under a savepoint, because the unit may be a boxscore read that
         the model uses, and a fault of the event dataset must not undo it. A store error leaves
-        the game with no status, as ``reconcile_game`` makes it. Any other fault rolls back the
-        writes of the reconcile code and removes the status of the game. Both go to the notes of
-        the report, and the next refresh reconciles the game again.
+        the game with no status, as ``reconcile_game`` makes it. A fault of the project rolls back
+        the writes of the reconcile code and removes the status of the game, and the notes name
+        both faults, so the next refresh reconciles the game again. A fault that is not a project
+        error is a bug: it rolls back in the same way and then stops the refresh, because a note
+        would hide it.
         """
         self.conn.execute("SAVEPOINT reconcile_game")
+        fault: HockeyModelError | None = None
         try:
             reconcile_game(self.conn, game_id, self.last_stamp or self.now)
         except StoreError as exc:
             self.notes.append(f"reconcile: {exc}")
-        except Exception as exc:  # noqa: BLE001 - a fault here must not undo the unit
+        except HockeyModelError as exc:
+            fault = exc
+        except Exception:
             self.conn.execute("ROLLBACK TO reconcile_game")
             forget_game(self.conn, game_id)
-            self.notes.append(f"reconcile: game {game_id}: {type(exc).__name__}: {exc}")
+            self.conn.execute("RELEASE reconcile_game")
+            raise
+        if fault is not None:
+            self.conn.execute("ROLLBACK TO reconcile_game")
+            forget_game(self.conn, game_id)
+            self.notes.append(f"reconcile: game {game_id}: {type(fault).__name__}: {fault}")
         self.conn.execute("RELEASE reconcile_game")
 
     def stop(self, note: str) -> None:

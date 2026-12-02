@@ -21,6 +21,7 @@ from hockey_model.store.refresh_context import RefreshRun
 from hockey_model.store.refresh_events import events, read_events
 from hockey_model.store.refresh_nhl import read_boxscores
 from hockey_model.store.source_reads import NHL_PBP, NHL_SHIFTS, abandoned_urls
+from hockey_model.types import HockeyModelError
 
 SCORED = 14
 
@@ -271,36 +272,71 @@ def test_a_feed_that_is_not_published_yet_never_becomes_a_known_gap(
     assert GAME in _games(conn, "pbp_events" if source == NHL_PBP else "shifts")
 
 
-@pytest.mark.parametrize("failure", [RuntimeError("bug in a check"), sqlite3.IntegrityError("dup")])
-def test_a_bug_in_the_reconcile_code_leaves_the_boxscore_read_intact(
-    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch, failure: Exception
-) -> None:
-    reconciled_game(conn)
-    revisions = conn.execute("SELECT COUNT(*) FROM boxscore_revisions").fetchone()[0]
-
-    def broken(db: sqlite3.Connection, game_id: int, now: object) -> None:
-        db.execute(
-            "INSERT INTO event_status (game_id, pbp_obs, shift_obs, status, checked_at, notes)"
-            " VALUES (?, 1, 2, 'reconciled', 'x', '[]')",
-            (GAME + 1,),
-        )
-        raise failure
-
-    monkeypatch.setattr(refresh_context, "reconcile_game", broken)
+def _edited_boxscore() -> str:
+    """Return the boxscore of the game with one more goal for each scorer, so it is new bytes."""
     body = json.loads(fixture("nhl/boxscore_2025020709.json"))
     for side in body["playerByGameStats"].values():
         for group in side.values():
             for entry in group:
                 if entry.get("goals"):
                     entry["goals"] += 1
-    later = RefreshRun(conn, FakeClient({BOX: json.dumps(body).encode()}), NOW + timedelta(days=21))
+    return json.dumps(body)
+
+
+def _broken_reconcile(db: sqlite3.Connection, fault: Exception) -> None:
+    """Write a status for another game, then raise ``fault``."""
+    db.execute(
+        "INSERT INTO event_status (game_id, pbp_obs, shift_obs, status, checked_at, notes)"
+        " VALUES (?, 1, 2, 'reconciled', 'x', '[]')",
+        (GAME + 1,),
+    )
+    raise fault
+
+
+def test_a_project_fault_in_the_reconcile_code_leaves_the_boxscore_read_intact(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reconciled_game(conn)
+    revisions = conn.execute("SELECT COUNT(*) FROM boxscore_revisions").fetchone()[0]
+    failure = HockeyModelError("the reconcile code refused the game")
+
+    def broken(db: sqlite3.Connection, game_id: int, now: object) -> None:
+        _broken_reconcile(db, failure)
+
+    monkeypatch.setattr(refresh_context, "reconcile_game", broken)
+    later = RefreshRun(
+        conn, FakeClient({BOX: _edited_boxscore().encode()}), NOW + timedelta(days=21)
+    )
     read_boxscores(later, [GAME])
     assert later.errors == []
     assert conn.execute("SELECT COUNT(*) FROM boxscore_revisions").fetchone()[0] > revisions
     assert status_rows(conn) == []
     assert status_rows(conn, GAME + 1) == []
     assert conn.execute("SELECT COUNT(*) FROM stints").fetchone() == (0,)
-    assert sum(type(failure).__name__ in note for note in later.notes) == 1
+    assert sum("HockeyModelError" in note for note in later.notes) == 1
+
+
+@pytest.mark.parametrize("failure", [RuntimeError("bug in a check"), sqlite3.IntegrityError("dup")])
+def test_a_bug_in_the_reconcile_code_stops_the_read_and_leaves_no_note(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch, failure: Exception
+) -> None:
+    """A fault that is not a project error is a bug. A note would hide it, so it stops the run."""
+    reconciled_game(conn)
+    revisions = conn.execute("SELECT COUNT(*) FROM boxscore_revisions").fetchone()[0]
+    statuses = status_rows(conn)
+
+    def broken(db: sqlite3.Connection, game_id: int, now: object) -> None:
+        _broken_reconcile(db, failure)
+
+    monkeypatch.setattr(refresh_context, "reconcile_game", broken)
+    later = RefreshRun(
+        conn, FakeClient({BOX: _edited_boxscore().encode()}), NOW + timedelta(days=21)
+    )
+    with pytest.raises(type(failure)):
+        read_boxscores(later, [GAME])
+    assert conn.execute("SELECT COUNT(*) FROM boxscore_revisions").fetchone()[0] == revisions
+    assert status_rows(conn) == statuses
+    assert not any(type(failure).__name__ in note for note in later.notes)
 
 
 def test_a_revisit_reads_its_events_as_settled(
