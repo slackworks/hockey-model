@@ -11,6 +11,7 @@ import pytest
 from forecast_support import export, rewrite, seed_forecast
 
 from hockey_model.forecast.replay import read_forecast, replay_forecast
+from hockey_model.game_model.basis import feature_basis
 from hockey_model.types import HockeyModelError
 
 
@@ -73,6 +74,23 @@ def test_a_snapshot_that_does_not_fit_is_refused(
 
     with pytest.raises(HockeyModelError, match=r"forecast file .*the snapshot"):
         replay_forecast(path)
+
+
+def test_a_snapshot_without_a_predicted_game_is_refused(
+    store: sqlite3.Connection, tmp_path: Path
+) -> None:
+    path = _exported(store, tmp_path)
+    tables = _snapshot_of(path)
+    tables["games"]["rows"] = []
+    _replace_snapshot(path, json.dumps(tables).encode())
+
+    with pytest.raises(HockeyModelError, match="does not hold the game"):
+        replay_forecast(path)
+
+
+def test_a_feature_with_no_basis_is_refused() -> None:
+    with pytest.raises(ValueError, match="no basis for the feature"):
+        feature_basis(["luck"])
 
 
 def test_a_snapshot_that_is_not_json_is_refused(store: sqlite3.Connection, tmp_path: Path) -> None:
