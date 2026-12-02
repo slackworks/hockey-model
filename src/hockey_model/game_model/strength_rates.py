@@ -21,6 +21,7 @@ from hockey_model.store.reads import RESULT_DELAY
 MIN_TEAM_GAMES = 10
 # A forecast below this has no useful log, so the winner feature raises it to this.
 MIN_GOALS = 0.1
+NO_LEAGUE = "no reconciled even-strength time in the training seasons"
 _EV, _PP, _PK = StrengthClass.EV5, StrengthClass.PP1, StrengthClass.PK1
 
 
@@ -91,20 +92,16 @@ class StrengthForecast:
         return math.log(max(self.home_goals, MIN_GOALS) / max(self.away_goals, MIN_GOALS))
 
 
-def _one_class(totals: TeamTotals) -> TeamTotals:
-    return TeamTotals(
-        {_EV: sum(totals.seconds.values())},
-        {_EV: sum(totals.goals.values())} if totals.goals else {},
-    )
-
-
 def collapse(game: StrengthGame) -> StrengthGame:
     """Return ``game`` with all play in one class: the aggregate control of the evaluation."""
-    return replace(
-        game,
-        home_totals=_one_class(game.home_totals),
-        away_totals=_one_class(game.away_totals),
+    home, away = (
+        TeamTotals(
+            {_EV: sum(totals.seconds.values())},
+            {_EV: sum(totals.goals.values())} if totals.goals else {},
+        )
+        for totals in (game.home_totals, game.away_totals)
     )
+    return replace(game, home_totals=home, away_totals=away)
 
 
 def league_baseline(games: Iterable[StrengthGame]) -> League | None:
@@ -163,8 +160,6 @@ class StrengthHistory:
         key = franchise(team)
         end = bisect_right(self._starts.get(key, []), cutoff - RESULT_DELAY)
         first = max(end - window, 0)
-        if not end:
-            return TeamSums(*(0,) * len(TeamSums._fields))
         running = self._running[key]
         found = (high - low for high, low in zip(running[end], running[first], strict=True))
         return TeamSums(end - first, *found)
@@ -226,8 +221,8 @@ def strength_forecast(
     split data are missing.
     """
     league, settings = model.league, model.settings
-    if league is None:
-        return StrengthForecast(*aggregate(), "no reconciled game in the training seasons")
+    if league is None or not league.seconds.get(_EV):
+        return StrengthForecast(*aggregate(), NO_LEAGUE)
     sums = [model.history.sums(team, cutoff, settings.window) for team in teams]
     short = [t for t, s in zip(teams, sums, strict=True) if s.games < MIN_TEAM_GAMES]
     if short:

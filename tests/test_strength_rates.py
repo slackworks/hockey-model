@@ -3,14 +3,18 @@
 from datetime import timedelta
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 from strength_support import FIRST, strength_game
 
 from hockey_model.game_model.strength_classes import StrengthClass
 from hockey_model.game_model.strength_rates import (
     MIN_TEAM_GAMES,
+    NO_LEAGUE,
     Settings,
     StrengthHistory,
     StrengthModel,
+    TeamRates,
     TeamSums,
     collapse,
     league_baseline,
@@ -18,6 +22,7 @@ from hockey_model.game_model.strength_rates import (
     strength_forecast,
     team_rates,
 )
+from hockey_model.store.reads import RESULT_DELAY
 
 SETTINGS = Settings(window=82, k_ev=2900.0, k_st=300.0)
 LATER = FIRST + timedelta(days=400)
@@ -187,7 +192,7 @@ def test_no_league_baseline_takes_the_aggregate_rates_with_a_note() -> None:
     found = strength_forecast(model, ("EDM", "LAK"), LATER, lambda: (2.0, 3.0))
 
     assert (found.home_goals, found.away_goals) == (2.0, 3.0)
-    assert found.fallback == "no reconciled game in the training seasons"
+    assert found.fallback == NO_LEAGUE
 
 
 def test_the_log_ratio_floors_a_rate_of_zero() -> None:
@@ -214,3 +219,119 @@ def test_collapse_puts_all_play_in_one_class_with_the_same_totals() -> None:
     assert collapsed.home_totals.seconds == {C.EV5: 3600}
     assert collapsed.home_totals.goals == {C.EV5: 3}
     assert collapsed.away_totals.goals == {C.EV5: 3}
+
+
+def test_a_league_with_no_even_strength_time_takes_the_aggregate_rates() -> None:
+    league = _league([strength_game(0, home_side={C.OTHER: (3600, 1)})])
+
+    found = _forecast(MIN_TEAM_GAMES, league=league)
+
+    assert found.fallback == NO_LEAGUE
+
+
+_SIDE = st.fixed_dictionaries(
+    {
+        C.EV5: st.tuples(st.integers(1, 3600), st.integers(0, 6)),
+        C.PP1: st.tuples(st.integers(0, 600), st.integers(0, 3)),
+        C.PK1: st.tuples(st.integers(0, 600), st.integers(0, 3)),
+    }
+)
+_GAMES = st.lists(st.tuples(_SIDE, st.integers(0, 4), st.booleans()), max_size=12)
+
+
+def _games(rows):
+    return [
+        strength_game(
+            day,
+            *(("EDM", "LAK") if at_home else ("LAK", "EDM")),
+            home_side=side,
+            away_goals={C.EV5: goals},
+        )
+        for day, (side, goals, at_home) in enumerate(rows)
+    ]
+
+
+@given(_GAMES, st.integers(1, 15), st.integers(0, 14))
+def test_the_window_sums_equal_a_sum_over_the_newest_games(rows, window, day) -> None:
+    games = _games(rows)
+    cutoff = FIRST + timedelta(days=day)
+
+    found = StrengthHistory(games).sums("EDM", cutoff, window)
+
+    over = [g for g in games if g.start <= cutoff - RESULT_DELAY][-window:]
+    mine = [g.home_totals if g.home == "EDM" else g.away_totals for g in over]
+    theirs = [g.away_totals if g.home == "EDM" else g.home_totals for g in over]
+    assert found.games == len(over)
+    assert found.ev_sec == sum(t.seconds.get(C.EV5, 0) for t in mine)
+    assert found.ev_gf == sum(t.goals.get(C.EV5, 0) for t in mine)
+    assert found.ev_ga == sum(t.goals.get(C.EV5, 0) for t in theirs)
+    assert found.pk_sec == sum(t.seconds.get(C.PK1, 0) for t in mine)
+    assert found.pk_ga == sum(t.goals.get(C.PP1, 0) for t in theirs)
+
+
+@given(_GAMES)
+def test_the_league_baseline_keeps_every_second(rows) -> None:
+    games = _games(rows)
+
+    league = league_baseline(games)
+
+    assert (league is None) is (not games)
+    if league is not None:
+        counted = sum(
+            sum(t.seconds.values()) for g in games for t in (g.home_totals, g.away_totals)
+        )
+        assert sum(league.seconds.values()) * 2 * len(games) == pytest.approx(counted)
+
+
+@given(_GAMES)
+def test_collapse_keeps_the_totals_and_is_idempotent(rows) -> None:
+    for game in _games(rows):
+        once = collapse(game)
+        assert collapse(once) == once
+        for before, after in (
+            (game.home_totals, once.home_totals),
+            (game.away_totals, once.away_totals),
+        ):
+            assert set(after.seconds) == {C.EV5}
+            assert sum(after.seconds.values()) == sum(before.seconds.values())
+            assert sum(after.goals.values()) == sum(before.goals.values())
+
+
+@given(
+    st.integers(0, 50),
+    st.integers(1, 100_000),
+    st.floats(0, 100_000),
+)
+def test_a_shrunk_rate_lies_between_the_team_rate_and_the_league_rate(goals, seconds, prior):
+    league = _league()
+    sums = TeamSums(1, goals, goals, seconds, goals, seconds, goals, seconds)
+
+    found = team_rates(sums, league, Settings(82, prior, prior))
+
+    for rate, base in ((found.ev_off, league.rates[C.EV5]), (found.pp_off, league.rates[C.PP1])):
+        low, high = sorted((goals / seconds, base))
+        assert low - 1e-12 <= rate <= high + 1e-12
+
+
+_RATE = st.floats(0, 0.01)
+_TEAM = st.builds(TeamRates, _RATE, _RATE, _RATE, _RATE)
+
+
+@given(_TEAM, _TEAM)
+def test_the_matched_goals_are_not_negative_and_swap_with_the_sides(first, second) -> None:
+    league = _league()
+
+    home, away = matched_goals(first, second, league)
+
+    assert home >= 0 and away >= 0
+    assert matched_goals(second, first, league) == (away, home)
+
+
+def test_two_league_average_teams_score_the_league_goals() -> None:
+    league = _league()
+    ev, pp = league.rates[C.EV5], league.rates[C.PP1]
+    average = TeamRates(ev, ev, pp, pp)
+
+    home, _ = matched_goals(average, average, league)
+
+    assert home == pytest.approx(sum(league.seconds[c] * league.rates[c] for c in league.seconds))
