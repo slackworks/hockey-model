@@ -769,3 +769,12 @@ def test_a_release_with_an_index_gives_no_warning(fakes: Path, tmp_path: Path) -
     )
     assert result.returncode == 0, result.stderr
     assert "::warning::" not in result.stderr
+
+
+def test_publish_names_a_check_that_does_not_run(fakes: Path, tmp_path: Path) -> None:
+    _write_report(tmp_path / "report")
+    result = _publish(fakes, tmp_path, FAKE_CHECK_FAIL="1")
+    assert result.returncode == 1
+    assert "did not run (exit code 2)" in result.stderr
+    assert "do not match" not in result.stderr
+    assert not any(line.startswith("gh ") for line in _calls(tmp_path))

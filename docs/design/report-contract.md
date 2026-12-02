@@ -99,6 +99,8 @@ The check runs in two places.
 `backtest` checks the report before it prints it or writes the CSV.
 `scripts/publish-daily-report.sh` runs `backtest-check` before any release call.
 `scripts/daily-prepare.sh` runs the same command on a prepared day, and rebuilds a day whose files fail it.
+`backtest-check` exits 3 for files that do not match, and the scripts rebuild or stop on that code only.
+A crash or a broken install exits 2, because a rebuild takes hours and cannot fix it.
 The check reads the CSV header only, because the same code writes the header and the rows.
 
 A release from before version 1 has a JSON file with no `schema_version`.

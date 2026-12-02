@@ -645,7 +645,7 @@ def test_prepare_stops_when_the_backtest_names_no_live_features(
     del report["live_features"]
     env["FAKE_BACKTEST_JSON"] = json.dumps(report)
     result = _run("daily-prepare.sh", env, "--date", DAY)
-    assert result.returncode == 2
+    assert result.returncode == 3
     assert "'live_features' is a required property" in result.stderr
     assert not any("hockey-model fit" in line for line in _calls(tmp_path))
     assert not (tmp_path / "store" / f"prepared-{DAY}").exists()
@@ -744,7 +744,7 @@ def test_prepare_stops_when_live_features_holds_a_value_that_is_not_a_name(
     env = _env(fakes, tmp_path, HOCKEY_MODEL_DB=str(store_path(tmp_path)))
     env["FAKE_BACKTEST_JSON"] = json.dumps(valid_backtest(live_features=[None, "rest"]))
     result = _run("daily-prepare.sh", env, "--date", DAY)
-    assert result.returncode == 2
+    assert result.returncode == 3
     assert "$.live_features" in result.stderr
     assert not any("hockey-model fit" in line for line in _calls(tmp_path))
 
@@ -756,7 +756,7 @@ def test_prepare_stops_when_live_features_is_an_object_of_names(
     env = _env(fakes, tmp_path, HOCKEY_MODEL_DB=str(store_path(tmp_path)))
     env["FAKE_BACKTEST_JSON"] = json.dumps(valid_backtest(live_features={"a": "rest"}))
     result = _run("daily-prepare.sh", env, "--date", DAY)
-    assert result.returncode == 2
+    assert result.returncode == 3
     assert "$.live_features" in result.stderr
     assert not any("hockey-model fit" in line for line in _calls(tmp_path))
 

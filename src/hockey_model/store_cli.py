@@ -11,7 +11,7 @@ from hockey_model import progress
 from hockey_model.backtest.game_records import write_game_records
 from hockey_model.backtest.runner import run_backtest
 from hockey_model.backtest.shards import actual_rows
-from hockey_model.backtest_contract import backtest_payload, check_backtest_files
+from hockey_model.backtest_contract import backtest_check_command, backtest_payload
 from hockey_model.daily_report import build_report, model_identity, report_tag, write_report
 from hockey_model.game import game_win_probability
 from hockey_model.game_day import game_day_of, game_day_window
@@ -286,7 +286,7 @@ def _backtest(args: argparse.Namespace) -> tuple[object, int]:
 
 
 def _backtest_check(args: argparse.Namespace) -> tuple[object, int]:
-    return check_backtest_files(args.report, args.games), 0
+    return backtest_check_command(args.report, args.games)
 
 
 def _experiments(args: argparse.Namespace) -> tuple[object, int]:

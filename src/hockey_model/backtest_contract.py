@@ -6,6 +6,7 @@ prices (#408). The schema file sits beside this module and ships in the wheel.
 """
 
 import csv
+import sys
 from collections.abc import Mapping
 from dataclasses import asdict
 from pathlib import Path
@@ -17,6 +18,8 @@ from hockey_model.types import HockeyModelError
 
 BACKTEST_SCHEMA_VERSION = 1
 BACKTEST_SCHEMA_FILE = "backtest_report.schema.json"
+# scripts/backtest-check.sh reads this code. A crash or a broken install keeps exit code 2.
+BACKTEST_MISMATCH_EXIT = 3
 # A literal list, so a renamed GameRecord field fails a test instead of changing the contract.
 # The README names each column, so change both together.
 GAMES_CSV_COLUMNS = ("game_id", "start", "home", "away", "run", "home_win_prob", "home_won")
@@ -56,3 +59,14 @@ def check_backtest_files(report_path: Path, games_path: Path) -> dict[str, Any]:
     check_backtest(read_json_object(report_path, "backtest-check", "backtest report"))
     check_games_header(games_path)
     return {"schema_version": BACKTEST_SCHEMA_VERSION, "columns": list(GAMES_CSV_COLUMNS)}
+
+
+def backtest_check_command(report_path: Path, games_path: Path) -> tuple[dict[str, Any], int]:
+    """Run ``backtest-check``. Return the payload and the exit code."""
+    # A broken install raises here, so no caller reads it as files that a rebuild can fix.
+    packaged_schema(BACKTEST_SCHEMA_FILE)
+    try:
+        return check_backtest_files(report_path, games_path), 0
+    except HockeyModelError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return {"error": str(error)}, BACKTEST_MISMATCH_EXIT

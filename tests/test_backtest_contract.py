@@ -9,9 +9,10 @@ from typing import Any
 
 import pytest
 from backtest.test_runner_store import PLAN, seed
+from mutation_copy import require_path
 from report_script_support import GAMES_HEADER, valid_backtest
 
-from hockey_model import cli
+from hockey_model import backtest_contract, cli
 from hockey_model.backtest.eligibility import SeasonCount
 from hockey_model.backtest.game_records import GameRecord, write_game_records
 from hockey_model.backtest.metrics import CalibrationBin
@@ -23,6 +24,7 @@ from hockey_model.backtest.runner import (
     run_backtest,
 )
 from hockey_model.backtest_contract import (
+    BACKTEST_MISMATCH_EXIT,
     BACKTEST_SCHEMA_FILE,
     BACKTEST_SCHEMA_VERSION,
     GAMES_CSV_COLUMNS,
@@ -170,7 +172,20 @@ def test_the_command_refuses_files_that_do_not_match(
     header: str,
     message: str,
 ) -> None:
-    assert cli.main(_files(tmp_path, report, header)) == 2
+    assert cli.main(_files(tmp_path, report, header)) == BACKTEST_MISMATCH_EXIT
     captured = capsys.readouterr()
     assert message in captured.err
-    assert captured.out == ""
+    assert message in json.loads(captured.out)["error"]
+
+
+def test_the_shell_helper_reads_the_exit_code_of_the_command() -> None:
+    helper = require_path(Path(__file__).resolve().parents[1] / "scripts" / "backtest-check.sh")
+    assert f"\nBACKTEST_MISMATCH={BACKTEST_MISMATCH_EXIT}\n" in helper.read_text(encoding="utf-8")
+
+
+def test_a_missing_schema_is_not_a_mismatch(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(backtest_contract, "BACKTEST_SCHEMA_FILE", "absent.schema.json")
+    assert cli.main(_files(tmp_path, json.dumps(valid_backtest()), GAMES_HEADER)) == 2
+    assert "absent.schema.json" in capsys.readouterr().err

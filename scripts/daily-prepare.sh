@@ -91,6 +91,8 @@ mkdir -p "$store_dir"
 
 # shellcheck source=scripts/run-step.sh
 source "$(dirname "$0")/run-step.sh"
+# shellcheck source=scripts/backtest-check.sh
+source "$(dirname "$0")/backtest-check.sh"
 RUN_STEP_COMMAND=daily-prepare
 
 # The cache restores a store that older code wrote. The upgrade keeps every row and writes a
@@ -159,10 +161,20 @@ backtest_games="$store_dir/backtest-games-$day.csv"
 workers="${BACKTEST_WORKERS:-4}"
 if [[ -f "$store_dir/prepared-$day" ]]; then
   why=""
-  if ! check_error="$(uv run hockey-model backtest-check --report "$backtest_json" \
-    --games "$backtest_games" 2>&1 >/dev/null)"; then
-    why="backtest-check refused the files of the day: $check_error"
-  fi
+  check_rc=0
+  check_backtest_files "$backtest_json" "$backtest_games" || check_rc=$?
+  case "$check_rc" in
+  0) ;;
+  "$BACKTEST_MISMATCH")
+    why="backtest-check refused the files of the day: $BACKTEST_ERROR"
+    ;;
+  *)
+    echo "daily-prepare: backtest-check did not run (exit code $check_rc):" \
+      "$BACKTEST_ERROR" >&2
+    echo "daily-prepare: a rebuild cannot fix this; fix that error, then run again." >&2
+    exit 1
+    ;;
+  esac
   if [[ -z "$why" && "$force" == 0 ]]; then
     echo "daily-prepare: $day is already prepared (prepared-$day and backtest-$day.json exist);" \
       "pass --force to rebuild" >&2

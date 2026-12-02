@@ -323,3 +323,15 @@ def test_force_finds_the_cache_beside_the_file_that_a_link_names(
     result = _run("daily-prepare.sh", env, "--date", DAY, "--force")
     assert result.returncode == 0, result.stderr
     assert not cache.exists()
+
+
+def test_a_check_that_does_not_run_stops_and_does_not_rebuild(fakes: Path, tmp_path: Path) -> None:
+    """A rebuild takes hours and cannot fix a broken install."""
+    _prepare_day(tmp_path)
+    env = _prepare_env(fakes, tmp_path) | {"FAKE_CHECK_FAIL": "1"}
+    result = _run("daily-prepare.sh", env, "--date", DAY, "--check-only")
+    assert result.returncode == 1, result.stderr
+    assert "did not run (exit code 2)" in result.stderr
+    assert "check boom" in result.stderr
+    assert "rebuilding" not in result.stderr
+    assert not _ran_backtest_or_fit(tmp_path)

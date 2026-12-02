@@ -79,6 +79,8 @@ source "$(dirname "$0")/valid-day.sh"
 source "$(dirname "$0")/release-exists.sh"
 # shellcheck source=scripts/release-gap.sh
 source "$(dirname "$0")/release-gap.sh"
+# shellcheck source=scripts/backtest-check.sh
+source "$(dirname "$0")/backtest-check.sh"
 if ! is_valid_day "$day"; then
   echo "publish-daily-report: --date '$day' is not a real date YYYY-MM-DD" >&2
   exit 2
@@ -102,10 +104,24 @@ if ! jq -e . "$json" >/dev/null; then
   echo "publish-daily-report: $json is not valid JSON; the report was not published" >&2
   exit 1
 fi
-if ! uv run hockey-model backtest-check --report "$backtest" --games "$backtest_games" >/dev/null; then
-  echo "publish-daily-report: the backtest files of $day do not match the published contract; the error is above. Nothing was published. Run the daily-prepare workflow with date $day and force, then run the report workflow again." >&2
+check_rc=0
+check_backtest_files "$backtest" "$backtest_games" || check_rc=$?
+case "$check_rc" in
+0) ;;
+"$BACKTEST_MISMATCH")
+  echo "$BACKTEST_ERROR" >&2
+  echo "publish-daily-report: the backtest files of $day do not match the published" \
+    "contract. Nothing was published. Run the daily-prepare workflow with date $day," \
+    "which rebuilds them, then run the report workflow again." >&2
   exit 1
-fi
+  ;;
+*)
+  echo "$BACKTEST_ERROR" >&2
+  echo "publish-daily-report: backtest-check did not run (exit code $check_rc). Nothing" \
+    "was published. Fix the error above, then run the report workflow again." >&2
+  exit 1
+  ;;
+esac
 
 tag="reports-$day"
 index="$report_dir/index-$day.json"
