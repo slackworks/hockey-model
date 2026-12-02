@@ -13,8 +13,8 @@ from hockey_model.utc import require_utc
 
 # The market that a prediction answers: one winner after overtime and the shootout.
 FULL_GAME_WINNER = "full_game_winner"
-# The inputs of every result are today's rows, not the rows that existed at `as_of`. #36 adds
-# the archived and strict modes.
+# The inputs of every result are today's rows, not the rows that existed at `as_of`. The
+# archived and strict modes are forecast files, which `hockey-model forecast` writes.
 RESTATEMENT = "restatement"
 
 
@@ -128,6 +128,8 @@ class FitInfo:
     features: tuple[str, ...]
     fit_sha256: str
     created_at: datetime
+    # The content id of the saved fit, or None for a legacy fit with no provenance.
+    artifact_id: str | None = None
 
     def __post_init__(self) -> None:
         require_utc(self.created_at, "created_at")

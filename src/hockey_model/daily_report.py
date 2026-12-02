@@ -8,11 +8,13 @@ way. A postponed game gets no prediction.
 import json
 import re
 import sqlite3
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
+from hockey_model.backtest.report_notes import MONEYPUCK_LEAK_NOTE
 from hockey_model.game import (
     GamePrediction,
     MissingInput,
@@ -28,6 +30,7 @@ from hockey_model.models import GameModel
 from hockey_model.report_interval import away_interval, interval_json, interval_notes, win_cell
 from hockey_model.report_schema import SCHEMA_VERSION, check_report
 from hockey_model.sources.nhl import GameRow
+from hockey_model.store.fits import FitArtifact
 from hockey_model.store.reads import games_on_day
 from hockey_model.store.staleness import OLD_GAP_MEASURED_SHIFT_PP, training_gaps
 from hockey_model.store.timestamps import iso_utc
@@ -53,6 +56,9 @@ class ModelIdentity:
     # The model version of ``model_version``. Every report names it, so a report with no version
     # cannot be built.
     version: str
+    # The content id and the provenance of the saved fit. Both are None for a legacy fit.
+    artifact_id: str | None = None
+    provenance: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,7 +74,23 @@ class DailyReport:
     footer_gaps: tuple[str, ...] = ()
 
 
-def model_identity(fit: LogisticFit, code_sha: str | None) -> ModelIdentity:
+def _provenance_summary(provenance: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the part of a fit provenance that a report reader needs."""
+    training = provenance["training"]
+    return {
+        "through_season": training["through_season"],
+        "trained_through": training["trained_through"],
+        "game_count": training["game_count"],
+        "inputs_sha256": training["inputs_sha256"],
+        "sources_sha256": json_sha256(provenance["sources"]),
+        "code_revision": provenance["code_revision"],
+        "package_version": provenance["package_version"],
+    }
+
+
+def model_identity(
+    fit: LogisticFit, code_sha: str | None, artifact: FitArtifact | None = None
+) -> ModelIdentity:
     """Return the identity of ``fit``. The hash covers every value that changes a prediction.
 
     The fit diagnostics describe the fit and change no prediction, so the hash leaves them out.
@@ -79,8 +101,14 @@ def model_identity(fit: LogisticFit, code_sha: str | None) -> ModelIdentity:
         "elo_weight": fit.elo_weight,
         "weights": dict(fit.weights),
     }
+    saved = None if artifact is None else artifact.provenance
     return ModelIdentity(
-        tuple(fit.features), json_sha256(values), code_sha or None, model_version(fit.features)
+        tuple(fit.features),
+        json_sha256(values),
+        code_sha or None,
+        model_version(fit.features),
+        None if artifact is None else artifact.artifact_id,
+        None if saved is None else _provenance_summary(saved),
     )
 
 
@@ -198,7 +226,8 @@ def inputs_sha256(report: DailyReport) -> str:
     the game ID, the start, the state, the skip note, both win chances, the win ranges,
     ``made_after_start``,
     ``missing`` (the goalie and injury state that the prediction used), ``degraded_inputs``, and
-    ``training``. It leaves out ``generated_at``, and the age in a stale-source note. A source
+    ``training``. It leaves out ``generated_at``, the fit artifact and its provenance, the
+    fixed ``limitations``, and the age in a stale-source note. A source
     read that changes no covered value, such as a fresh read of the same starter, does not
     change the hash.
     """
@@ -224,9 +253,18 @@ def report_json(report: DailyReport) -> dict[str, Any]:
         "level": report.level,
         "games": [_line_json(line) for line in report.lines],
         "credits": _credits(report),
-        "model": _model_json(report.model),
+        "model": _published_model_json(report.model),
         "training_gaps": list(report.footer_gaps),
+        "limitations": [MONEYPUCK_LEAK_NOTE],
     }
+
+
+def _published_model_json(model: ModelIdentity | None) -> dict[str, Any] | None:
+    found = _model_json(model)
+    if model is None or found is None:
+        return None
+    provenance = None if model.provenance is None else dict(model.provenance)
+    return {**found, "artifact_id": model.artifact_id, "provenance": provenance}
 
 
 def _model_json(model: ModelIdentity | None) -> dict[str, Any] | None:
@@ -268,6 +306,17 @@ def _notes(line: DailyLine) -> str:
     return _cell("; ".join(notes) or "none")
 
 
+def _model_line(model: ModelIdentity, features: str) -> str:
+    code = model.code_sha or "unknown"
+    saved = (
+        "legacy fit with no provenance"
+        if model.artifact_id is None or model.provenance is None
+        else f"artifact {model.artifact_id[:12]}, trained on {model.provenance['game_count']}"
+        f" games to {model.provenance['trained_through']}"
+    )
+    return f"Model: {features}; fit {model.fit_sha256[:12]}; code {code[:12]}; {saved}."
+
+
 def report_markdown(report: DailyReport) -> str:
     """Return the Markdown copy of the report, one table row per game."""
     out = [
@@ -296,9 +345,8 @@ def report_markdown(report: DailyReport) -> str:
         out.extend([note, ""])
     if report.model is not None:
         features = ", ".join(report.model.features) or "Elo only"
-        code = report.model.code_sha or "unknown"
-        out.append(f"Model: {features}; fit {report.model.fit_sha256[:12]}; code {code[:12]}.")
-        out.append("")
+        out.extend([_model_line(report.model, features), ""])
+    out.extend([MONEYPUCK_LEAK_NOTE, ""])
     credits = _credits(report)
     if credits:
         out.append("Sources: " + " ".join(credits))

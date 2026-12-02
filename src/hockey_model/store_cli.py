@@ -195,7 +195,9 @@ def _daily(args: argparse.Namespace) -> tuple[object, int]:
         artifact = load_fit(conn, _live_ref())
         report = build_report(conn, NhlGameModel(conn, artifact), day, now=now, level=args.level)
         # Actions sets GITHUB_SHA. A local run has no commit to name.
-        report = replace(report, model=model_identity(artifact.fit, os.environ.get("GITHUB_SHA")))
+        report = replace(
+            report, model=model_identity(artifact.fit, os.environ.get("GITHUB_SHA"), artifact)
+        )
     finally:
         conn.close()
     md_path, json_path = write_report(report, args.out_dir)

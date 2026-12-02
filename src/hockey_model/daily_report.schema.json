@@ -31,10 +31,34 @@
         "features": {"type": "array", "items": {"type": "string"}},
         "fit_sha256": {"$ref": "#/$defs/sha256"},
         "code_sha": {"type": ["string", "null"]},
-        "version": {"type": "string", "pattern": "^[0-9a-f]{16}$"}
+        "version": {"type": "string", "pattern": "^[0-9a-f]{16}$"},
+        "artifact_id": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+        "provenance": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": [
+            "through_season",
+            "trained_through",
+            "game_count",
+            "inputs_sha256",
+            "sources_sha256",
+            "code_revision",
+            "package_version"
+          ],
+          "properties": {
+            "through_season": {"type": "integer"},
+            "trained_through": {"type": ["string", "null"]},
+            "game_count": {"type": "integer", "minimum": 0},
+            "inputs_sha256": {"$ref": "#/$defs/sha256"},
+            "sources_sha256": {"$ref": "#/$defs/sha256"},
+            "code_revision": {"type": ["string", "null"]},
+            "package_version": {"type": "string"}
+          }
+        }
       }
     },
-    "training_gaps": {"type": "array", "items": {"type": "string"}}
+    "training_gaps": {"type": "array", "items": {"type": "string"}},
+    "limitations": {"type": "array", "items": {"type": "string"}}
   },
   "$defs": {
     "instant": {
