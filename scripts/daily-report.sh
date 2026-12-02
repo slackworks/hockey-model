@@ -144,15 +144,6 @@ if [[ ! -f "$store_dir/prepared-$day" ]]; then
   echo "daily-report: if it ran, check that it passed and that the store came back from the cache." >&2
   exit 1
 fi
-for needed in "backtest-$day.json" "backtest-games-$day.csv"; do
-  if [[ ! -f "$store_dir/$needed" ]]; then
-    echo "daily-report: prepared-$day exists but $store_dir/$needed is missing." >&2
-    echo "daily-report: run the daily-prepare workflow with date $day and --force, then run" \
-      "this again." >&2
-    exit 1
-  fi
-done
-
 # Each step logs a start line and an end line to stderr, so the log shows where time goes. A
 # failed step logs a stop line with its exit code, so the log names the step that stopped the run.
 # shellcheck source=scripts/run-step.sh
@@ -212,6 +203,30 @@ skip_if_unchanged() {
 # The upgrade keeps every row and writes a backup, so the steps below read a current store.
 start=$SECONDS
 run_step upgrade uv run hockey-model store upgrade
+
+# The publish step refuses files that fail this check, so a report built on them is lost.
+# shellcheck source=scripts/backtest-check.sh
+source "$(dirname "$0")/backtest-check.sh"
+check_rc=0
+check_backtest_files "$store_dir/backtest-$day.json" \
+  "$store_dir/backtest-games-$day.csv" || check_rc=$?
+case "$check_rc" in
+0) ;;
+"$BACKTEST_MISMATCH")
+  echo "daily-report: prepared-$day exists but backtest-check refused its files:" \
+    "$BACKTEST_ERROR" >&2
+  echo "daily-report: run the daily-prepare workflow with date $day, which builds them" \
+    "again, then run this again." >&2
+  exit 1
+  ;;
+*)
+  echo "daily-report: backtest-check did not run (exit code $check_rc):" \
+    "$BACKTEST_ERROR" >&2
+  echo "daily-report: fix that error, then run this again." >&2
+  exit 1
+  ;;
+esac
+
 run_step refresh uv run hockey-model refresh --starters-only
 run_step predict uv run hockey-model daily --date "$day" --out-dir "$out_dir"
 if ((skip_unchanged == 1)); then

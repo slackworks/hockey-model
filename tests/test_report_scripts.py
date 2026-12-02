@@ -691,7 +691,8 @@ def test_daily_run_after_the_morning_refreshes_only_the_starters(
     assert result.returncode == 0, result.stderr
     calls = _calls(tmp_path)
     assert calls[0] == "uv run hockey-model store upgrade"
-    assert calls[1] == "uv run hockey-model refresh --starters-only"
+    assert calls[1].startswith("uv run hockey-model backtest-check ")
+    assert calls[2] == "uv run hockey-model refresh --starters-only"
     assert not any(" hockey-model fit" in line or " backtest " in line for line in calls)
     assert (out / f"backtest-{DAY}.json").exists()
     assert (out / f"backtest-games-{DAY}.csv").exists()

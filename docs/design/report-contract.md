@@ -98,7 +98,9 @@ A change that raises the version MUST say so in `CHANGELOG.md`.
 The check runs in two places.
 `backtest` checks the report before it prints it or writes the CSV.
 `scripts/publish-daily-report.sh` runs `backtest-check` before any release call.
-`scripts/daily-prepare.sh` runs the same command on a prepared day, and rebuilds a day whose files fail it.
+`scripts/daily-prepare.sh` runs the same command on new files, before they replace the files of the day.
+It also runs it on a prepared day, and rebuilds a day whose files fail it.
+`scripts/daily-report.sh` runs it before it builds a report.
 `backtest-check` exits 3 for files that do not match, and the scripts rebuild or stop on that code only.
 A crash or a broken install exits 2, because a rebuild takes hours and cannot fix it.
 For the CSV, the check compares the header, the value count of each row, and the row count of each run with `runs[].games`.

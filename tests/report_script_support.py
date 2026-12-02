@@ -66,6 +66,14 @@ def valid_backtest(**fields: object) -> dict[str, object]:
     return report
 
 
+def write_backtest_files(store_dir: Path, day: str = DAY) -> None:
+    """Write the two backtest files of a day, which pass ``backtest-check``."""
+    report = json.dumps(valid_backtest())
+    (store_dir / f"backtest-{day}.json").write_text(report, encoding="utf-8")
+    csv_file = store_dir / f"backtest-games-{day}.csv"
+    csv_file.write_text(f"{GAMES_HEADER}\n", encoding="utf-8")
+
+
 def due_json(**fields: object) -> str:
     """Return one ``report-due`` payload, with every field the gate prints filled in.
 

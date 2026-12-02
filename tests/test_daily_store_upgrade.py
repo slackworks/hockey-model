@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from mutation_copy import require_path
-from report_script_support import DAY, TAG, _calls, _env, _run, store_path
+from report_script_support import DAY, TAG, _calls, _env, _run, store_path, write_backtest_files
 
 require_path(Path(__file__).resolve().parents[1] / "scripts")
 
@@ -23,8 +23,7 @@ def _prepared_day(tmp_path: Path) -> None:
     """Make the marker and the files that a morning prepare run leaves for the report."""
     store_dir = _store_file(tmp_path).parent
     (store_dir / f"prepared-{DAY}").touch()
-    (store_dir / f"backtest-{DAY}.json").write_text("{}", encoding="utf-8")
-    (store_dir / f"backtest-games-{DAY}.csv").write_text("game_id\n", encoding="utf-8")
+    write_backtest_files(store_dir)
 
 
 def test_prepare_upgrades_the_store_before_it_reads_anything(fakes: Path, tmp_path: Path) -> None:
