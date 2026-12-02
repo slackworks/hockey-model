@@ -13,6 +13,7 @@ from hockey_model.game_model.features import FEATURES, feature_name_problem
 from hockey_model.game_model.logistic import FitDiagnostics, LogisticFit
 from hockey_model.game_model.seasons import FIT_FIRST
 from hockey_model.store.db import StoreError
+from hockey_model.store.fit_identity import artifact_id_of, check_identity
 from hockey_model.store.timestamps import iso_utc, parse_iso_utc
 from hockey_model.types import HockeyModelError
 
@@ -56,6 +57,8 @@ class FitArtifact:
     starts after it was not final when the fit ran, so it cannot be in sample. A fit saved
     before this value existed has None, and the fit ran no later than ``created_at``: no game
     that starts after that moment was final, so ``created_at`` is the same bound.
+
+    ``artifact_id`` and ``provenance`` are None for a legacy fit, which was saved with neither.
     """
 
     fit_id: int
@@ -64,6 +67,8 @@ class FitArtifact:
     created_at: datetime
     labels: tuple[str, ...] = ()
     trained_through: datetime | None = None
+    artifact_id: str | None = None
+    provenance: Mapping[str, Any] | None = None
 
     def covers_game(self, season: int, start: datetime) -> bool | None:
         """Return whether the game at ``start`` of ``season`` trained this fit.
@@ -92,6 +97,9 @@ class FitRecord:
 
     ``label`` names the fit for later selection. It is written in the same transaction as the
     fit row, so a reader never sees the label without the fit that it names.
+
+    ``provenance`` is the record of ``fit_provenance``. It is saved in the same row as the
+    weights, with the ``artifact_id`` of the whole record.
     """
 
     fit: LogisticFit
@@ -100,6 +108,7 @@ class FitRecord:
     imputation: Sequence[Mapping[str, object]] = ()
     label: str | None = None
     trained_through: datetime | None = None
+    provenance: Mapping[str, Any] | None = None
 
 
 def save_fit(conn: sqlite3.Connection, record: FitRecord) -> int:
@@ -119,6 +128,9 @@ def save_fit(conn: sqlite3.Connection, record: FitRecord) -> int:
         weights["trained_through"] = iso_utc(record.trained_through)
     if fit.diagnostics is not None:
         weights["diagnostics"] = asdict(fit.diagnostics)
+    if record.provenance is not None:
+        weights["provenance"] = dict(record.provenance)
+        weights["artifact_id"] = artifact_id_of(fit.features, record.fit_through_season, weights)
     with conn:
         cursor = conn.execute(
             "INSERT INTO model_fits (fit_through_season, features, weights, created_at)"
@@ -145,6 +157,12 @@ def load_fit(conn: sqlite3.Connection, ref: FitRef) -> FitArtifact:
     default: #80 found that a research fit saved to a local store would then be served.
     """
     fit_id = ref.fit_id if ref.fit_id is not None else _fit_id_of_label(conn, ref.label or "")
+    row = fit_row(conn, fit_id)
+    return artifact_from_row(fit_id, row, _labels_of(conn, fit_id))
+
+
+def fit_row(conn: sqlite3.Connection, fit_id: int) -> tuple[int | None, str, str, str]:
+    """Return the saved columns of one fit: season, features, weights, and save time."""
     row = conn.execute(
         "SELECT fit_through_season, features, weights, created_at FROM model_fits WHERE fit_id = ?",
         (fit_id,),
@@ -155,14 +173,39 @@ def load_fit(conn: sqlite3.Connection, ref: FitRef) -> FitArtifact:
             "save the fit first with `hockey-model fit`"
         )
     through, features, weights, created_at = row
+    return (None if through is None else int(through)), features, weights, created_at
+
+
+def artifact_from_row(
+    fit_id: int, row: tuple[int | None, str, str, str], labels: tuple[str, ...] = ()
+) -> FitArtifact:
+    """Build and check the artifact of one saved row. A forecast file replays through it."""
+    through, features, weights, created_at = row
+    fit = _build_fit(features, weights)
+    stored = _checked_record(through, features, weights)
     return FitArtifact(
         fit_id,
-        _build_fit(features, weights),
-        None if through is None else int(through),
+        fit,
+        through,
         parse_iso_utc(created_at),
-        _labels_of(conn, fit_id),
+        labels,
         _trained_through(weights),
+        stored.get("artifact_id"),
+        stored.get("provenance"),
     )
+
+
+def _checked_record(through: int | None, features: str, weights: str) -> dict[str, Any]:
+    """Return the saved weights record, after the identity and basis checks."""
+    stored = json.loads(weights)
+    try:
+        check_identity(json.loads(features), through, stored)
+    except (ValueError, KeyError, TypeError) as exc:
+        raise StoreError(
+            f"load the model fit: the saved fit cannot be used ({exc}); "
+            "run `hockey-model fit` again"
+        ) from exc
+    return stored
 
 
 def _insert_label(conn: sqlite3.Connection, fit_id: int, label: str, set_at: datetime) -> None:
