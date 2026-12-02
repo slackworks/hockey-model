@@ -12,8 +12,9 @@ from market_gap_data import (
     xg_decay_values,
 )
 from market_gap_features import GoaliePrior, fit_goalie_prior, goal_log_score
-from market_gap_score import add_values, compare, walk_forward
+from market_gap_score import add_values, ordered_games, walk_forward
 
+from hockey_model.backtest.metrics import log_loss
 from hockey_model.game_model.training import TrainingRow
 
 
@@ -38,6 +39,7 @@ class RoundPlan:
 
 
 def seasons_between(rows: Sequence[TrainingRow], bounds: tuple[int, int]) -> list[int]:
+    """Return the seasons of ``rows`` from the first through the last of ``bounds``."""
     return sorted({r.game.season for r in rows if bounds[0] <= r.game.season <= bounds[1]})
 
 
@@ -52,7 +54,10 @@ def tune_recency(rows: Sequence[TrainingRow], history: Sequence[TeamGame], plan:
             values = xg_decay_values(games, history, half_life, prior)
             added = add_values(wanted, {"xg_decay": values})
             probs = walk_forward(added, added, ("xg_decay", "rest"), seasons, plan.fit_first)
-            loss = compare(probs, probs, added, seasons)["log_loss"]
+            games_scored = ordered_games(probs, added, seasons)
+            loss = log_loss(
+                [probs[g.game.game_id] for g in games_scored], [g.home_won for g in games_scored]
+            )
             grid.append({"half_life_games": half_life, "prior_xg": prior, "score": loss})
     best = min(grid, key=lambda g: g["score"])
     return {**best, "grid": grid}

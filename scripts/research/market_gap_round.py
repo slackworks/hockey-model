@@ -14,7 +14,9 @@ import json
 import sqlite3
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from statistics import pstdev
 
+from market_gap_coverage import check_inputs, goalie_row_gaps, input_coverage
 from market_gap_data import (
     goalie_values,
     load_goalie_games,
@@ -40,6 +42,7 @@ from hockey_model.game_model.logistic import sigmoid
 from hockey_model.game_model.seasons import SeasonPlan
 from hockey_model.game_model.training import TrainingRow
 from hockey_model.json_schema import validate_json
+from hockey_model.sources.nhl import GameRow
 
 SCHEMA = Path(__file__).with_name("market_gap_round.schema.json")
 REFERENCE = ("xg_form", "rest")
@@ -55,30 +58,25 @@ ARMS = {
 NEW_FEATURES = ("xg_decay", "rating_xg", "goalie_eb")
 
 
-def _tune(
-    conn: sqlite3.Connection, rows: Sequence[TrainingRow], plan: RoundPlan
-) -> tuple[dict, dict]:
-    """Return the chosen settings and the stored histories that they use."""
-    last = plan.scored[1]
-    teams = load_team_games(conn, last)
-    goalies = load_goalie_games(conn, last)
-    tuning = {
+def _tune(rows: Sequence[TrainingRow], history: Mapping[str, list], plan: RoundPlan) -> dict:
+    """Return the chosen settings. Tuning sees no row after the last tuning season."""
+    teams = [t for t in history["teams"] if t.season <= plan.tune[1]]
+    goalies = [g for g in history["goalies"] if g.season <= plan.tune[1]]
+    return {
         "recency": tune_recency(rows, teams, plan),
         "ratings": tune_ratings(rows, teams, plan),
         "goalie": tune_goalie(goalies, plan),
     }
-    return tuning, {"teams": teams, "goalies": goalies}
 
 
 def _values(
     conn: sqlite3.Connection,
-    rows: Sequence[TrainingRow],
+    games: Sequence[GameRow],
     history: Mapping[str, list],
     tuning: Mapping[str, dict],
     plan: RoundPlan,
-) -> tuple[dict, dict]:
-    """Return the new feature values of the actual run and of the guess run."""
-    games = [r.game for r in rows if plan.fit_first <= r.game.season <= plan.scored[1]]
+) -> tuple[dict, dict, list[dict]]:
+    """Return the new values of the actual run and of the guess run, and the input counts."""
     recency, ratings, goalie = tuning["recency"], tuning["ratings"], tuning["goalie"]
     decay = xg_decay_values(
         games, history["teams"], recency["half_life_games"], recency["prior_xg"]
@@ -92,14 +90,16 @@ def _values(
         "rating_xg": {game_id: r.difference for game_id, r in fitted.items()},
     }
 
-    def goalie_for(chosen: Sequence, guess: bool) -> dict[int, float]:
-        starters = starter_ids(conn, chosen, guess=guess)
-        return goalie_values(chosen, starters, history["goalies"], prior, goalie["half_life_days"])
-
-    actual = {**shared, "goalie_eb": goalie_for(games, False)}
     scored = [g for g in games if g.season >= plan.scored[0]]
-    guess = {**shared, "goalie_eb": goalie_for(scored, True)}
-    return actual, guess
+    runs, counts = {}, []
+    for run, chosen in (("actual", games), ("guess", scored)):
+        starters = starter_ids(conn, chosen, guess=run == "guess")
+        values = goalie_values(
+            chosen, starters, history["goalies"], prior, goalie["half_life_days"]
+        )
+        runs[run] = {**shared, "goalie_eb": values}
+        counts += input_coverage(run, chosen, history["teams"], history["goalies"], starters)
+    return runs["actual"], runs["guess"], counts
 
 
 def _predictions(
@@ -136,15 +136,11 @@ def _comparisons(
 
 
 def _spread(values: Mapping[str, Mapping[int, float]], ids: Sequence[int]) -> list[dict]:
-    """Return the standard deviation and the count of neutral values of each new feature."""
-    summary = []
-    for name in NEW_FEATURES:
-        seen = [values[name][game_id] for game_id in ids]
-        mean = sum(seen) / len(seen)
-        deviation = (sum((v - mean) ** 2 for v in seen) / len(seen)) ** 0.5
-        neutral = sum(1 for v in seen if v == 0.0)
-        summary.append({"feature": name, "sd": deviation, "neutral_games": neutral})
-    return summary
+    """Return the standard deviation of each new feature."""
+    return [
+        {"feature": name, "sd": pstdev([values[name][game_id] for game_id in ids])}
+        for name in NEW_FEATURES
+    ]
 
 
 def _records(
@@ -174,9 +170,13 @@ def run_round(
     plan: RoundPlan,
 ) -> tuple[dict, list[GameRecord]]:
     """Tune on the tuning seasons, then score the reference, the joint arm, and ablations."""
-    tuning, history = _tune(conn, actual, plan)
-    values, guess_values = _values(conn, actual, history, tuning, plan)
-    in_range = [r for r in actual if plan.fit_first <= r.game.season <= plan.scored[1]]
+    last = plan.scored[1]
+    history = {"teams": load_team_games(conn, last), "goalies": load_goalie_games(conn, last)}
+    check_inputs(actual, history["teams"], plan)
+    tuning = _tune(actual, history, plan)
+    in_range = [r for r in actual if plan.fit_first <= r.game.season <= last]
+    games = [r.game for r in in_range]
+    values, guess_values, counts = _values(conn, games, history, tuning, plan)
     with_actual = add_values(in_range, values)
     scored_guess = [r for r in guess if plan.scored[0] <= r.game.season <= plan.scored[1]]
     with_guess = add_values(scored_guess, guess_values)
@@ -191,6 +191,8 @@ def run_round(
         "tuning": tuning,
         "comparisons": _comparisons(probs, with_actual, plan),
         "primary_window_features": _spread(values, ids),
+        "input_coverage": counts,
+        "goalie_row_gaps": goalie_row_gaps(conn, plan.fit_first, last),
     }
     return report, _records(probs, with_actual, plan)
 
@@ -230,13 +232,19 @@ def main(argv: Sequence[str] | None = None, plan: RoundPlan | None = None) -> No
         report, records = run_round(conn, actual, guess, plan)
     finally:
         conn.close()
-    games = options.out_dir / "games.csv"
-    write_game_records(games, records)
-    report["games_csv_sha256"] = hashlib.sha256(games.read_bytes()).hexdigest()
-    check_report(report)
-    text = json.dumps(report, indent=2) + "\n"
-    (options.out_dir / "report.json").write_text(text, encoding="utf-8")
+    _write(options.out_dir, report, records)
     print(_summary(report))
+
+
+def _write(out_dir: Path, report: dict, records: Sequence[GameRecord]) -> None:
+    """Write both files, and keep the files of an earlier run when the report is not valid."""
+    partial = out_dir / "games.csv.partial"
+    write_game_records(partial, records)
+    report["games_csv_sha256"] = hashlib.sha256(partial.read_bytes()).hexdigest()
+    check_report(report)
+    partial.replace(out_dir / "games.csv")
+    text = json.dumps(report, indent=2) + "\n"
+    (out_dir / "report.json").write_text(text, encoding="utf-8")
 
 
 if __name__ == "__main__":

@@ -12,6 +12,10 @@ import numpy as np
 from scipy.optimize import minimize
 from scipy.special import gammaln
 
+# A rating fit whose gradient is above this did not finish.
+GRADIENT_LIMIT = 1.0
+_PRIOR_BOUNDS = [(-1.0, 1.0), (-1.0, 1.0), (math.log(1.0), math.log(1e5))]
+
 
 @dataclass(frozen=True, slots=True)
 class RatingRow:
@@ -63,6 +67,7 @@ class GoaliePrior:
     strength: float
 
     def mean(self, new: bool) -> float:
+        """Return the prior mean for a goalie in a first season, or for any other goalie."""
         return self.new_mean if new else self.known_mean
 
 
@@ -75,6 +80,11 @@ def decayed_share(
     """
     made = total = 0.0
     for index, (xg_for, xg_against) in enumerate(newest_first):
+        if xg_for < 0 or xg_against < 0:
+            raise ValueError(
+                f"decayed share: game {index} has negative expected goals "
+                f"({xg_for}, {xg_against}); refresh the MoneyPuck rows"
+            )
         weight = 0.5 ** (index / half_life_games)
         made += weight * xg_for
         total += weight * (xg_for + xg_against)
@@ -114,8 +124,13 @@ def fit_ratings(rows: Sequence[RatingRow], ridge: float, half_life_days: float) 
     start = np.zeros(2 + 2 * count)
     start[0] = math.log(max(float(value.mean()), 1e-6))
     found = minimize(loss, start, jac=True, method="L-BFGS-B", options={"gtol": 1e-7})
-    if not found.success:
-        raise ValueError(f"fit ratings on {len(rows)} rows: {found.message}; check the rows")
+    # L-BFGS-B also reports success when the loss stops falling, so check the gradient.
+    steepest = float(np.abs(loss(found.x)[1]).max())
+    if not found.success or steepest > GRADIENT_LIMIT:
+        raise ValueError(
+            f"fit ratings on {len(rows)} rows: {found.message}, largest gradient "
+            f"{steepest:.3g} (limit {GRADIENT_LIMIT}); check the rows"
+        )
     beta = [float(b) for b in found.x]
     return Ratings(
         beta[0],
@@ -129,6 +144,8 @@ def goal_log_score(means: Sequence[float], goals: Sequence[int]) -> float:
     """Return the mean negative Poisson log likelihood of the goals. Lower is better."""
     mean = np.asarray(means, dtype=float)
     seen = np.asarray(goals, dtype=float)
+    if not np.all(mean > 0):
+        raise ValueError("goal log score: every goal mean must be above zero; check the fit")
     return float(np.mean(mean - seen * np.log(mean) + gammaln(seen + 1.0)))
 
 
@@ -152,10 +169,16 @@ def fit_goalie_prior(seasons: Sequence[GoalieSeason]) -> GoaliePrior:
         np.array([0.0, 0.0, math.log(100.0)]),
         args=(saved, exposure, new),
         method="L-BFGS-B",
-        bounds=[(-1.0, 1.0), (-1.0, 1.0), (math.log(1.0), math.log(1e5))],
+        bounds=_PRIOR_BOUNDS,
     )
     if not found.success:
         raise ValueError(f"fit goalie prior on {len(usable)} seasons: {found.message}")
+    for value, (low, high) in zip(found.x, _PRIOR_BOUNDS, strict=True):
+        if not low + 1e-6 < value < high - 1e-6:
+            raise ValueError(
+                f"fit goalie prior on {len(usable)} seasons: a parameter ({value:.3g}) is on "
+                "a bound, so the data does not decide it; check the rows"
+            )
     return GoaliePrior(float(found.x[0]), float(found.x[1]), float(math.exp(found.x[2])))
 
 
@@ -177,12 +200,3 @@ def posterior(
         exposure += weight * xg_against
     total = exposure + strength
     return (saved + strength * prior_mean) / total, 1.0 / total
-
-
-def posterior_mean(
-    appearances: Sequence[tuple[float, int, float]],
-    prior_mean: float,
-    strength: float,
-    half_life_days: float | None,
-) -> float:
-    return posterior(appearances, prior_mean, strength, half_life_days)[0]

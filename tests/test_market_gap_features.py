@@ -76,7 +76,7 @@ def test_ratings_without_rows_are_neutral() -> None:
 
 
 def test_goalie_posterior_without_history_is_the_prior() -> None:
-    assert features.posterior_mean([], 0.05, 100.0, None) == pytest.approx(0.05)
+    assert features.posterior([], 0.05, 100.0, None)[0] == pytest.approx(0.05)
 
 
 def test_goalie_posterior_trusts_more_exposure_more() -> None:
@@ -84,15 +84,15 @@ def test_goalie_posterior_trusts_more_exposure_more() -> None:
     long = short * 50
     prior = 0.0
     observed = (3.0 - 2) / 3.0
-    near = features.posterior_mean(long, prior, 100.0, None)
-    far = features.posterior_mean(short, prior, 100.0, None)
+    near = features.posterior(long, prior, 100.0, None)[0]
+    far = features.posterior(short, prior, 100.0, None)[0]
     assert prior < far < near < observed
 
 
 def test_goalie_posterior_decays_old_games() -> None:
     old_good = [(3.0, 0, 3650.0)]
-    decayed = features.posterior_mean(old_good, 0.0, 10.0, 365.0)
-    kept = features.posterior_mean(old_good, 0.0, 10.0, None)
+    decayed = features.posterior(old_good, 0.0, 10.0, 365.0)[0]
+    kept = features.posterior(old_good, 0.0, 10.0, None)[0]
     assert 0.0 < decayed < kept
 
 

@@ -20,7 +20,6 @@ from market_gap_features import (
     decayed_share,
     fit_ratings,
     posterior,
-    posterior_mean,
 )
 
 from hockey_model.game_model.goalies import boxscore_starter, resolve_goalie
@@ -71,6 +70,11 @@ class GameRating:
 
 def _team_game(row: Sequence) -> TeamGame:
     game_id, season, start, team, xg_for, xg_against, home, away, scored, allowed, last = row
+    if franchise(team) not in (franchise(home), franchise(away)):
+        raise ValueError(
+            f"read team game {game_id}: team {team!r} is not {home!r} or {away!r}; "
+            "refresh the MoneyPuck rows"
+        )
     at_home = franchise(team) == franchise(home)
     goals, other = (scored, allowed) if at_home else (allowed, scored)
     # The score of a shootout winner holds one goal that nobody scored in play.
@@ -241,7 +245,7 @@ def goalie_values(
         rows = grouped.get(nhl_id, [])[: _known_at(starts.get(nhl_id, []), game.start)]
         new = not rows or rows[0].season >= game.season
         seen = _appearances(rows, game.start)
-        return posterior_mean(seen, prior.mean(new), prior.strength, half_life_days)
+        return posterior(seen, prior.mean(new), prior.strength, half_life_days)[0]
 
     values: dict[int, float] = {}
     for game in games:

@@ -8,6 +8,8 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 from market_gap_support import round_script, score
 from seeding import add_game, add_goalie, add_goalie_form, add_team_form, fresh_store, utc
 
@@ -153,3 +155,29 @@ def test_main_writes_a_report_and_a_csv(tmp_path: Path, capsys: pytest.CaptureFi
     assert report["games_csv_sha256"]
     assert (out / "games.csv").read_text(encoding="utf-8").startswith("game_id,")
     assert "joint" in capsys.readouterr().out
+
+
+@given(seed=st.integers(0, 10_000))
+@settings(max_examples=25, deadline=None)
+def test_the_scored_order_does_not_depend_on_the_input_order(rows: dict, seed: int) -> None:
+    actual = rows[GoalieMode.ACTUAL]
+    probs = {r.game.game_id: 0.5 for r in actual}
+    shuffled = random.Random(seed).sample(actual, len(actual))
+    expected = score.ordered_games(probs, actual, SEASONS[1:])
+    assert score.ordered_games(probs, shuffled, SEASONS[1:]) == expected
+
+
+@given(count=st.integers(0, 40), value=st.floats(-5.0, 5.0))
+@settings(max_examples=25, deadline=None)
+def test_add_values_keeps_the_rows_and_their_order(rows: dict, count: int, value: float) -> None:
+    some = rows[GoalieMode.ACTUAL][:count]
+    added = score.add_values(some, {"extra": {r.game.game_id: value for r in some}})
+    assert [r.game for r in added] == [r.game for r in some]
+    assert all(r.features.values["extra"] == value for r in added)
+
+
+def test_a_season_score_reads_no_row_of_that_season_or_later(rows: dict) -> None:
+    actual = rows[GoalieMode.ACTUAL]
+    earlier = [r for r in actual if r.game.season < SEASONS[1]]
+    full = score.walk_forward(actual, actual, NAMES, SEASONS[1:2], SEASONS[0])
+    assert score.walk_forward(earlier, actual, NAMES, SEASONS[1:2], SEASONS[0]) == full
