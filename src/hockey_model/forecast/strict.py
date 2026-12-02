@@ -10,8 +10,8 @@ from hockey_model.store.source_reads import LIVE_FEED_MAX_AGE, MONEYPUCK_MAX_AGE
 from hockey_model.store.timestamps import iso_utc
 from hockey_model.types import HockeyModelError
 
-# Each query returns a game that was over long before ``as_of`` and whose rows the store first
-# read after ``as_of``. A backfill gives this case.
+# Each query returns a game that was over long before ``as_of`` with a row that the store first
+# read after ``as_of``. A backfill gives this case, for one team or goalie of a game too.
 _BACKFILLS = {
     "final result": (
         "SELECT game_id FROM games WHERE state IN ('FINAL', 'OFF') GROUP BY game_id"
@@ -19,17 +19,20 @@ _BACKFILLS = {
     ),
     "goalie line": (
         "SELECT w.game_id FROM goalie_games w JOIN games g ON g.game_id = w.game_id"
-        " GROUP BY w.game_id HAVING MIN(w.fetched_at) > :as_of AND MIN(g.start_utc) <= :results"
+        " GROUP BY w.game_id, w.nhl_id"
+        " HAVING MIN(w.fetched_at) > :as_of AND MIN(g.start_utc) <= :results"
         " ORDER BY w.game_id LIMIT 1"
     ),
     "MoneyPuck team row": (
         "SELECT m.game_id FROM mp_team_games m JOIN games g ON g.game_id = m.game_id"
-        " GROUP BY m.game_id HAVING MIN(m.fetched_at) > :as_of AND MIN(g.start_utc) <= :moneypuck"
+        " GROUP BY m.game_id, m.team"
+        " HAVING MIN(m.fetched_at) > :as_of AND MIN(g.start_utc) <= :moneypuck"
         " ORDER BY m.game_id LIMIT 1"
     ),
     "MoneyPuck goalie row": (
         "SELECT m.game_id FROM mp_goalie_games m JOIN games g ON g.game_id = m.game_id"
-        " GROUP BY m.game_id HAVING MIN(m.fetched_at) > :as_of AND MIN(g.start_utc) <= :moneypuck"
+        " GROUP BY m.game_id, m.nhl_id"
+        " HAVING MIN(m.fetched_at) > :as_of AND MIN(g.start_utc) <= :moneypuck"
         " ORDER BY m.game_id LIMIT 1"
     ),
 }

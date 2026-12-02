@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 from forecast_support import export, seed_forecast
-from seeding import add_game, add_goalie, add_team_form, utc
+from seeding import add_game, add_goalie, add_goalie_form, add_team_form, utc
 
 from hockey_model.forecast.replay import replay_forecast
 from hockey_model.types import HockeyModelError
@@ -46,7 +46,35 @@ def _late_moneypuck(conn: sqlite3.Connection) -> None:
     add_team_form(conn, 5, "TOR", 1.0, 1.0, fetched_at=LATE)
 
 
-@pytest.mark.parametrize("add", [_late_game, _late_goalie, _late_moneypuck])
+def _late_goalie_of_one_team(conn: sqlite3.Connection) -> None:
+    add_game(conn, 5, "2026-01-01T00:00", "TOR", "BOS", fetched_at=IN_TIME)
+    add_goalie(conn, 5, "TOR", 101, "Joseph Woll", fetched_at=IN_TIME)
+    add_goalie(conn, 5, "BOS", 201, "Jeremy Swayman", fetched_at=LATE)
+
+
+def _late_moneypuck_of_one_team(conn: sqlite3.Connection) -> None:
+    add_game(conn, 5, "2026-01-01T00:00", "TOR", "BOS", fetched_at=IN_TIME)
+    add_team_form(conn, 5, "TOR", 1.0, 1.0, fetched_at=IN_TIME)
+    add_team_form(conn, 5, "BOS", 1.0, 1.0, fetched_at=LATE)
+
+
+def _late_moneypuck_of_one_goalie(conn: sqlite3.Connection) -> None:
+    add_game(conn, 5, "2026-01-01T00:00", "TOR", "BOS", fetched_at=IN_TIME)
+    add_goalie_form(conn, 5, 101, 1.0, 1, fetched_at=IN_TIME)
+    add_goalie_form(conn, 5, 201, 1.0, 1, fetched_at=LATE)
+
+
+@pytest.mark.parametrize(
+    "add",
+    [
+        _late_game,
+        _late_goalie,
+        _late_moneypuck,
+        _late_goalie_of_one_team,
+        _late_moneypuck_of_one_team,
+        _late_moneypuck_of_one_goalie,
+    ],
+)
 def test_a_backfill_after_as_of_is_refused(
     store: sqlite3.Connection, tmp_path: Path, add: Callable[[sqlite3.Connection], None]
 ) -> None:

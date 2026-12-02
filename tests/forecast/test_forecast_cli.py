@@ -70,6 +70,23 @@ def test_fit_stops_when_the_store_changes_under_it(
     conn.close()
 
 
+def test_fit_stops_when_a_newer_result_arrives_while_it_runs(
+    db: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = store_cli.fit_provenance
+
+    def provenance_then_new_game(conn: sqlite3.Connection, *args: Any, **kwargs: Any) -> Any:
+        record = real(conn, *args, **kwargs)
+        add_game(conn, 2015020003, "2015-11-05T00:00", season=SEASON)
+        conn.commit()
+        return record
+
+    monkeypatch.setattr(store_cli, "fit_provenance", provenance_then_new_game)
+
+    assert cli.main(["fit", "--features", ""]) == 2
+    assert "changed while the fit ran" in capsys.readouterr().err
+
+
 def test_forecast_replay_and_artifacts(
     db: Path, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
