@@ -97,6 +97,15 @@ def take_snapshot(
 def load_snapshot(tables: dict[str, Any]) -> sqlite3.Connection:
     """Return a store in memory that holds the rows of ``tables``. The caller closes it."""
     conn = sqlite3.connect(":memory:")
+    try:
+        _fill(conn, tables)
+    except BaseException:
+        conn.close()
+        raise
+    return conn
+
+
+def _fill(conn: sqlite3.Connection, tables: dict[str, Any]) -> None:
     conn.executescript((_STORE / "schema.sql").read_text(encoding="utf-8"))
     conn.executescript((_STORE / "views.sql").read_text(encoding="utf-8"))
     conn.execute("INSERT INTO schema_version (version) VALUES (?)", (SCHEMA_VERSION,))
@@ -104,8 +113,6 @@ def load_snapshot(tables: dict[str, Any]) -> sqlite3.Connection:
         known = [row[1] for row in conn.execute(f"PRAGMA table_info({name})")]
         columns, rows = tables[name]["columns"], tables[name]["rows"]
         if columns != known:
-            conn.close()
             raise ValueError(f"the columns of {name} are {columns}, and this code has {known}")
         marks = ",".join("?" * len(known))
         conn.executemany(f"INSERT INTO {name} VALUES ({marks})", rows)
-    return conn

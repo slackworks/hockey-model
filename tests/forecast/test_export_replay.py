@@ -210,7 +210,7 @@ def test_a_missing_or_changed_snapshot_is_refused(
     path = export(store, tmp_path)
     snapshot = path.parent / _document(path)["snapshot"]["file"]
     snapshot.write_text(snapshot.read_text().replace("3.0", "4.0", 1))
-    with pytest.raises(HockeyModelError, match="hash"):
+    with pytest.raises(HockeyModelError, match="hash of the snapshot"):
         replay_forecast(path)
 
     snapshot.unlink()

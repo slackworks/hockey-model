@@ -4,7 +4,7 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from hockey_model.game_model.basis import feature_basis
+from hockey_model.game_model.basis import running_basis
 from hockey_model.json_hash import json_sha256
 
 
@@ -31,8 +31,7 @@ def check_identity(
         raise ValueError("the record holds only one of artifact_id and provenance")
     if artifact_id_of(features, through, weights) != saved_id:
         raise ValueError("the record does not match its artifact_id, so it was changed")
-    running = json.loads(json.dumps(feature_basis(features)))
-    if provenance["basis"] != running:
+    if provenance["basis"] != running_basis(features):
         raise ValueError(
             "the feature basis of the fit differs from the basis of this code, so the fit and "
             "the code are incompatible"

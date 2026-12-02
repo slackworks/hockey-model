@@ -5,6 +5,7 @@ name and changes its source, window, or as-of rule is then refused. A formula ch
 a new ``SPEC_REVISION``, which the basis holds through the model version.
 """
 
+import json
 from collections.abc import Sequence
 from typing import Any
 
@@ -53,6 +54,11 @@ def feature_basis(features: Sequence[str]) -> dict[str, Any]:
         "result_delay_seconds": RESULT_DELAY.total_seconds(),
         "starter_window": STARTER_WINDOW,
     }
+
+
+def running_basis(features: Sequence[str]) -> dict[str, Any]:
+    """Return the basis of this code in the form that a saved record reads back."""
+    return json.loads(json.dumps(feature_basis(features)))
 
 
 def hyperparameters() -> dict[str, Any]:

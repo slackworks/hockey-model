@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from hockey_model.forecast.replay import read_forecast
-from hockey_model.game_model.basis import feature_basis
+from hockey_model.game_model.basis import running_basis
 from hockey_model.game_model.features import FEATURES
 from hockey_model.game_model.seasons import FIT_FIRST
 from hockey_model.store.db import StoreError
@@ -36,7 +36,7 @@ def _incompatibility(features: str, provenance: dict[str, Any]) -> str | None:
     unknown = [name for name in names if name not in FEATURES]
     if unknown:
         return f"this version has no feature {unknown[0]!r}"
-    if provenance["basis"] != json.loads(json.dumps(feature_basis(names))):
+    if provenance["basis"] != running_basis(names):
         return "the feature basis of the fit differs from the basis of this code"
     return None
 
