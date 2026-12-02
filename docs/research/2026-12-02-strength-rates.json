@@ -1,0 +1,294 @@
+{
+  "commit": "e465aa15da13",
+  "store": {
+    "games": {
+      "rows": 16381,
+      "newest": "2026-12-02T20:41:51.537850+00:00"
+    },
+    "observations": {
+      "rows": 57101,
+      "newest": "2026-12-02T20:47:27.522511+00:00"
+    },
+    "stints": {
+      "rows": 5208642,
+      "newest": null
+    },
+    "event_status": {
+      "rows": 16102,
+      "newest": "2026-12-02T20:44:29.573008+00:00"
+    },
+    "pbp_events": {
+      "rows": 5153072,
+      "newest": null
+    },
+    "mp_team_games": {
+      "rows": 64640,
+      "newest": "2026-12-01T21:06:53.890474+00:00"
+    }
+  },
+  "settings": {
+    "strength": {
+      "window": 82,
+      "k_ev": 116000,
+      "k_st": 12000,
+      "selection_log_score": 3.807714675394478
+    },
+    "aggregate": {
+      "window": 41,
+      "k_ev": 144000,
+      "k_st": 0.0,
+      "selection_log_score": 3.8067283346586525
+    }
+  },
+  "coverage": {
+    "20152016": {
+      "scored_games": 1321,
+      "fallback_games": 0,
+      "strength_games": 1123,
+      "excluded": {
+        "status incomplete": 198
+      }
+    },
+    "20162017": {
+      "scored_games": 1317,
+      "fallback_games": 0,
+      "strength_games": 1146,
+      "excluded": {
+        "status incomplete": 171
+      }
+    },
+    "20172018": {
+      "scored_games": 1355,
+      "fallback_games": 11,
+      "strength_games": 1150,
+      "excluded": {
+        "status incomplete": 205
+      }
+    },
+    "20182019": {
+      "scored_games": 1358,
+      "fallback_games": 0,
+      "strength_games": 1161,
+      "excluded": {
+        "status incomplete": 197
+      }
+    },
+    "20192020": {
+      "scored_games": 1212,
+      "fallback_games": 0,
+      "strength_games": 804,
+      "excluded": {
+        "status incomplete": 408
+      }
+    },
+    "20202021": {
+      "scored_games": 952,
+      "fallback_games": 0,
+      "strength_games": 457,
+      "excluded": {
+        "status incomplete": 495
+      }
+    },
+    "20212022": {
+      "scored_games": 1401,
+      "fallback_games": 24,
+      "strength_games": 890,
+      "excluded": {
+        "no event status": 1,
+        "status incomplete": 510
+      }
+    },
+    "20222023": {
+      "scored_games": 1400,
+      "fallback_games": 0,
+      "strength_games": 1121,
+      "excluded": {
+        "status incomplete": 279
+      }
+    },
+    "20232024": {
+      "scored_games": 1400,
+      "fallback_games": 0,
+      "strength_games": 1089,
+      "excluded": {
+        "status incomplete": 311
+      }
+    },
+    "20242025": {
+      "scored_games": 1398,
+      "fallback_games": 0,
+      "strength_games": 1035,
+      "excluded": {
+        "no event status": 57,
+        "status incomplete": 306
+      }
+    },
+    "20252026": {
+      "scored_games": 1394,
+      "fallback_games": 0,
+      "strength_games": 1096,
+      "excluded": {
+        "no event status": 1,
+        "status incomplete": 297
+      }
+    }
+  },
+  "goals": {
+    "all": {
+      "games": 13187,
+      "estimators": {
+        "v1": {
+          "log_score": 3.859555029847358,
+          "mean_forecast": 2.9934611251190146,
+          "mean_observed": 2.9922651095776143,
+          "coverage": 0.8806021081368014,
+          "width": 4.273337377720482
+        },
+        "strength": {
+          "log_score": 3.8477330765042463,
+          "mean_forecast": 2.9869749476282643,
+          "mean_observed": 2.9922651095776143,
+          "coverage": 0.8810571016910593,
+          "width": 4.261772958216425
+        },
+        "aggregate": {
+          "log_score": 3.8466743049252576,
+          "mean_forecast": 2.972472523484603,
+          "mean_observed": 2.9922651095776143,
+          "coverage": 0.8810950178205809,
+          "width": 4.249791461287632
+        }
+      },
+      "strength_minus_v1": {
+        "mean_difference": -0.011821953343112203,
+        "interval": [
+          -0.016832879070277237,
+          -0.007445589280603849
+        ]
+      },
+      "strength_minus_aggregate": {
+        "mean_difference": 0.001058771578988844,
+        "interval": [
+          -0.0014257066658274634,
+          0.0035650248938004143
+        ]
+      },
+      "aggregate_minus_v1": {
+        "mean_difference": -0.012880724922101046,
+        "interval": [
+          -0.01798849046729079,
+          -0.008457756339580059
+        ]
+      }
+    },
+    "primary": {
+      "games": 5592,
+      "estimators": {
+        "v1": {
+          "log_score": 3.880307844534417,
+          "mean_forecast": 3.149576739091559,
+          "mean_observed": 3.0756437768240343,
+          "coverage": 0.891541487839771,
+          "width": 4.478272532188841
+        },
+        "strength": {
+          "log_score": 3.872754032842828,
+          "mean_forecast": 3.110701294322854,
+          "mean_observed": 3.0756437768240343,
+          "coverage": 0.8876967095851216,
+          "width": 4.4090665236051505
+        },
+        "aggregate": {
+          "log_score": 3.8717773804233913,
+          "mean_forecast": 3.080215227766755,
+          "mean_observed": 3.0756437768240343,
+          "coverage": 0.8868025751072961,
+          "width": 4.382153075822604
+        }
+      },
+      "strength_minus_v1": {
+        "mean_difference": -0.007553811691588817,
+        "interval": [
+          -0.014835952070792606,
+          -0.0008488055511435097
+        ]
+      },
+      "strength_minus_aggregate": {
+        "mean_difference": 0.0009766524194370397,
+        "interval": [
+          -0.002796419586548866,
+          0.005139150611122582
+        ]
+      },
+      "aggregate_minus_v1": {
+        "mean_difference": -0.008530464111025857,
+        "interval": [
+          -0.015736199984155087,
+          -0.0020555522942275377
+        ]
+      }
+    }
+  },
+  "wins": {
+    "all": {
+      "games": 13187,
+      "reference_log_loss": 0.6685093753772103,
+      "candidates": {
+        "strength_xg,rest": {
+          "log_loss": 0.6704708627890695,
+          "mean_difference": 0.001961487411859342,
+          "interval": [
+            0.0009178804444844199,
+            0.0029904219801213236
+          ]
+        },
+        "xg_form,strength_xg,rest": {
+          "log_loss": 0.6687784395003534,
+          "mean_difference": 0.00026906412314318923,
+          "interval": [
+            -0.0003228491951929444,
+            0.000872086243316619
+          ]
+        },
+        "aggregate_xg,rest": {
+          "log_loss": 0.6696312522731932,
+          "mean_difference": 0.0011218768959830097,
+          "interval": [
+            9.381006493065719e-05,
+            0.0021083519538014394
+          ]
+        }
+      }
+    },
+    "primary": {
+      "games": 5592,
+      "reference_log_loss": 0.6680904737344657,
+      "candidates": {
+        "strength_xg,rest": {
+          "log_loss": 0.6704387495626725,
+          "mean_difference": 0.0023482758282067618,
+          "interval": [
+            0.000724463611265904,
+            0.003910024336994384
+          ]
+        },
+        "xg_form,strength_xg,rest": {
+          "log_loss": 0.6682968195922087,
+          "mean_difference": 0.00020634585774290706,
+          "interval": [
+            -0.000255842446671208,
+            0.0006318478144149969
+          ]
+        },
+        "aggregate_xg,rest": {
+          "log_loss": 0.6699606427766085,
+          "mean_difference": 0.0018701690421427573,
+          "interval": [
+            0.00017720680464171208,
+            0.0035440575638872544
+          ]
+        }
+      }
+    }
+  }
+}

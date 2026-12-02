@@ -116,6 +116,26 @@ Intervals: the 95% block bootstrap of the paired difference (`block_bootstrap_me
 A result supports the hypothesis only when the upper end of the interval is below zero in the primary reading.
 Any other result is recorded as not supported.
 
+## Result (2026-12-02)
+
+[2026-12-02-strength-rates.md](../research/2026-12-02-strength-rates.md) holds the numbers.
+The hypothesis is not supported.
+
+- Goal forecasts beat `v1` in the primary reading, but the one-class `aggregate` control beats `v1` by as much, and the split does not beat the control.
+- Win probabilities with `strength_xg` in place of `xg_form` are worse than the reference, and beside `xg_form` they add nothing that the interval can tell from zero.
+- `strength` chose the longest `RATE_WINDOW` of its grid, so a longer window is an open question.
+- No production feature changes, and `strength_xg` is not a candidate for a confirmation record.
+
+## Code
+
+- `game_model/strength_classes.py`: the classes and the totals of a game.
+- `game_model/strength_rates.py`: the league values, the shrunk rates, the matched forecast, and the fallback.
+- `store/strength_reads.py`: the totals of the reconciled games.
+- `backtest/strength_eval.py` and `backtest/strength_report.py`: the pre-registered evaluation.
+- `scripts/research/strength_rates.py`: the report. It stands in for the `hockey-model research` command of H4, which is not built.
+
+The report script copies three grouped views into temporary tables, because each read of such a view groups its whole table again.
+
 ## Tests
 
 - A hand-made stint timeline gives the hand-computed seconds and goals of each class.
