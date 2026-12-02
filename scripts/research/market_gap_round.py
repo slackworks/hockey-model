@@ -58,7 +58,7 @@ NEW_FEATURES = ("xg_decay", "rating_xg", "goalie_eb")
 def _tune(
     conn: sqlite3.Connection, rows: Sequence[TrainingRow], plan: RoundPlan
 ) -> tuple[dict, dict]:
-    """Return the chosen settings, and a function-free copy of the histories they use."""
+    """Return the chosen settings and the stored histories that they use."""
     last = plan.scored[1]
     teams = load_team_games(conn, last)
     goalies = load_goalie_games(conn, last)
