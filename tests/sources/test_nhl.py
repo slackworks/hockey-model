@@ -188,15 +188,30 @@ def test_parse_boxscore_of_a_game_at_final_waits_for_the_next_read() -> None:
     for side in payload["playerByGameStats"].values():
         for goalie in side["goalies"]:
             goalie.pop("starter")
-    with pytest.raises(SourcePendingError, match="reaches OFF"):
+    with pytest.raises(
+        SourcePendingError,
+        match=(
+            r"has no 'starter' field while the game state is 'FINAL';"
+            " the feed adds it when the game reaches OFF"
+        ),
+    ) as caught:
         parse_boxscore(payload)
+    assert caught.value.source == "nhl"
+
+
+def test_parse_boxscore_of_a_game_at_final_with_a_starter_reads_every_row() -> None:
+    payload = load(f"boxscore_{BOX_ID}.json")
+    payload["gameState"] = "FINAL"
+    rows = parse_boxscore(payload)
+    assert {g.team for g in rows.goalies} == {"EDM", "LAK"}
 
 
 def test_parse_boxscore_rejects_a_missing_starter_once_the_game_is_off() -> None:
     payload = load(f"boxscore_{BOX_ID}.json")
     payload["playerByGameStats"]["homeTeam"]["goalies"][0].pop("starter")
-    with pytest.raises(SourceParseError, match="no 'starter' field"):
+    with pytest.raises(SourceParseError, match="no 'starter' field") as caught:
         parse_boxscore(payload)
+    assert not isinstance(caught.value, SourcePendingError)
 
 
 def test_parse_boxscore_rejects_non_bool_starter() -> None:
