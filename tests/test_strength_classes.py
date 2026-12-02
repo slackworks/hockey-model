@@ -189,3 +189,12 @@ def test_class_seconds_that_do_not_mirror_do_not_reconcile() -> None:
     problem = totals_problem(home, away, (0, 0), 60)
 
     assert problem == "the class seconds of the two teams do not mirror"
+
+
+def test_two_goals_of_one_class_both_count() -> None:
+    stints = [_stint(0, 60, 5, 5)]
+
+    home, away = game_totals(stints, [GoalMark(1, 10, home=True), GoalMark(1, 40, home=True)])
+
+    assert home.goals == {StrengthClass.EV5: 2}
+    assert away.goals == {}
