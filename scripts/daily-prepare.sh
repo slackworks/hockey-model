@@ -5,9 +5,11 @@
 # Usage: daily-prepare.sh [--date YYYY-MM-DD] [--force] [--check-only] [--help]
 #   --date   Eastern game day to prepare. Default: today in Eastern time.
 #   --force  Rebuild the backtest and the fit for a day that is already prepared.
-#            Without it, a day with a prepared-DATE marker and a valid backtest-DATE.json
-#            skips both steps and exits 0 after the refresh. It also deletes the season row
-#            cache beside the store, so every season is built again.
+#            Without it, a day with a prepared-DATE marker and backtest files that pass
+#            backtest-check skips both steps and exits 0 after the refresh. Files that fail
+#            the check are built again, and a check that does not run stops the script.
+#            --force also deletes the season row cache beside the store, so every season is
+#            built again.
 #   --check-only
 #            Refresh and report whether the day needs a rebuild, then stop. Exit code 0 means
 #            the day is prepared and nothing else is needed. Exit code 4 means the caller must
@@ -176,7 +178,7 @@ if [[ -f "$store_dir/prepared-$day" ]]; then
     ;;
   esac
   if [[ -z "$why" && "$force" == 0 ]]; then
-    echo "daily-prepare: $day is already prepared (prepared-$day and backtest-$day.json exist);" \
+    echo "daily-prepare: $day is already prepared (its backtest files pass backtest-check);" \
       "pass --force to rebuild" >&2
     exit 0
   fi

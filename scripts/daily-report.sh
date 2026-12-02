@@ -20,6 +20,7 @@
 # marker. After the first puck drop the same missing marker stops the script with exit code 1
 # and writes no report. Run the daily-prepare workflow for the day, then run this script
 # again. Any failed step stops the script with its exit code, so a failed run writes no report.
+# Backtest files that fail backtest-check stop the script with exit code 1.
 #
 # Reads REPORT_BUDGET_S, a whole number of seconds. The default is set in the budget line below.
 # Each step logs its seconds to stderr. The clock has one-second resolution, so a run can pass
