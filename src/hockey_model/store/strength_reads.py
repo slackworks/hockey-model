@@ -1,8 +1,9 @@
 """Read the strength totals of the reconciled final games from the stints and events (#41).
 
 Only a game whose event status is ``reconciled`` is read. Every check that can fail also puts
-the time of a strength class in doubt. A game that is left out is counted with its reason.
-The reader makes no write. Design: docs/design/strength-rates.md
+the time of a strength class in doubt. A game that is left out is counted with its reason, and
+a reconciled game that is left out also keeps its detail, because that points to a store or
+code defect. The reader makes no write. Design: docs/design/strength-rates.md
 """
 
 import json
@@ -24,9 +25,15 @@ GAME_TYPES = (2, 3)
 # The digits of a situation code are the away goalie, the away skaters, the home skaters, and
 # the home goalie. These two codes are a penalty shot.
 PENALTY_SHOT_CODES = frozenset({"0101", "1010"})
+REGULATION_S = 3600
+# A regular season game that goes to a shootout plays the whole of its five minute overtime.
+SHOOTOUT_GAME_S = 3900
 RECONCILED = "reconciled"
 NO_STATUS = "no event status"
-NO_GOAL_PLACE = "a goal has no team or no clock time"
+NO_STINTS = "a reconciled game has no stints"
+BAD_GOAL = "a goal has no team, clock time, or situation code"
+NO_SCORE = "the final score is not usable"
+NO_OWNER = "no stint owns a goal"
 NOT_RECONCILED_TOTALS = "the strength totals do not reconcile"
 
 _Goal = tuple[int, int | None, str | None, str | None]
@@ -34,10 +41,21 @@ _Goal = tuple[int, int | None, str | None, str | None]
 
 @dataclass(frozen=True, slots=True)
 class StrengthRead:
-    """The games with usable strength totals, and a count of the others by season and reason."""
+    """The games with usable strength totals, and the others.
+
+    ``excluded`` counts them by season and reason. ``faults`` names each reconciled game that
+    was left out, with the detail.
+    """
 
     games: tuple[StrengthGame, ...]
     excluded: Mapping[tuple[int, str], int]
+    faults: tuple[tuple[int, str], ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class _Fault:
+    reason: str
+    detail: str
 
 
 def _goals(conn: sqlite3.Connection) -> dict[int, list[_Goal]]:
@@ -50,9 +68,15 @@ def _goals(conn: sqlite3.Connection) -> dict[int, list[_Goal]]:
     return found
 
 
-def _stint(row: Sequence) -> Stint:
+def _stint(game_id: int, row: Sequence) -> Stint:
     period, start, end, *players = row
-    return Stint(period, start, end, *(tuple(json.loads(ids)) for ids in players))
+    try:
+        return Stint(period, start, end, *(tuple(json.loads(ids)) for ids in players))
+    except (json.JSONDecodeError, TypeError) as exc:
+        raise ValueError(
+            f"read the stints of game {game_id}: a player list is damaged ({exc}); "
+            "run store reconcile for the game again"
+        ) from exc
 
 
 def _stints_by_game(
@@ -65,36 +89,47 @@ def _stints_by_game(
     )
     for game_id, rows in groupby(cursor, key=lambda row: row[0]):
         if game_id in wanted:
-            yield game_id, [_stint(row[1:]) for row in rows]
+            yield game_id, [_stint(game_id, row[1:]) for row in rows]
 
 
 def _marks(game: GameRow, goals: Sequence[_Goal]) -> list[GoalMark] | None:
     marks = []
     for period, second, owner, code in goals:
-        if second is None or owner not in (game.home, game.away):
+        if second is None or code is None or owner not in (game.home, game.away):
             return None
         marks.append(GoalMark(period, second, owner == game.home, code in PENALTY_SHOT_CODES))
     return marks
 
 
+def _game_seconds(game: GameRow, marks: Sequence[GoalMark]) -> int:
+    """Return the playing time of a game: an overtime that no shootout follows ends on a goal."""
+    if game.last_period == "REG":
+        return REGULATION_S
+    if game.last_period == "SO":
+        return SHOOTOUT_GAME_S
+    return max((mark.second for mark in marks), default=REGULATION_S)
+
+
 def _strength_game(
     game: GameRow, stints: list[Stint], goals: Sequence[_Goal]
-) -> StrengthGame | str:
-    """Return the totals of a game, or the reason that leaves it out."""
+) -> StrengthGame | _Fault:
+    """Return the totals of a game, or the fault that leaves it out."""
     marks = _marks(game, goals)
     if marks is None:
-        return NO_GOAL_PLACE
+        return _Fault(BAD_GOAL, "run store reconcile again")
     score = goals_in_play(
         game.home, game.away, (game.home_score, game.away_score), game.last_period
     )
     if isinstance(score, str):
-        return NOT_RECONCILED_TOTALS
+        return _Fault(NO_SCORE, score)
     try:
         home, away = game_totals(stints, marks)
-    except ValueError:
-        return NOT_RECONCILED_TOTALS
-    if totals_problem(home, away, (score[game.home], score[game.away])) is not None:
-        return NOT_RECONCILED_TOTALS
+    except ValueError as exc:
+        return _Fault(NO_OWNER, str(exc))
+    final = (score[game.home], score[game.away])
+    problem = totals_problem(home, away, final, _game_seconds(game, marks))
+    if problem is not None:
+        return _Fault(NOT_RECONCILED_TOTALS, problem)
     return StrengthGame(game.game_id, game.season, game.start, game.home, game.away, home, away)
 
 
@@ -111,16 +146,17 @@ def strength_games(conn: sqlite3.Connection) -> StrengthRead:
             continue
         excluded[(game.season, NO_STATUS if found is None else f"status {found}")] += 1
     goals = _goals(conn)
-    without_stints = set(wanted)
-    read: dict[int, StrengthGame] = {}
-    for game_id, rows in _stints_by_game(conn, wanted):
-        without_stints.remove(game_id)
-        result = _strength_game(wanted[game_id], rows, goals.get(game_id, ()))
-        if isinstance(result, str):
-            excluded[(wanted[game_id].season, result)] += 1
+    results: dict[int, StrengthGame | _Fault] = {
+        game_id: _strength_game(wanted[game_id], rows, goals.get(game_id, ()))
+        for game_id, rows in _stints_by_game(conn, wanted)
+    }
+    read: list[StrengthGame] = []
+    faults: list[tuple[int, str]] = []
+    for game_id, game in wanted.items():
+        result = results.get(game_id, _Fault(NO_STINTS, "run store reconcile again"))
+        if isinstance(result, _Fault):
+            excluded[(game.season, result.reason)] += 1
+            faults.append((game_id, f"{result.reason}: {result.detail}"))
         else:
-            read[game_id] = result
-    for game_id in without_stints:
-        excluded[(wanted[game_id].season, NOT_RECONCILED_TOTALS)] += 1
-    ordered = tuple(read[g.game_id] for g in finals if g.game_id in read)
-    return StrengthRead(ordered, dict(excluded))
+            read.append(result)
+    return StrengthRead(tuple(read), dict(excluded), tuple(faults))

@@ -10,6 +10,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
+from hockey_model.reconcile_toi import TOI_TOLERANCE_S
 from hockey_model.stints import Stint, stint_at
 
 MIN_SKATERS = 3
@@ -125,13 +126,19 @@ def game_totals(
     )
 
 
-def totals_problem(home: TeamTotals, away: TeamTotals, score: tuple[int, int]) -> str | None:
+def totals_problem(
+    home: TeamTotals, away: TeamTotals, score: tuple[int, int], length: int
+) -> str | None:
     """Return why the totals of a game do not reconcile, or None when they do.
 
     ``score`` is the home and away goals of the final score without the shootout goal.
+    ``length`` is the playing time of the game in seconds.
     """
-    if not sum(home.seconds.values()):
+    played = sum(home.seconds.values())
+    if not played:
         return "the stints hold no time"
+    if abs(played - length) > TOI_TOLERANCE_S:
+        return f"the stints hold {played} seconds, and the game played {length}"
     if {mirror(c): s for c, s in home.seconds.items()} != dict(away.seconds):
         return "the class seconds of the two teams do not mirror"
     for side, totals, final in (("home", home, score[0]), ("away", away, score[1])):

@@ -7,6 +7,7 @@ from hypothesis import strategies as st
 from hockey_model.game_model.strength_classes import (
     GoalMark,
     StrengthClass,
+    TeamTotals,
     classify,
     game_totals,
     mirror,
@@ -107,15 +108,45 @@ def test_totals_reconcile_when_the_goals_match_the_score() -> None:
     stints = [_stint(0, 60, 5, 4), _stint(60, 90, 5, 5)]
     home, away = game_totals(stints, [GoalMark(1, 30, home=True)])
 
-    assert totals_problem(home, away, (1, 0)) is None
-    assert "home goals" in str(totals_problem(home, away, (2, 0)))
-    assert "away goals" in str(totals_problem(home, away, (1, 3)))
+    assert totals_problem(home, away, (1, 0), 90) is None
+    assert "home goals" in str(totals_problem(home, away, (2, 0), 90))
+    assert "away goals" in str(totals_problem(home, away, (1, 3), 90))
 
 
 def test_totals_with_no_time_do_not_reconcile() -> None:
     home, away = game_totals([], [])
 
-    assert totals_problem(home, away, (0, 0)) == "the stints hold no time"
+    assert totals_problem(home, away, (0, 0), 3600) == "the stints hold no time"
+
+
+@pytest.mark.parametrize(("length", "reconciles"), [(3600, True), (3605, True), (3606, False)])
+def test_totals_must_hold_the_playing_time_of_the_game(length: int, reconciles: bool) -> None:
+    home, away = game_totals([_stint(0, 3600, 5, 5)], [])
+
+    assert (totals_problem(home, away, (0, 0), length) is None) is reconciles
+
+
+@given(st.integers(0, 7), st.integers(0, 7), st.integers(0, 2), st.integers(0, 2))
+def test_a_swap_of_the_sides_swaps_the_classes(home, away, home_goalies, away_goalies) -> None:
+    here = _stint(0, 1, home, away, goalies=(home_goalies, away_goalies))
+    there = _stint(0, 1, away, home, goalies=(away_goalies, home_goalies))
+
+    assert classify(there) == classify(here)[::-1]
+
+
+@given(
+    st.integers(0, 200), st.integers(0, 4), st.integers(0, 4), st.integers(0, 4), st.integers(0, 4)
+)
+def test_totals_reconcile_exactly_when_the_time_and_goals_match(
+    seconds, home_goals, away_goals, home_final, away_final
+) -> None:
+    home = TeamTotals({StrengthClass.EV5: seconds}, {StrengthClass.EV5: home_goals})
+    away = TeamTotals({StrengthClass.EV5: seconds}, {StrengthClass.EV5: away_goals})
+
+    problem = totals_problem(home, away, (home_final, away_final), seconds)
+
+    matches = seconds > 0 and (home_goals, away_goals) == (home_final, away_final)
+    assert (problem is None) is matches
 
 
 @given(
