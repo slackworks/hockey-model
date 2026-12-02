@@ -56,6 +56,16 @@ def test_a_404_before_the_season_has_a_final_game_is_a_note_and_not_an_error(
     ]
 
 
+def test_an_unpublished_file_counts_as_a_pending_read(conn: sqlite3.Connection) -> None:
+    run = moneypuck_run(conn, URL, missing(URL, 404))
+    assert run.unpublished == 1
+
+
+def test_a_failed_file_is_not_a_pending_read(conn: sqlite3.Connection) -> None:
+    run = moneypuck_run(conn, URL, missing(URL, 500))
+    assert run.unpublished == 0
+
+
 def test_an_unpublished_file_never_becomes_a_known_gap(conn: sqlite3.Connection) -> None:
     for days in range(4):
         moneypuck_run(conn, URL, missing(URL, 404), days)
