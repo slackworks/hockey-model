@@ -230,7 +230,7 @@ The cause `no single skater of the team has the name` is #386, and the refused s
 1. 167 shift charts came back as `{"data":[],"total":0}`. The store keeps the read as a `shape_error` that says "lists no shift", and a later refresh reads the game again.
 2. 2 games hold a shift chart of two other teams, and the game stays `failed`: game 2021020513 (NYI against WSH) holds a chart of STL and MIN, and game 2025020565 (NJD against BUF) holds a chart of VGK and SJS. Every foreign row names the requested game, so the parser cannot see it, and the stint builder refuses the whole game instead of dropping a row.
 
-The draft `drafts/issue-shift-chart-foreign-team.md` covers the second item.
+The second item is a fault of the feed, and it needs its own issue.
 The empty shift charts are a data gap of the source, and the coverage report counts them in the "no status" column.
 
 One game of the 2014-15 season is not skipped, and its ESPN summary has no player statement.
@@ -246,4 +246,4 @@ Its ESPN rows cannot join, so it fails `strength_toi`, and the check names the r
 
 1. The `situation` check fails 3,168 games, and the seasons 2019-20 and 2020-21 hold most of them. The rule of the design is to keep the game `incomplete` and never to invent a skater, so this report does not change it.
 2. #386 names the skaters who do not join, and 42 games fail because of them.
-3. #387 tracks the earlier narrow sample, and this report replaces its measurement.
+3. #387 asks for this wide measurement, and this report gives it. #387 and #35 close when the pull request lands.
