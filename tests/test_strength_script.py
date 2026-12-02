@@ -49,7 +49,11 @@ def _result(strength_high: float) -> dict:
             "20222023": {
                 "scored_games": 200,
                 "fallback_games": 3,
+                "fallback_no_league": 0,
+                "v1_substituted": 2,
+                "reference_imputed": 1,
                 "strength_games": 150,
+                "other_share": 0.0003,
                 "excluded": {"status incomplete": 50},
             }
         },
@@ -69,7 +73,8 @@ def test_the_report_states_the_coverage_and_the_exploratory_label() -> None:
     text = script.markdown(_result(0.001))
 
     assert "This report is exploratory." in text
-    assert "| 20222023 | 200 | 3 | 150 | status incomplete: 50 |" in text
+    row = "| 20222023 | 200 | 150 | 3 | 0 | 2 | 1 | 0.0300% | status incomplete: 50 |"
+    assert row in text
     assert "- Win probabilities, `strength_xg,rest`: not supported." in text
 
 
@@ -111,3 +116,48 @@ def test_a_setting_at_an_end_of_its_grid_is_named() -> None:
     (note,) = script.edge_notes({"strength": chosen})
 
     assert note.startswith("- `strength` chose `window` = 82, at an end of its grid.")
+
+
+@pytest.mark.parametrize("name", ["run.v2", "."])
+def test_an_out_name_that_would_write_another_file_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture, name: str
+) -> None:
+    db = tmp_path / "store.db"
+    db.touch()
+
+    code = script.main(["--db", str(db), "--out", str(tmp_path / name)])
+
+    assert code == 2
+    assert "with no suffix" in capsys.readouterr().err
+
+
+def test_the_report_writes_both_files_beside_each_other(tmp_path: Path) -> None:
+    script.write_report(_result(0.001), tmp_path / "out" / "report")
+
+    assert sorted(p.name for p in (tmp_path / "out").iterdir()) == ["report.json", "report.md"]
+
+
+def test_a_number_that_json_cannot_hold_writes_no_file(tmp_path: Path) -> None:
+    result = _result(0.001) | {"extra": float("nan")}
+
+    with pytest.raises(ValueError, match="Out of range float"):
+        script.write_report(result, tmp_path / "report")
+
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_store_of_another_schema_is_refused(store: sqlite3.Connection) -> None:
+    script.check_schema(store)
+    store.execute("UPDATE schema_version SET version = 1")
+
+    with pytest.raises(RuntimeError, match="schema version 1"):
+        script.check_schema(store)
+
+
+def test_a_folder_outside_git_gives_no_code_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+
+    with pytest.raises(RuntimeError, match="read the code commit of"):
+        script.code_commit(tmp_path)
