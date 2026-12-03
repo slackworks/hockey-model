@@ -112,19 +112,25 @@ def add_team_form(
     xg_against: float,
     *,
     attempts: tuple[int, int] = (50, 50),
+    fetched_at: datetime = FETCHED,
 ) -> None:
     """Store one MoneyPuck team-game row."""
     row = TeamGameRow(game_id, team, "2026-01-01", xg_for, xg_against, *attempts)
-    write_team_games(conn, [row], FETCHED)
+    write_team_games(conn, [row], fetched_at)
 
 
 def add_goalie_form(
-    conn: sqlite3.Connection, game_id: int, nhl_id: int, xg_against: float, goals_against: int
+    conn: sqlite3.Connection,
+    game_id: int,
+    nhl_id: int,
+    xg_against: float,
+    goals_against: int,
+    *,
+    fetched_at: datetime = FETCHED,
 ) -> None:
     """Store one MoneyPuck goalie-game row."""
-    write_goalie_games(
-        conn, [GoalieGameRow(game_id, nhl_id, "TOR", xg_against, goals_against)], FETCHED
-    )
+    row = GoalieGameRow(game_id, nhl_id, "TOR", xg_against, goals_against)
+    write_goalie_games(conn, [row], fetched_at)
 
 
 def add_starter_read(

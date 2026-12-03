@@ -11,7 +11,7 @@ Opening the store never creates, migrates, fits, or refreshes it.
 - No service. A local library is enough.
 - No price data, no blend, no bet logic.
 - No regulation, period, prop, futures, or in-play probability. Those are [outcome-contracts.md](outcome-contracts.md) (#83).
-- No strict historical replay. #36 owns artifact and snapshot versions. Until #36 lands, every result says it is a restatement.
+- No strict historical replay. Every result says it is a restatement. As-issued and strict records are forecast files ([artifact-provenance.md](artifact-provenance.md)).
 
 ## Public surface
 
@@ -61,11 +61,11 @@ Every time is a UTC-aware `datetime`. A naive `datetime` argument raises `ValueE
 | --- | --- |
 | `prediction` | the `GamePrediction` of `game_win_probability` |
 | `game` | the `GameInfo` |
-| `fit` | `FitInfo`: `fit_id`, `labels`, `fit_through_season`, `features`, `fit_sha256` (the same hash as the daily report), `created_at` |
+| `fit` | `FitInfo`: `fit_id`, `labels`, `fit_through_season`, `features`, `fit_sha256` (the same hash as the daily report), `created_at`, `artifact_id` (None for a legacy fit) |
 | `as_of` | the argument |
 | `made_after_start` | copied from `prediction` |
 | `outcome` | the constant `"full_game_winner"`: the winner after overtime and the shootout |
-| `reconstruction` | `"restatement"`: the inputs are today's rows, not the rows that existed at `as_of`. #36 adds `"archived"` and `"strict"`. |
+| `reconstruction` | `"restatement"`: the inputs are today's rows, not the rows that existed at `as_of`. |
 | `store` | `StoreInfo`: path, schema version, newest `fetched_at` of each source table |
 | `package_version` | `importlib.metadata.version("hockey-model")` |
 
@@ -132,4 +132,4 @@ New `tests/test_consumer.py`, on the seeded store:
 
 - One open read transaction for the life of the object, so a slate never mixes two store states. `refresh_snapshot` is explicit.
 - Fit labels in a new table, not a column on `model_fits`, so a label can move to a new fit and keep its history.
-- `reconstruction` is always `"restatement"` until #36, so no consumer can read a result as a strict replay.
+- `reconstruction` is always `"restatement"`, so no consumer can read a result as a strict replay.

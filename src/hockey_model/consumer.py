@@ -352,4 +352,5 @@ def _fit_info(artifact: FitArtifact) -> FitInfo:
         identity.features,
         identity.fit_sha256,
         artifact.created_at,
+        artifact.artifact_id,
     )
