@@ -471,7 +471,7 @@ pytest and hypothesis for tests.
   7. `live_features` is `tested_features` when `success`, else `()`, which means the Elo alone ships.
   8. Add `MONEYPUCK_LEAK_NOTE` to `notes` and `MONEYPUCK_CREDIT` to `credits` when a tested feature uses MoneyPuck.
   9. Return one `GameRecord` per scored game for each of the runs `elo`, `model_actual`, and `model_guess`.
-- CLI: `hockey-model backtest [--games-out PATH]` prints `BacktestReport` as JSON and exits 0 whether or not `success` is true. With `--games-out`, it also writes the game records. The file has no price data.
+- CLI: `hockey-model backtest [--games-out PATH]` prints `BacktestReport` as JSON and exits 0 whether or not `success` is true. Since #290 the JSON also has `schema_version`; see `docs/design/report-contract.md`. With `--games-out`, it also writes the game records. The file has no price data.
 
 - [ ] **Step 1: Write the failing tests** on a small synthetic store (a few teams, seasons shortened by monkeypatching the season constants):
   - `test_backtest_features_see_no_own_result`: spy on `build_features`. For each game, `as_of == game.start`, and the `EloBook` passed in has the same ratings as a replay of the earlier games only.

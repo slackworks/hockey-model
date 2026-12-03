@@ -20,6 +20,8 @@
 # marker. After the first puck drop the same missing marker stops the script with exit code 1
 # and writes no report. Run the daily-prepare workflow for the day, then run this script
 # again. Any failed step stops the script with its exit code, so a failed run writes no report.
+# Backtest files that fail backtest-check are treated as a missing marker: skip before the
+# first puck drop, and exit code 1 after it. A check that does not run exits 1 at any time.
 #
 # Reads REPORT_BUDGET_S, a whole number of seconds. The default is set in the budget line below.
 # Each step logs its seconds to stderr. The clock has one-second resolution, so a run can pass
@@ -106,10 +108,11 @@ store_dir="$(dirname "$HOCKEY_MODEL_DB")"
 mkdir -p "$out_dir"
 # A marker or a report from an earlier run in this directory must not stand for this run.
 rm -f "$out_dir/complete" "$out_dir/report-$day.json"
-if [[ ! -f "$store_dir/prepared-$day" ]]; then
-  # The prepare runs every hour. A run before the first puck drop finds no marker when the
-  # prepare has not finished, and the next hour can still make it, so that run skips. After the
-  # first puck drop the same missing marker still fails below.
+# The prepare runs every hour. Before the first puck drop it can still fix a missing marker
+# or refused backtest files, so the run exits 0 here. After the puck drop the function
+# returns, and the caller fails. $1 says what is wrong.
+skip_before_puck_drop() {
+  local due_json outside notice
   due_json="$(env -u GH_TOKEN uv run hockey-model report-due --date "$day")" || {
     echo "daily-report: report-due failed while checking the puck drop; its error is above" >&2
     exit 1
@@ -131,7 +134,7 @@ if [[ ! -f "$store_dir/prepared-$day" ]]; then
     exit 1
   fi
   if [[ "$(jq -r '.puck_drop_passed' <<<"$due_json")" == "false" ]]; then
-    notice="daily-report: no preparation for $day yet, and the first puck drop is still ahead."
+    notice="daily-report: $1, and the first puck drop is still ahead."
     notice+=" This run skips; the next hourly prepare can still finish it."
     echo "::notice::$notice" >&2
     if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
@@ -139,19 +142,15 @@ if [[ ! -f "$store_dir/prepared-$day" ]]; then
     fi
     exit 0
   fi
+}
+
+if [[ ! -f "$store_dir/prepared-$day" ]]; then
+  skip_before_puck_drop "no preparation for $day yet"
   echo "daily-report: no preparation for $day in $store_dir." >&2
   echo "daily-report: run the daily-prepare workflow with date $day, then run this again." >&2
   echo "daily-report: if it ran, check that it passed and that the store came back from the cache." >&2
   exit 1
 fi
-for needed in "backtest-$day.json" "backtest-games-$day.csv"; do
-  if [[ ! -f "$store_dir/$needed" ]]; then
-    echo "daily-report: prepared-$day exists but $store_dir/$needed is missing." >&2
-    echo "daily-report: run the daily-prepare workflow with date $day and --force, then run" \
-      "this again." >&2
-    exit 1
-  fi
-done
 
 # Each step logs a start line and an end line to stderr, so the log shows where time goes. A
 # failed step logs a stop line with its exit code, so the log names the step that stopped the run.
@@ -212,6 +211,31 @@ skip_if_unchanged() {
 # The upgrade keeps every row and writes a backup, so the steps below read a current store.
 start=$SECONDS
 run_step upgrade uv run hockey-model store upgrade
+
+# The publish step refuses files that fail this check, so a report built on them is lost.
+# shellcheck source=scripts/backtest-check.sh
+source "$(dirname "$0")/backtest-check.sh"
+check_rc=0
+check_backtest_files "$store_dir/backtest-$day.json" \
+  "$store_dir/backtest-games-$day.csv" || check_rc=$?
+case "$check_rc" in
+0) ;;
+"$BACKTEST_MISMATCH")
+  echo "daily-report: $BACKTEST_ERROR" >&2
+  skip_before_puck_drop "backtest-check refused the backtest files of $day"
+  echo "daily-report: prepared-$day exists but backtest-check refused its files." >&2
+  echo "daily-report: run the daily-prepare workflow with date $day, which builds them" \
+    "again, then run this again." >&2
+  exit 1
+  ;;
+*)
+  echo "daily-report: backtest-check did not run (exit code $check_rc):" \
+    "$BACKTEST_ERROR" >&2
+  echo "daily-report: fix that error, then run this again." >&2
+  exit 1
+  ;;
+esac
+
 run_step refresh uv run hockey-model refresh --starters-only
 run_step predict uv run hockey-model daily --date "$day" --out-dir "$out_dir"
 if ((skip_unchanged == 1)); then

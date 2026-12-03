@@ -74,9 +74,9 @@ The fit and the backtest each take minutes or more on a full store.
 2. `daily-report.yml` runs every hour. When a run is due, it refreshes only the schedule, the goalie sources, and the injuries, then predicts and publishes when the inputs changed.
 
 A prepare for a day that is already prepared skips the backtest and the fit (#281).
-The day is complete when `prepared-DATE` exists and `backtest-DATE.json` holds a `live_features` list of names.
+The day is complete when `prepared-DATE` exists and the backtest files of the day pass `backtest-check` (#290).
 The refresh still runs, because it is cheap and keeps the store current for the report.
-A marker without a valid backtest file rebuilds, and says why on stderr.
+A marker with backtest files that fail the check rebuilds, and says why on stderr.
 `--force` rebuilds on purpose. Only a manual dispatch passes it, so a scheduled run never forces.
 The stricter rule, a check that the backtest inputs did not change, costs a store query and buys nothing today, because the report refreshes the starters itself and the backtest scores past games.
 

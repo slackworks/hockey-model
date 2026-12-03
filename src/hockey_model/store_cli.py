@@ -11,6 +11,7 @@ from hockey_model import progress
 from hockey_model.backtest.game_records import write_game_records
 from hockey_model.backtest.runner import run_backtest
 from hockey_model.backtest.shards import actual_rows
+from hockey_model.backtest_contract import backtest_check_command, backtest_payload
 from hockey_model.daily_report import build_report, model_identity, report_tag, write_report
 from hockey_model.game import game_win_probability
 from hockey_model.game_day import game_day_of, game_day_window
@@ -50,6 +51,7 @@ STORE_COMMANDS = frozenset(
         "fit",
         "game",
         "backtest",
+        "backtest-check",
         "experiments",
         "daily",
         "report-due",
@@ -276,9 +278,15 @@ def _backtest(args: argparse.Namespace) -> tuple[object, int]:
         report, records = run_backtest(conn, candidates=FEATURES, workers=args.workers)
     finally:
         conn.close()
+    # The check runs first, so a report that breaks the contract leaves no CSV behind.
+    payload = backtest_payload(report)
     if args.games_out is not None:
         write_game_records(args.games_out, records)
-    return asdict(report), 0
+    return payload, 0
+
+
+def _backtest_check(args: argparse.Namespace) -> tuple[object, int]:
+    return backtest_check_command(args.report, args.games)
 
 
 def _experiments(args: argparse.Namespace) -> tuple[object, int]:
@@ -299,6 +307,7 @@ _HANDLERS = {
     "fit": _fit,
     "game": _game,
     "backtest": _backtest,
+    "backtest-check": _backtest_check,
     "experiments": _experiments,
     "daily": _daily,
     "report-due": _report_due,
