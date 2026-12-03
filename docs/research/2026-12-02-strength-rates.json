@@ -1,5 +1,5 @@
 {
-  "commit": "04de63f3144e",
+  "commit": "db8ba29eda99",
   "store": {
     "games": {
       "rows": 16381,
@@ -204,6 +204,192 @@
     }
   },
   "faults": [],
+  "balance": {
+    "pooled": {
+      "reconciled": {
+        "games": 12199,
+        "penalties": 7.399786867776047,
+        "advantage_share": 0.13631714411993298
+      },
+      "incomplete": {
+        "games": 3569,
+        "penalties": 8.034463435135892,
+        "advantage_share": 0.1465038306559359
+      },
+      "penalty_difference": -0.6346765673598451,
+      "penalty_difference_se": 0.07252414740216827
+    },
+    "seasons": {
+      "20142015": {
+        "reconciled": {
+          "games": 1127,
+          "penalties": 7.882874889086069,
+          "advantage_share": 0.14280845215506105
+        },
+        "incomplete": {
+          "games": 192,
+          "penalties": 8.744791666666666,
+          "advantage_share": 0.15466273515525042
+        },
+        "penalty_difference": -0.8619167775805971,
+        "penalty_difference_se": 0.31972490667121534
+      },
+      "20152016": {
+        "reconciled": {
+          "games": 1123,
+          "penalties": 8.028495102404275,
+          "advantage_share": 0.14471711952237137
+        },
+        "incomplete": {
+          "games": 198,
+          "penalties": 8.646464646464647,
+          "advantage_share": 0.15474251969213357
+        },
+        "penalty_difference": -0.6179695440603723,
+        "penalty_difference_se": 0.2892435248399791
+      },
+      "20162017": {
+        "reconciled": {
+          "games": 1146,
+          "penalties": 7.544502617801047,
+          "advantage_share": 0.1384747860556104
+        },
+        "incomplete": {
+          "games": 171,
+          "penalties": 9.152046783625732,
+          "advantage_share": 0.1577820615908657
+        },
+        "penalty_difference": -1.6075441658246845,
+        "penalty_difference_se": 0.36478577675181045
+      },
+      "20172018": {
+        "reconciled": {
+          "games": 1150,
+          "penalties": 7.370434782608696,
+          "advantage_share": 0.13850004036418573
+        },
+        "incomplete": {
+          "games": 205,
+          "penalties": 8.292682926829269,
+          "advantage_share": 0.15711092287976194
+        },
+        "penalty_difference": -0.922248144220573,
+        "penalty_difference_se": 0.26279290214378276
+      },
+      "20182019": {
+        "reconciled": {
+          "games": 1161,
+          "penalties": 7.035314384151594,
+          "advantage_share": 0.13313175650025888
+        },
+        "incomplete": {
+          "games": 197,
+          "penalties": 7.8274111675126905,
+          "advantage_share": 0.14336586273556973
+        },
+        "penalty_difference": -0.7920967833610968,
+        "penalty_difference_se": 0.2656698984057167
+      },
+      "20192020": {
+        "reconciled": {
+          "games": 804,
+          "penalties": 6.8606965174129355,
+          "advantage_share": 0.13788809310417643
+        },
+        "incomplete": {
+          "games": 408,
+          "penalties": 8.409313725490197,
+          "advantage_share": 0.1711618907257726
+        },
+        "penalty_difference": -1.5486172080772613,
+        "penalty_difference_se": 0.22717729000156
+      },
+      "20202021": {
+        "reconciled": {
+          "games": 457,
+          "penalties": 6.264770240700219,
+          "advantage_share": 0.1273257712455737
+        },
+        "incomplete": {
+          "games": 495,
+          "penalties": 7.646464646464646,
+          "advantage_share": 0.14928788994522335
+        },
+        "penalty_difference": -1.381694405764427,
+        "penalty_difference_se": 0.21370958615018598
+      },
+      "20212022": {
+        "reconciled": {
+          "games": 890,
+          "penalties": 7.28876404494382,
+          "advantage_share": 0.13429586554182313
+        },
+        "incomplete": {
+          "games": 510,
+          "penalties": 7.909803921568628,
+          "advantage_share": 0.14402896904808793
+        },
+        "penalty_difference": -0.621039876624808,
+        "penalty_difference_se": 0.19570782904808715
+      },
+      "20222023": {
+        "reconciled": {
+          "games": 1121,
+          "penalties": 7.683318465655665,
+          "advantage_share": 0.144265250344956
+        },
+        "incomplete": {
+          "games": 279,
+          "penalties": 8.07168458781362,
+          "advantage_share": 0.14232811112731608
+        },
+        "penalty_difference": -0.3883661221579544,
+        "penalty_difference_se": 0.25388506958882195
+      },
+      "20232024": {
+        "reconciled": {
+          "games": 1089,
+          "penalties": 7.591368227731864,
+          "advantage_share": 0.1388612874029585
+        },
+        "incomplete": {
+          "games": 311,
+          "penalties": 7.826366559485531,
+          "advantage_share": 0.13680851178167297
+        },
+        "penalty_difference": -0.23499833175366724,
+        "penalty_difference_se": 0.2511817703780637
+      },
+      "20242025": {
+        "reconciled": {
+          "games": 1035,
+          "penalties": 6.954589371980676,
+          "advantage_share": 0.12086270168959438
+        },
+        "incomplete": {
+          "games": 306,
+          "penalties": 7.130718954248366,
+          "advantage_share": 0.11710252502065056
+        },
+        "penalty_difference": -0.1761295822676905,
+        "penalty_difference_se": 0.24201167819873512
+      },
+      "20252026": {
+        "reconciled": {
+          "games": 1096,
+          "penalties": 7.423357664233577,
+          "advantage_share": 0.12803819458657545
+        },
+        "incomplete": {
+          "games": 297,
+          "penalties": 7.942760942760943,
+          "advantage_share": 0.13410662256707787
+        },
+        "penalty_difference": -0.5194032785273661,
+        "penalty_difference_se": 0.2742123595462685
+      }
+    }
+  },
   "goals": {
     "all": {
       "games": 13187,

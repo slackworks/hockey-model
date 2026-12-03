@@ -1,7 +1,7 @@
 # Strength rates against the aggregate form (#41)
 
 This report is exploratory. Earlier work inspected every scored season, so no result here promotes a feature.
-Code commit: `04de63f3144e`.
+Code commit: `db8ba29eda99`.
 Method and pre-registration: [strength-rates.md](../design/strength-rates.md).
 The numbers and the store fingerprint are in the JSON file beside this report.
 
@@ -15,7 +15,9 @@ A negative difference favors the first name. The rule reads 2022-23 through 2025
 - Win probabilities, `xg_form,strength_xg,rest`: not supported.
 - Win probabilities, `aggregate_xg,rest`: not supported.
 
-The control has one class and the same estimator, and the split does not beat it. The gain against `v1` therefore does not come from the strength split.
+Every `strength` result is for split rates with league mean class times. The split gives each team the same power play and penalty kill time. The `aggregate` control divides all the goals of a team by all its time, so it keeps how much of that time each team has. Rates with the class times of each team are not tested here (#57).
+
+The split with league mean class times does not beat the control. The gain against `v1` is therefore not shown to come from the split.
 No production feature changes.
 
 ## Settings chosen on the selection seasons
@@ -97,10 +99,32 @@ The reference `xg_form,rest` has a log loss of 0.66851.
 | 20252026 | 1394 | 1096 | 0 | 0 | 0 | 0 | 0.0149% | no event status: 1, status incomplete: 297 |
 | 20262027 | 0 | 159 | 0 | 0 | 0 | 0 | 0.0078% | no event status: 110, status incomplete: 45, status provisional: 130 |
 
+## Reconciled and incomplete games
+
+This comparison was added after the first scores, for a question of the review. It reads the play-by-play alone. Each cell is penalties per game / share of events with unequal skaters (games).
+
+Over all seasons, a reconciled game has -0.63 penalties against an incomplete one, with a standard error of 0.07.
+
+| Season | Reconciled | Incomplete |
+| --- | --- | --- |
+| 20142015 | 7.88 / 14.28% (1127) | 8.74 / 15.47% (192) |
+| 20152016 | 8.03 / 14.47% (1123) | 8.65 / 15.47% (198) |
+| 20162017 | 7.54 / 13.85% (1146) | 9.15 / 15.78% (171) |
+| 20172018 | 7.37 / 13.85% (1150) | 8.29 / 15.71% (205) |
+| 20182019 | 7.04 / 13.31% (1161) | 7.83 / 14.34% (197) |
+| 20192020 | 6.86 / 13.79% (804) | 8.41 / 17.12% (408) |
+| 20202021 | 6.26 / 12.73% (457) | 7.65 / 14.93% (495) |
+| 20212022 | 7.29 / 13.43% (890) | 7.91 / 14.40% (510) |
+| 20222023 | 7.68 / 14.43% (1121) | 8.07 / 14.23% (279) |
+| 20232024 | 7.59 / 13.89% (1089) | 7.83 / 13.68% (311) |
+| 20242025 | 6.95 / 12.09% (1035) | 7.13 / 11.71% (306) |
+| 20252026 | 7.42 / 12.80% (1096) | 7.94 / 13.41% (297) |
+| All | 7.40 / 13.63% (12199) | 8.03 / 14.65% (3569) |
+
 ## Limits
 
 - The strength rates count goals. The `v1` form counts MoneyPuck expected goals, which come from the MoneyPuck model of today. The `aggregate` control isolates the split.
 - Only reconciled games feed a rate. A season with many incomplete games has a thinner history.
 - The MoneyPuck expected-goals model is today's model. MoneyPuck possibly trained it on games after the scored seasons, so results that use MoneyPuck data may look better than they would have then.
 - Data from MoneyPuck.com.
-- Class times are league means, so no forecast uses the penalties of its own game.
+- Class times are league means, so no forecast uses the penalties of its own game, and no team keeps its own special teams time.
