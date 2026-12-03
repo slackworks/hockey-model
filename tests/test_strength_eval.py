@@ -190,6 +190,8 @@ def test_the_evaluation_scores_every_estimator_and_lists_each_season(
     assert scored["fallback_games"] == 0
     assert scored["v1_substituted"] == 200
     assert scored["other_share"] == 0.0
+    # The seeded store holds no play-by-play, so no game is compared.
+    assert found["balance"]["seasons"] == {}
 
 
 def test_a_store_with_no_split_data_raises_instead_of_a_verdict(

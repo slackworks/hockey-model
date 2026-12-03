@@ -191,13 +191,61 @@ def edge_notes(settings: dict[str, Any]) -> list[str]:
 def split_reading(goals: dict[str, Any]) -> str:
     """Return what the control says about the goal result."""
     if _verdict(goals["strength_minus_aggregate"]) == "supported":
-        return "The split beats the control, so strength classes add to the goal forecast."
+        return (
+            "The split with league mean class times beats the control, so it adds to the goal "
+            "forecast."
+        )
     if _verdict(goals["strength_minus_v1"]) == "supported":
         return (
-            "The control has one class and the same estimator, and the split does not beat it. "
-            "The gain against `v1` therefore does not come from the strength split."
+            "The split with league mean class times does not beat the control. The gain against "
+            "`v1` is therefore not shown to come from the split."
         )
-    return "The split does not beat the control or `v1`."
+    return "The split with league mean class times does not beat the control or `v1`."
+
+
+# The split and the control differ in more than the classes, so every result names the scope.
+SCOPE = (
+    "Every `strength` result is for split rates with league mean class times. The split gives "
+    "each team the same power play and penalty kill time. The `aggregate` control divides all "
+    "the goals of a team by all its time, so it keeps how much of that time each team has. Rates "
+    "with the class times of each team are not tested here (#57)."
+)
+
+
+def _balance_cell(group: dict[str, Any] | None) -> str:
+    if group is None:
+        return "-"
+    return f"{group['penalties']:.2f} / {group['advantage_share']:.2%} ({group['games']})"
+
+
+def _balance_lines(balance: dict[str, Any]) -> list[str]:
+    pooled = balance["pooled"]
+    difference = pooled["penalty_difference"]
+    summary = "A group is too small for a difference."
+    if difference is not None:
+        summary = (
+            f"Over all seasons, a reconciled game has {difference:+.2f} penalties against an "
+            f"incomplete one, with a standard error of {pooled['penalty_difference_se']:.2f}."
+        )
+    rows = [*balance["seasons"].items(), ("All", pooled)]
+    return [
+        "## Reconciled and incomplete games",
+        "",
+        "This comparison was added after the first scores, for a question of the review. It reads "
+        "the play-by-play alone. Each cell is penalties per game / share of events with unequal "
+        "skaters (games).",
+        "",
+        summary,
+        "",
+        "| Season | Reconciled | Incomplete |",
+        "| --- | --- | --- |",
+        *(
+            f"| {season} | {_balance_cell(row['reconciled'])} "
+            f"| {_balance_cell(row['incomplete'])} |"
+            for season, row in rows
+        ),
+        "",
+    ]
 
 
 def markdown(result: dict[str, Any]) -> str:
@@ -228,6 +276,8 @@ def markdown(result: dict[str, Any]) -> str:
         "",
         *verdicts,
         "",
+        SCOPE,
+        "",
         split_reading(goals["primary"]),
         "No production feature changes.",
         "",
@@ -247,6 +297,7 @@ def markdown(result: dict[str, Any]) -> str:
         "## Coverage",
         "",
         *_coverage_lines(result["coverage"]),
+        *_balance_lines(result["balance"]),
         "## Limits",
         "",
         "- The strength rates count goals. The `v1` form counts MoneyPuck expected goals, which "
@@ -255,7 +306,8 @@ def markdown(result: dict[str, Any]) -> str:
         "history.",
         f"- {MONEYPUCK_LEAK_NOTE}",
         f"- {MONEYPUCK_CREDIT}",
-        "- Class times are league means, so no forecast uses the penalties of its own game.",
+        "- Class times are league means, so no forecast uses the penalties of its own game, "
+        "and no team keeps its own special teams time.",
     ]
     return "\n".join(lines) + "\n"
 

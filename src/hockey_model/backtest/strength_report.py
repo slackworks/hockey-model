@@ -36,6 +36,7 @@ from hockey_model.game_model.strength_rates import (
     log_ratio,
 )
 from hockey_model.game_model.training import TrainingRow, training_rows
+from hockey_model.store.strength_balance import balance_summary, game_balances
 from hockey_model.store.strength_reads import StrengthRead, strength_games
 
 TAIL = 0.025
@@ -235,6 +236,7 @@ def score_strength(conn: sqlite3.Connection, read: StrengthRead, plan: Plan) -> 
         "settings": chosen,
         "coverage": coverage(read, games, forecasts[STRENGTH], rows),
         "faults": [list(fault) for fault in read.faults],
+        "balance": balance_summary(game_balances(conn), plan.score[1]),
         "goals": {
             "all": goal_scores(games, forecasts, plan.score),
             "primary": goal_scores(games, forecasts, plan.primary),

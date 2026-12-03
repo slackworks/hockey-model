@@ -16,6 +16,10 @@ assert _SPEC is not None and _SPEC.loader is not None
 script = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(script)
 
+GROUPS = {
+    "reconciled": {"games": 10, "penalties": 7.4, "advantage_share": 0.136},
+    "incomplete": {"games": 5, "penalties": 8.03, "advantage_share": 0.146},
+}
 DIFFERENCE = {"mean_difference": 0.001, "interval": [-0.002, 0.004]}
 ESTIMATOR = {
     "log_score": 3.9,
@@ -59,6 +63,17 @@ def _result(strength_high: float) -> dict:
         },
         "goals": {"all": goals, "primary": goals},
         "wins": {"all": wins, "primary": wins},
+        "balance": {
+            "pooled": {**GROUPS, "penalty_difference": -0.63, "penalty_difference_se": 0.07},
+            "seasons": {
+                "20222023": {
+                    **GROUPS,
+                    "incomplete": None,
+                    "penalty_difference": None,
+                    "penalty_difference_se": None,
+                }
+            },
+        },
     }
 
 
@@ -107,7 +122,8 @@ def test_a_snapshot_gives_the_rows_of_the_view(store: sqlite3.Connection) -> Non
 def test_a_gain_that_the_control_matches_is_not_put_down_to_the_split() -> None:
     text = script.markdown(_result(-0.001))
 
-    assert "does not come from the strength split." in text
+    assert "is therefore not shown to come from the split." in text
+    assert "split rates with league mean class times" in text
 
 
 def test_a_setting_at_an_end_of_its_grid_is_named() -> None:
@@ -161,3 +177,11 @@ def test_a_folder_outside_git_gives_no_code_commit(
 
     with pytest.raises(RuntimeError, match="read the code commit of"):
         script.code_commit(tmp_path)
+
+
+def test_the_report_states_the_penalty_difference_of_the_two_groups() -> None:
+    text = script.markdown(_result(0.001))
+
+    assert "a reconciled game has -0.63 penalties against an incomplete one" in text
+    assert "| 20222023 | 7.40 / 13.60% (10) | - |" in text
+    assert "| All | 7.40 / 13.60% (10) | 8.03 / 14.60% (5) |" in text
