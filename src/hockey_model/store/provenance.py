@@ -72,7 +72,11 @@ def training_inputs(
 
 
 def source_digests(conn: sqlite3.Connection) -> dict[str, dict[str, Any]]:
-    """Return, for each source, its fetch count and a hash of the archived payload hashes."""
+    """Return, for each source, its fetch count and a hash of the archived payload hashes.
+
+    This names the store at fit time. It is not a list of the inputs of the fit: it holds
+    fetches after the training cutoff too. ``training_inputs`` names the inputs.
+    """
     counts = conn.execute(
         "SELECT source, COUNT(*), COUNT(*) - COUNT(sha256) FROM observations"
         " GROUP BY source ORDER BY source"

@@ -19,7 +19,7 @@ A later source correction or a later fit changed the answer for an old `as_of`.
 | `basis` | The definition of each feature, in feature order: source table, window, season rule, as-of rule. It also holds the Elo constants, the burn-in season, the result delay, the starter window, and `model_version`. |
 | `hyperparameters` | The L2 penalty, the iteration limit, the gradient tolerance, and the Elo constants. |
 | `training` | The first and last season, the game cutoff, the game count, a hash of the game ids, and one hash for each input table. |
-| `sources` | For each source: the observation count, the count with no stored bytes, and a hash of the payload hashes. |
+| `sources` | The store at fit time, not a list of the inputs of the fit. For each source: the observation count, the count with no stored bytes, and a hash of the payload hashes, with fetches after the training cutoff. |
 | `code_revision` | `GITHUB_SHA`, or null when the run names no commit. |
 | `package_version` | The installed version. |
 | `parents` | The ids of the artifacts that the fit came from: the hash of the training input hashes. |
