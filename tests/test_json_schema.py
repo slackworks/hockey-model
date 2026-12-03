@@ -7,7 +7,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from hockey_model.json_schema import _unsupported, validate_json
+from hockey_model.json_schema import _unsupported, check_schema, validate_json
 from hockey_model.report_schema import REPORT_SCHEMA_FILE, packaged_schema
 from hockey_model.types import HockeyModelError
 
@@ -155,3 +155,19 @@ def test_a_tuple_and_a_list_get_the_same_answer(values: list[int]) -> None:
 def test_a_value_json_cannot_hold_is_named_in_the_error(value: object) -> None:
     message = _outcome({"x": value}, {"type": "object"})
     assert message is not None and "not plain JSON data" in message
+
+
+@pytest.mark.parametrize(
+    "schema",
+    [
+        pytest.param({"type": "string", "format": "date-time"}, id="unchecked_format"),
+        pytest.param({"type": "nothing"}, id="invalid_schema"),
+    ],
+)
+def test_check_schema_names_the_schema_that_it_refuses(schema: dict[str, Any]) -> None:
+    with pytest.raises(HockeyModelError, match=r"^my\.schema\.json: "):
+        check_schema(schema, "my.schema.json")
+
+
+def test_check_schema_accepts_a_schema_that_validate_json_accepts() -> None:
+    check_schema(packaged_schema(REPORT_SCHEMA_FILE), REPORT_SCHEMA_FILE)
