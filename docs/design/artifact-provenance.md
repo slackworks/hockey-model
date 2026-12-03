@@ -114,5 +114,7 @@ The columns of the backtest game file are a separate contract (#290), and this c
 ## Not done here
 
 The daily release does not yet publish the forecast export and its snapshot.
+Until it does, no forecast is archived before the puck drop unless a person runs `forecast`.
+A daily report is not a forecast file: nobody can replay it, so a consumer MUST NOT treat it as one.
 The daily report carries the provenance fields.
 A snapshot holds the final games of every season that the store keeps, so a file is some megabytes.
