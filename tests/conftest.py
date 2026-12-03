@@ -258,9 +258,15 @@ def fakes(tmp_path: Path) -> Path:
         "  esac\n"
         '  exec "$FAKE_REAL_UV" "$@"\n'
         "fi\n"
+        # The backtest check is the real command: it holds the contract the scripts need.
+        'if [[ "$*" == "run hockey-model backtest-check"* ]]; then\n'
+        '  if [[ -n "${FAKE_CHECK_FAIL:-}" ]]; then echo "check boom" >&2; exit 2; fi\n'
+        '  exec "$FAKE_REAL_UV" "$@"\n'
+        "fi\n"
         'if [[ "$*" == "run hockey-model backtest --games-out "* ]]; then\n'
         '  if [[ -n "${FAKE_BACKTEST_FAIL:-}" ]]; then echo "backtest boom" >&2; exit 4; fi\n'
-        '  echo "game_id,elo" > "$5"; printf "%s\\n" "$FAKE_BACKTEST_JSON"\n'
+        '  echo "game_id,start,home,away,run,home_win_prob,home_won" > "$5"\n'
+        '  printf "%s\\n" "$FAKE_BACKTEST_JSON"\n'
         "fi\n"
         'if [[ "$*" == "run hockey-model fit "* && -n "${FAKE_FIT_FAIL:-}" ]]; then\n'
         '  echo "fit boom" >&2; exit 5\n'

@@ -4,7 +4,16 @@ import json
 from pathlib import Path
 
 import pytest
-from report_script_support import DAY, LIVE, _calls, _env, _run, store_path
+from report_script_support import (
+    DAY,
+    GAMES_HEADER,
+    LIVE,
+    _calls,
+    _env,
+    _run,
+    store_path,
+    valid_backtest,
+)
 
 from hockey_model.backtest.row_cache import CACHE_DIR_NAME
 
@@ -23,8 +32,9 @@ def _prepare_day(tmp_path: Path, day: str = DAY, backtest: str | None = None) ->
     """Leave the marker and the backtest file that a finished prepare run leaves."""
     store_dir = _store_dir(tmp_path)
     (store_dir / f"prepared-{day}").touch()
-    text = json.dumps({"live_features": LIVE}) if backtest is None else backtest
+    text = json.dumps(valid_backtest()) if backtest is None else backtest
     (store_dir / f"backtest-{day}.json").write_text(text, encoding="utf-8")
+    (store_dir / f"backtest-games-{day}.csv").write_text(f"{GAMES_HEADER}\n", encoding="utf-8")
 
 
 def _prepare_env(fakes: Path, tmp_path: Path) -> dict[str, str]:
@@ -36,7 +46,7 @@ def _prepare_env(fakes: Path, tmp_path: Path) -> dict[str, str]:
 
 
 def _ran_backtest_or_fit(tmp_path: Path) -> bool:
-    return any("hockey-model backtest" in c or "hockey-model fit" in c for c in _calls(tmp_path))
+    return any("hockey-model backtest " in c or "hockey-model fit" in c for c in _calls(tmp_path))
 
 
 def test_a_prepared_day_skips_the_backtest_and_the_fit(fakes: Path, tmp_path: Path) -> None:
@@ -90,6 +100,25 @@ def test_a_marker_without_a_valid_backtest_rebuilds(
         (_store_dir(tmp_path) / f"backtest-{DAY}.json").unlink()
     result = _run("daily-prepare.sh", _prepare_env(fakes, tmp_path), "--date", DAY)
     assert result.returncode == 0, result.stderr
+    assert "rebuilding" in result.stderr
+    assert _ran_backtest_or_fit(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        pytest.param("backtest-{}.json", json.dumps({"live_features": ["rest"]}), id="no_version"),
+        pytest.param("backtest-games-{}.csv", "game_id,elo\n", id="old_header"),
+    ],
+)
+def test_a_prepared_day_that_fails_the_publish_check_rebuilds(
+    fakes: Path, tmp_path: Path, name: str, text: str
+) -> None:
+    _prepare_day(tmp_path)
+    (_store_dir(tmp_path) / name.format(DAY)).write_text(text, encoding="utf-8")
+    result = _run("daily-prepare.sh", _prepare_env(fakes, tmp_path), "--date", DAY)
+    assert result.returncode == 0, result.stderr
+    assert "backtest-check" in result.stderr
     assert "rebuilding" in result.stderr
     assert _ran_backtest_or_fit(tmp_path)
 
@@ -211,9 +240,9 @@ def test_a_failed_forced_rebuild_keeps_the_prepared_day(
     assert result.returncode != 0
     store_dir = _store_dir(tmp_path)
     assert (store_dir / f"prepared-{DAY}").exists()
-    assert json.loads((store_dir / f"backtest-{DAY}.json").read_text(encoding="utf-8")) == {
-        "live_features": LIVE
-    }
+    assert json.loads((store_dir / f"backtest-{DAY}.json").read_text(encoding="utf-8")) == (
+        valid_backtest()
+    )
 
 
 def test_a_rebuild_replaces_the_backtest_files(fakes: Path, tmp_path: Path) -> None:
@@ -221,9 +250,9 @@ def test_a_rebuild_replaces_the_backtest_files(fakes: Path, tmp_path: Path) -> N
     result = _run("daily-prepare.sh", _prepare_env(fakes, tmp_path), "--date", DAY, "--force")
     assert result.returncode == 0, result.stderr
     store_dir = _store_dir(tmp_path)
-    assert json.loads((store_dir / f"backtest-{DAY}.json").read_text(encoding="utf-8")) == {
-        "live_features": LIVE
-    }
+    assert json.loads((store_dir / f"backtest-{DAY}.json").read_text(encoding="utf-8")) == (
+        valid_backtest()
+    )
     assert (store_dir / f"backtest-games-{DAY}.csv").exists()
     assert not list(store_dir.glob("*.new"))
 
@@ -232,8 +261,8 @@ def test_a_backtest_that_will_not_parse_names_the_parse_error(fakes: Path, tmp_p
     _prepare_day(tmp_path, backtest="{not json")
     result = _run("daily-prepare.sh", _prepare_env(fakes, tmp_path), "--date", DAY)
     assert result.returncode == 0, result.stderr
-    assert "has no live_features list of names (" in result.stderr
-    assert "parse error" in result.stderr.lower()
+    assert "cannot read the backtest report" in result.stderr
+    assert "Expecting property name" in result.stderr
 
 
 @pytest.mark.parametrize(("extra", "expected"), [({}, "4"), ({"BACKTEST_WORKERS": "3"}, "3")])
@@ -243,7 +272,9 @@ def test_the_backtest_and_the_fit_get_the_worker_count(
     env = _prepare_env(fakes, tmp_path) | extra
     result = _run("daily-prepare.sh", env, "--date", DAY)
     assert result.returncode == 0, result.stderr
-    calls = [c for c in _calls(tmp_path) if "hockey-model backtest" in c or "hockey-model fit" in c]
+    calls = [
+        c for c in _calls(tmp_path) if "hockey-model backtest " in c or "hockey-model fit" in c
+    ]
     assert len(calls) == 2
     assert all(call.endswith(f"--workers {expected}") for call in calls)
 
@@ -292,3 +323,15 @@ def test_force_finds_the_cache_beside_the_file_that_a_link_names(
     result = _run("daily-prepare.sh", env, "--date", DAY, "--force")
     assert result.returncode == 0, result.stderr
     assert not cache.exists()
+
+
+def test_a_check_that_does_not_run_stops_and_does_not_rebuild(fakes: Path, tmp_path: Path) -> None:
+    """A rebuild takes hours and cannot fix a broken install."""
+    _prepare_day(tmp_path)
+    env = _prepare_env(fakes, tmp_path) | {"FAKE_CHECK_FAIL": "1"}
+    result = _run("daily-prepare.sh", env, "--date", DAY, "--check-only")
+    assert result.returncode == 1, result.stderr
+    assert "did not run (exit code 2)" in result.stderr
+    assert "check boom" in result.stderr
+    assert "rebuilding" not in result.stderr
+    assert not _ran_backtest_or_fit(tmp_path)

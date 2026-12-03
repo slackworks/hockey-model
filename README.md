@@ -168,9 +168,9 @@ Example: `"model": {"features": ["xg_form", "rest"], "fit_sha256": "<64 hex>", "
 - `fit` without `--through-season` fits through the newest season that holds a final game in the store, and records that season.
 An explicit `--through-season` newer than the newest stored final game is refused, so the saved cutoff never names a season that trained nothing.
 
-Two workflows publish the report. `daily-prepare` runs `scripts/daily-prepare.sh` every hour: it refreshes every source, runs the backtest, and fits the model on the `live_features` of that backtest. A backtest report without `live_features` stops the run. `daily-report` runs `scripts/report-gate.sh` at each trigger. When the gate is due, it runs `scripts/daily-report.sh`, which refreshes only the starters and predicts, and then `scripts/publish-daily-report.sh`. The release is tagged `reports-DATE` and holds the daily report, the index of its builds (`index-DATE.json`), the backtest JSON (`backtest-DATE.json`), and the backtest per-game CSV (`backtest-games-DATE.csv`). When the prepare has not finished, the report run skips before the first puck drop and retries at the next hour. After the first puck drop, it stops with exit code 1 and names the fix: run the `daily-prepare` workflow with that date, then run the report again.
+Two workflows publish the report. `daily-prepare` runs `scripts/daily-prepare.sh` every hour: it refreshes every source, runs the backtest, and fits the model on the `live_features` of that backtest. A backtest report that does not match its schema stops the run. `daily-report` runs `scripts/report-gate.sh` at each trigger. When the gate is due, it runs `scripts/daily-report.sh`, which refreshes only the starters and predicts, and then `scripts/publish-daily-report.sh`. The release is tagged `reports-DATE` and holds the daily report, the index of its builds (`index-DATE.json`), the backtest JSON (`backtest-DATE.json`), and the backtest per-game CSV (`backtest-games-DATE.csv`). When the prepare has not finished, the report run skips before the first puck drop and retries at the next hour. After the first puck drop, it stops with exit code 1 and names the fix: run the `daily-prepare` workflow with that date, then run the report again.
 
-The store lives in the Actions cache. A cache miss, such as after eviction, starts a full backfill. Each `daily-prepare` run reads for `BACKFILL_BUDGET_S` seconds, one year at a time and newest year first, so a full backfill takes several runs. A run that stops early exits with code 75 and saves the store, unless the budget stops it before it finishes one day or game, or while older days wait with none read: that run exits 1. The backfill writes a marker file next to the store when it finishes. A store without the marker is partial, so the next run resumes the backfill. A run with the marker reads a slice of the event backlog, newest first, inside `EVENTS_BUDGET_S` seconds (default 120), so the count of unread events falls without a backfill run. `EVENTS_BUDGET_S=0` passes no budget and reads no backlog game. `daily-prepare` runs the backtest and the fit only after the marker exists. A day that has its `prepared-DATE` marker and a `backtest-DATE.json` with a `live_features` list of names is already prepared, so a second `daily-prepare` for it refreshes the store, says that it skipped, and exits 0. `daily-prepare.sh --force`, or the `force` input of a manual `daily-prepare` run, rebuilds the day on purpose, and deletes the season row cache first. A scheduled run never forces. A day that already has its release gets a new build only when `report-compare` finds new inputs, and only before the first puck drop. `daily-report` does not run `daily-prepare`. A day with no `prepared-DATE` marker stops the report with exit code 1, and the message names the `daily-prepare` workflow to run.
+The store lives in the Actions cache. A cache miss, such as after eviction, starts a full backfill. Each `daily-prepare` run reads for `BACKFILL_BUDGET_S` seconds, one year at a time and newest year first, so a full backfill takes several runs. A run that stops early exits with code 75 and saves the store, unless the budget stops it before it finishes one day or game, or while older days wait with none read: that run exits 1. The backfill writes a marker file next to the store when it finishes. A store without the marker is partial, so the next run resumes the backfill. A run with the marker reads a slice of the event backlog, newest first, inside `EVENTS_BUDGET_S` seconds (default 120), so the count of unread events falls without a backfill run. `EVENTS_BUDGET_S=0` passes no budget and reads no backlog game. `daily-prepare` runs the backtest and the fit only after the marker exists. A day that has its `prepared-DATE` marker and backtest files that pass `backtest-check` is already prepared, so a second `daily-prepare` for it refreshes the store, says that it skipped, and exits 0. `daily-prepare.sh --force`, or the `force` input of a manual `daily-prepare` run, rebuilds the day on purpose, and deletes the season row cache first. A scheduled run never forces. A day that already has its release gets a new build only when `report-compare` finds new inputs, and only before the first puck drop. `daily-report` does not run `daily-prepare`. A day with no `prepared-DATE` marker stops the report with exit code 1, and the message names the `daily-prepare` workflow to run.
 
 The prepare is two jobs that share the store group. The `skip` job restores the cache and runs `scripts/daily-prepare.sh --check-only`, which exits with code 4 when the day needs the rebuild. The `prepare` job then runs the rebuild with a longer timeout. A prepared day therefore holds the group for minutes, and `scripts/prep-running.sh` reads the end of the window of the job that holds it, so the report gate waits for that job and not for a rebuild that will not run. A renamed job or a timeout that misses the workflow fails a test that compares the flags with the job list of `daily-prepare.yml`.
 
@@ -282,6 +282,54 @@ The index of one day:
 
 `report-index --report PATH --date YYYY-MM-DD [--existing PATH] --out PATH` checks a report against its schema and writes the index with that build added. It refuses a report of another day. It prints `out`, `builds` (the count), and `file` (the name of the added build, `report-DATE-HHMMSSZ.json`, from `generated_at`).
 A day published before the index existed has no entry for its older builds.
+
+### The published backtest files
+
+`backtest-DATE.json` and `backtest-games-DATE.csv` are part of the same contract.
+`src/hockey_model/backtest_report.schema.json` is the JSON Schema of the JSON file, and it ships in the wheel.
+`backtest` checks its report against the schema before it prints the report or writes the CSV.
+`backtest-check --report PATH --games PATH` checks the JSON against the schema and the CSV header against the column list below.
+It also checks that each CSV row has every column, and that the row count of each run equals `games` of that run in the JSON.
+It prints `schema_version` and `columns`, and it exits 3 when a file does not match.
+Any other exit code means that the check did not run.
+`scripts/publish-daily-report.sh` runs it before any release call.
+`scripts/daily-report.sh` does not build on files that fail it: before the first puck drop it skips, and after it stops.
+A release that was published before this version has a JSON file with no `schema_version`.
+[docs/design/report-contract.md](docs/design/report-contract.md) says when the version changes.
+
+The JSON file has these fields.
+Every field is always present.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `schema_version` | integer | The version of the JSON shape and of the CSV columns. It is 1. |
+| `candidate_features` | list of text | The features that the run could select. |
+| `vetoed` | list of text | The candidates that the selection dropped. |
+| `tested_features` | list of text | The features of the model that the joint test scored. |
+| `live_features` | list of text | The features for the live fit. Empty when the joint test fails or the run is not eligible. |
+| `validation` | object | The log loss on the selection seasons for `elo` and for `elo+FEATURE`: `actual` (the goalie who started) and `guess` (the guessed goalie). |
+| `runs` | list | One object for each of `home_rate`, `elo`, `model_actual`, and `model_guess`: `name`, `games`, `log_loss`, `brier`, `calibration` (a list of `low`, `high`, `count`, `mean_prob`, `win_rate`), `diff_vs_elo_ci` (two numbers or null), and `mean_diff_vs_elo` (number or null). |
+| `success` | boolean | True when the run is eligible and the whole interval of `model_actual` against the Elo is below zero. |
+| `notes` | list of text | Remarks on the result. |
+| `credits` | list of text | The data sources that the run used. |
+| `missing_inputs` | object | The count of scored games with each kind of missing input. |
+| `coverage` | list | One object for each season and game type: `season`, `game_type`, `scored`, `expected` (integer or null), and `unresolved`. |
+| `eligible` | boolean | False when the scored games cannot support success. |
+| `ineligible_reasons` | list of text | The reasons for `eligible` false. |
+| `imputation` | list | One object for each tested feature: `feature`, `imputed`, `total`, and `share`. |
+
+The CSV file is UTF-8 with one header line, and one row for each scored game and run.
+The columns have this order.
+
+| Column | Meaning |
+| --- | --- |
+| `game_id` | The NHL game ID. |
+| `start` | The puck drop, ISO 8601 UTC with microseconds. |
+| `home` | The home team code. |
+| `away` | The away team code. |
+| `run` | `elo`, `model_actual`, or `model_guess`. |
+| `home_win_prob` | The win chance of the home team, between 0 and 1. |
+| `home_won` | `True` or `False`. |
 
 ### Data sources
 

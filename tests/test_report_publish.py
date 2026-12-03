@@ -11,6 +11,7 @@ from hypothesis import strategies as st
 from mutation_copy import require_path
 from report_script_support import (
     DAY,
+    GAMES_HEADER,
     SHA,
     TAG,
     _calls,
@@ -18,6 +19,7 @@ from report_script_support import (
     _run,
     due_json,
     report_game,
+    valid_backtest,
     valid_report,
 )
 
@@ -33,8 +35,10 @@ def _write_report(report_dir: Path, day: str = DAY, games: tuple[dict, ...] = ()
     (report_dir / f"report-{day}.json").write_text(
         json.dumps(valid_report(date=day, games=list(games))) + "\n", encoding="utf-8"
     )
-    (report_dir / f"backtest-{day}.json").write_text("{}\n", encoding="utf-8")
-    (report_dir / f"backtest-games-{day}.csv").write_text("game_id,elo\n1,1\n", encoding="utf-8")
+    (report_dir / f"backtest-{day}.json").write_text(
+        json.dumps(valid_backtest()) + "\n", encoding="utf-8"
+    )
+    (report_dir / f"backtest-games-{day}.csv").write_text(f"{GAMES_HEADER}\n", encoding="utf-8")
 
 
 def _publish(fakes: Path, tmp_path: Path, **extra: str) -> subprocess.CompletedProcess[str]:
@@ -204,16 +208,44 @@ def test_publish_refuses_invalid_json(fakes: Path, tmp_path: Path) -> None:
     (tmp_path / "report" / f"backtest-{DAY}.json").write_text("<html>", encoding="utf-8")
     result = _publish(fakes, tmp_path)
     assert result.returncode == 1
-    assert "is not valid JSON" in result.stderr
-    assert not any(line.startswith("gh release create") for line in _calls(tmp_path))
+    assert "cannot read the backtest report" in result.stderr
+    assert "Nothing was published" in result.stderr
+    assert not any(line.startswith("gh ") for line in _calls(tmp_path))
 
 
-def test_publish_refuses_a_csv_without_a_header(fakes: Path, tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        pytest.param({"schema_version": 2}, "schema_version", id="another_version"),
+        pytest.param({"renamed": []}, "renamed", id="a_new_field"),
+    ],
+)
+def test_publish_refuses_a_backtest_that_does_not_match_its_schema(
+    fakes: Path, tmp_path: Path, change: dict, message: str
+) -> None:
     _write_report(tmp_path / "report")
-    (tmp_path / "report" / f"backtest-games-{DAY}.csv").write_text("Not Found\n", encoding="utf-8")
+    path = tmp_path / "report" / f"backtest-{DAY}.json"
+    path.write_text(json.dumps(valid_backtest(**change)), encoding="utf-8")
     result = _publish(fakes, tmp_path)
     assert result.returncode == 1
-    assert "no CSV header" in result.stderr
+    assert message in result.stderr
+    assert "backtest_report.schema.json" in result.stderr
+    assert not any(line.startswith("gh ") for line in _calls(tmp_path))
+
+
+@pytest.mark.parametrize(
+    "header", ["Not Found", GAMES_HEADER.replace("home_win_prob", "home_prob")]
+)
+def test_publish_refuses_a_csv_with_another_header(
+    fakes: Path, tmp_path: Path, header: str
+) -> None:
+    _write_report(tmp_path / "report")
+    path = tmp_path / "report" / f"backtest-games-{DAY}.csv"
+    path.write_text(header + "\n", encoding="utf-8")
+    result = _publish(fakes, tmp_path)
+    assert result.returncode == 1
+    assert GAMES_HEADER in result.stderr
+    assert not any(line.startswith("gh ") for line in _calls(tmp_path))
 
 
 def test_publish_help_states_that_a_version_is_never_replaced(fakes: Path, tmp_path: Path) -> None:
@@ -318,8 +350,10 @@ def _write_build(report_dir: Path, generated: str) -> None:
     (report_dir / f"report-{DAY}.json").write_text(
         json.dumps(valid_report(generated)) + "\n", encoding="utf-8"
     )
-    (report_dir / f"backtest-{DAY}.json").write_text("{}\n", encoding="utf-8")
-    (report_dir / f"backtest-games-{DAY}.csv").write_text("game_id,elo\n1,1\n", encoding="utf-8")
+    (report_dir / f"backtest-{DAY}.json").write_text(
+        json.dumps(valid_backtest()) + "\n", encoding="utf-8"
+    )
+    (report_dir / f"backtest-games-{DAY}.csv").write_text(f"{GAMES_HEADER}\n", encoding="utf-8")
 
 
 # The shared fixture is the fake gh, which holds scripts and no state. Each example gets its own
@@ -735,3 +769,12 @@ def test_a_release_with_an_index_gives_no_warning(fakes: Path, tmp_path: Path) -
     )
     assert result.returncode == 0, result.stderr
     assert "::warning::" not in result.stderr
+
+
+def test_publish_names_a_check_that_does_not_run(fakes: Path, tmp_path: Path) -> None:
+    _write_report(tmp_path / "report")
+    result = _publish(fakes, tmp_path, FAKE_CHECK_FAIL="1")
+    assert result.returncode == 1
+    assert "did not run (exit code 2)" in result.stderr
+    assert "do not match" not in result.stderr
+    assert not any(line.startswith("gh ") for line in _calls(tmp_path))

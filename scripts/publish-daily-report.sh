@@ -15,6 +15,8 @@
 # the index gets an index of the new build only, and a warning names the builds it leaves out.
 # The report-index command checks the report and the index against their schemas first, so a
 # report that does not match stops the script before any upload.
+# The backtest-check command checks the backtest JSON against its schema, and the columns and
+# row counts of the backtest CSV, before any release call.
 # Only the release calls need GH_TOKEN. The script reads it once, unsets it, and gives it to
 # each release call alone, so the package commands never see the write token.
 # The release notes open with one line for each game: the favorite, its win chance, and the range
@@ -77,6 +79,8 @@ source "$(dirname "$0")/valid-day.sh"
 source "$(dirname "$0")/release-exists.sh"
 # shellcheck source=scripts/release-gap.sh
 source "$(dirname "$0")/release-gap.sh"
+# shellcheck source=scripts/backtest-check.sh
+source "$(dirname "$0")/backtest-check.sh"
 if ! is_valid_day "$day"; then
   echo "publish-daily-report: --date '$day' is not a real date YYYY-MM-DD" >&2
   exit 2
@@ -96,16 +100,28 @@ for file in "$md" "$json" "$backtest" "$backtest_games"; do
     exit 1
   fi
 done
-for file in "$json" "$backtest"; do
-  if ! jq -e . "$file" >/dev/null; then
-    echo "publish-daily-report: $file is not valid JSON; the report was not published" >&2
-    exit 1
-  fi
-done
-if [[ "$(head -n 1 "$backtest_games")" != *,* ]]; then
-  echo "publish-daily-report: $backtest_games has no CSV header; the backtest was not built" >&2
+if ! jq -e . "$json" >/dev/null; then
+  echo "publish-daily-report: $json is not valid JSON; the report was not published" >&2
   exit 1
 fi
+check_rc=0
+check_backtest_files "$backtest" "$backtest_games" || check_rc=$?
+case "$check_rc" in
+0) ;;
+"$BACKTEST_MISMATCH")
+  echo "$BACKTEST_ERROR" >&2
+  echo "publish-daily-report: the backtest files of $day do not match the published" \
+    "contract. Nothing was published. Run the daily-prepare workflow with date $day," \
+    "which rebuilds them, then run the report workflow again." >&2
+  exit 1
+  ;;
+*)
+  echo "$BACKTEST_ERROR" >&2
+  echo "publish-daily-report: backtest-check did not run (exit code $check_rc). Nothing" \
+    "was published. Fix the error above, then run the report workflow again." >&2
+  exit 1
+  ;;
+esac
 
 tag="reports-$day"
 index="$report_dir/index-$day.json"
