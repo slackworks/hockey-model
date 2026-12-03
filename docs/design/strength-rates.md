@@ -126,12 +126,39 @@ Any other result is recorded as not supported.
 ## Result (2026-12-02)
 
 [2026-12-02-strength-rates.md](../research/2026-12-02-strength-rates.md) holds the numbers.
-The hypothesis is not supported.
+The hypothesis is not supported for split rates with league mean class times.
+That is the only form this run tested.
 
 - Goal forecasts beat `v1` in the primary reading, but the one-class `aggregate` control beats `v1` by as much, and the split does not beat the control.
 - Win probabilities with `strength_xg` in place of `xg_form` are worse than the reference, and beside `xg_form` they add nothing that the interval can tell from zero.
 - `strength` chose the longest `RATE_WINDOW` of its grid, so a longer window is an open question.
-- No production feature changes, and `strength_xg` is not a candidate for a confirmation record.
+- No production feature changes, and this `strength_xg` is not a candidate for a confirmation record.
+
+### What the control keeps and the split drops
+
+The split weights each class by `T[c]`, the league mean time per team game, so every team gets the same power play and penalty kill time.
+The control divides all the goals of a team by all its time, so a team with more power play time keeps those goals in its rate.
+The gain against `v1` is therefore not shown to come from the split, and the run does not show that the split cannot help.
+#41 asks for rates by strength and expected exposure, and the exposure of each team is not built.
+#57 forecasts penalty drawing and taking, which is what would set `T[c]` for a team.
+A run with the class times of each team is a new hypothesis with its own pre-registration.
+Every season through 2025-26 is spent for exploration of this question too.
+
+### Reconciled games have fewer penalties
+
+The report compares the two groups from the play-by-play.
+An incomplete game has more penalties and more events with unequal skaters than a reconciled one, with the largest gap from 2019-20 to 2021-22.
+The league `T[pp1]` and `T[pk1]`, and the team power play and penalty kill samples, therefore lean toward games with fewer penalties.
+The split gives every team the same class times, so the lean does not change the comparison between teams in this run.
+#57 MUST NOT take class times or penalty rates from reconciled games alone.
+
+### The level of the strength forecast
+
+In the primary seasons `strength` forecasts more goals than were scored, and more than `aggregate`.
+The cause is its longer window: the one-class control with the same window forecasts more than `strength` does.
+A long window carries the higher scoring of 2022-23 into later seasons.
+The empty-net classes at the league rate are not the cause, because the league level is below the observed one.
+This check was a one-time run after the review, with no change to any registered setting.
 
 The playing time rule, the fallback limit, and the extra coverage counts came from the review of the code, after the first scores.
 The rule and the limit leave every number of the first run unchanged.
@@ -141,6 +168,7 @@ The rule and the limit leave every number of the first run unchanged.
 - `game_model/strength_classes.py`: the classes and the totals of a game.
 - `game_model/strength_rates.py`: the league values, the shrunk rates, the matched forecast, and the fallback.
 - `store/strength_reads.py`: the totals of the reconciled games.
+- `store/strength_balance.py`: the penalties of reconciled against incomplete games.
 - `backtest/strength_eval.py` and `backtest/strength_report.py`: the pre-registered evaluation.
 - `scripts/research/strength_rates.py`: the report. It stands in for the `hockey-model research` command of H4, which is not built.
 
