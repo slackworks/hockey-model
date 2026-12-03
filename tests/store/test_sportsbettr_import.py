@@ -14,6 +14,7 @@ from refresh_support import NOW, FakeClient, fixture
 from seeding import add_game
 from sportsbettr_support import GAME, STAMP, make_source, saved_plays
 
+from hockey_model.forecast.snapshot import SNAPSHOT_TABLES
 from hockey_model.reconcile import check_game_state, check_goals_by_team
 from hockey_model.sources.nhl_events import PBP_PARSER, pbp_url
 from hockey_model.sources.nhl_shifts import shifts_url
@@ -91,6 +92,19 @@ def test_the_rows_of_an_import_hold_no_team_no_direction_and_no_roster(
     ).fetchone()
     assert rows == (len(saved_plays()), 0, 0, "UNKNOWN", "UNKNOWN")
     assert conn.execute("SELECT COUNT(*) FROM pbp_roster").fetchone() == (0,)
+
+
+def test_an_import_writes_no_table_that_a_strict_forecast_reads(
+    tmp_path: Path, conn: sqlite3.Connection
+) -> None:
+    # An import stamps its rows with the fetch time of the source, so a strict export would take
+    # them as rows that this store held then (#36).
+    path = make_source(tmp_path / "cache.db", {GAME: (STAMP, None, saved_plays())})
+    report = import_games(conn, read_source(path), IMPORTED)
+
+    assert report.imported == 1
+    for table in SNAPSHOT_TABLES:
+        assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone() == (0,), table
 
 
 def test_a_second_import_of_the_same_store_adds_nothing(
