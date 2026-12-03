@@ -146,6 +146,14 @@ def _validator(schema: Mapping[str, Any], schema_name: str) -> Validator:
     return _Validator(schema, format_checker=_FORMAT_CHECKER)
 
 
+def check_schema(schema: Mapping[str, Any], schema_name: str) -> None:
+    """Raise ``HockeyModelError`` for a schema that ``validate_json`` would refuse.
+
+    A caller uses it to tell a bad schema from data that does not match.
+    """
+    _validator(schema, schema_name)
+
+
 def _as_json(data: Any, schema_name: str) -> Any:
     """Return ``data`` as plain JSON values. A tuple becomes a list, as it does on disk."""
     try:

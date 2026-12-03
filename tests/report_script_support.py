@@ -18,6 +18,7 @@ GENERATED = "2026-11-04T20:20:13.000000+00:00"
 SHA = "0123456789abcdef0123456789abcdef01234567"
 MODEL_VERSION = "0123456789abcdef"
 REAL_UV = shutil.which("uv") or ""
+GAMES_HEADER = "game_id,start,home,away,run,home_win_prob,home_won"
 
 
 def valid_report(generated: str = GENERATED, **fields: object) -> dict[str, object]:
@@ -40,6 +41,37 @@ def valid_report(generated: str = GENERATED, **fields: object) -> dict[str, obje
     }
     report.update(fields)
     return report
+
+
+def valid_backtest(**fields: object) -> dict[str, object]:
+    """Return a backtest report that passes the backtest schema. Pass a field to change it."""
+    report: dict[str, object] = {
+        "schema_version": 1,
+        "candidate_features": LIVE,
+        "vetoed": [],
+        "tested_features": LIVE,
+        "live_features": LIVE,
+        "validation": {"elo": {"actual": 0.66, "guess": 0.66}},
+        "runs": [],
+        "success": True,
+        "notes": [],
+        "credits": [],
+        "missing_inputs": {},
+        "coverage": [],
+        "eligible": True,
+        "ineligible_reasons": [],
+        "imputation": [],
+    }
+    report.update(fields)
+    return report
+
+
+def write_backtest_files(store_dir: Path, day: str = DAY) -> None:
+    """Write the two backtest files of a day, which pass ``backtest-check``."""
+    report = json.dumps(valid_backtest())
+    (store_dir / f"backtest-{day}.json").write_text(report, encoding="utf-8")
+    csv_file = store_dir / f"backtest-games-{day}.csv"
+    csv_file.write_text(f"{GAMES_HEADER}\n", encoding="utf-8")
 
 
 def due_json(**fields: object) -> str:
@@ -68,7 +100,7 @@ def _env(fakes: Path, tmp_path: Path, **extra: str) -> dict[str, str]:
         "FAKE_CALLS": str(tmp_path / "calls.log"),
         "FAKE_RELEASES": "",
         "FAKE_DUE_JSON": due_json(),
-        "FAKE_BACKTEST_JSON": json.dumps({"live_features": LIVE}),
+        "FAKE_BACKTEST_JSON": json.dumps(valid_backtest()),
         "GITHUB_SHA": SHA,
         # The scripts stop without a token, as CI always sets one. A test that needs none passes "".
         "GH_TOKEN": "a-token",

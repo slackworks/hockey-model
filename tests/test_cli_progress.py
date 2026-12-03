@@ -82,6 +82,7 @@ def test_the_long_commands_are_commands_and_the_quiet_ones_are_named() -> None:
     assert store_cli._LONG_COMMANDS <= set(store_cli._HANDLERS)
     quiet = set(store_cli._HANDLERS) - store_cli._LONG_COMMANDS
     assert quiet == {
+        "backtest-check",
         "game",
         "pbp-export",
         "pbp-index",

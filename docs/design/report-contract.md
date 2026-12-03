@@ -72,6 +72,46 @@ It refuses a schema with a keyword or a format that nothing enforces.
 It refuses data that is not plain JSON, such as NaN.
 The report schema writes timestamps as patterns, because the `date-time` format needs an optional package.
 
+## The backtest files
+
+`backtest-DATE.json` and `backtest-games-DATE.csv` are a public contract (#290).
+Both have readers.
+The JSON gives `live_features` to the prepare script and to a person who runs `fit`.
+A consumer check joined the per-game rows of the CSV to market prices (#408).
+
+The schema is `src/hockey_model/backtest_report.schema.json`.
+The column list is `GAMES_CSV_COLUMNS` in `src/hockey_model/backtest_contract.py`, and the README names each column.
+One `schema_version` covers both files, because one run writes them and a release holds them together.
+The CSV has no version field of its own, so a consumer reads the version from the JSON of the same release.
+
+The version starts at 1, and it rises by one in a change that does one of these:
+
+1. It removes or renames a JSON field.
+2. It changes the type of a JSON field, or the set of values that an enumeration allows, such as a new `runs[].name`.
+3. It adds, removes, renames, or reorders a CSV column.
+4. It adds a value of the CSV `run` column.
+5. It changes the meaning of a field or a column, such as the unit or the time basis.
+
+A new JSON field that the schema marks optional does not raise the version.
+A new candidate feature does not raise the version: feature names are values of lists and keys of `validation`, and the schema does not enumerate them.
+A change that raises the version MUST say so in `CHANGELOG.md`.
+
+The check runs in these places.
+`backtest` checks the report before it prints it or writes the CSV.
+`scripts/publish-daily-report.sh` runs `backtest-check` before any release call.
+`scripts/daily-prepare.sh` runs the same command on new files, before they replace the files of the day.
+It also runs it on a prepared day, and rebuilds a day whose files fail it.
+`scripts/daily-report.sh` runs it before it builds a report.
+On refused files before the first puck drop, that script skips with exit code 0, because the next hourly prepare builds them again.
+`backtest-check` exits 3 for files that do not match, and the scripts rebuild or stop on that code only.
+A crash, a broken install, a schema that the validator refuses, and a file that the system refuses to read exit 2, because a rebuild takes hours and cannot fix them.
+For the CSV, the check compares the header, the value count of each row, and the row count of each run with `runs[].games`.
+That finds a cut file and most pairs of files from two runs.
+It does not read the values, and two runs with equal counts pass.
+
+A release from before version 1 has a JSON file with no `schema_version`.
+It stays as published.
+
 ## Options not taken
 
 - A schema in a separate file tree outside the package. The wheel would not carry it, and a consumer could not find the version that matches its install.

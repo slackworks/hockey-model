@@ -120,6 +120,12 @@ def _add_backtest(parser: argparse.ArgumentParser) -> None:
     _add_workers(parser)
 
 
+def _add_backtest_check(parser: argparse.ArgumentParser) -> None:
+    """Add the two backtest files that the publish step checks."""
+    parser.add_argument("--report", type=Path, required=True, metavar="PATH")
+    parser.add_argument("--games", type=Path, required=True, metavar="PATH")
+
+
 def _add_daily(parser: argparse.ArgumentParser) -> None:
     """Add the options that pick the predicted game day and the interval level."""
     parser.add_argument(
@@ -231,6 +237,12 @@ def add_store_commands(add_parser: Callable[..., argparse.ArgumentParser]) -> No
     _add_refresh(refresh_parser)
     _add_fit(add_parser("fit", help="fit the game model on the stored games and save the fit"))
     _add_backtest(add_parser("backtest", help="score the model on the stored games"))
+    _add_backtest_check(
+        add_parser(
+            "backtest-check",
+            help="check the backtest JSON and CSV against the published contract",
+        )
+    )
     game = add_parser("game", help="predict one stored game with the live fit")
     game.add_argument("game_id", type=int)
     game.add_argument("--level", type=float, default=0.8)

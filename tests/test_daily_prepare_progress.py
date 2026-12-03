@@ -16,9 +16,15 @@ def test_prepare_logs_the_start_and_end_of_every_step_on_stderr_only(
     assert result.returncode == 0, result.stderr
     assert "progress " not in result.stdout
     starts = [line for line in result.stderr.splitlines() if " start elapsed=0.0s" in line]
-    assert [line.split()[2] for line in starts] == ["upgrade", "refresh", "backtest", "fit"]
+    assert [line.split()[2] for line in starts] == [
+        "upgrade",
+        "refresh",
+        "backtest",
+        "check",
+        "fit",
+    ]
     assert all(line.startswith("progress daily-prepare ") for line in starts)
-    for step in ("upgrade", "refresh", "backtest", "fit"):
+    for step in ("upgrade", "refresh", "backtest", "check", "fit"):
         assert f"progress daily-prepare {step} end elapsed=" in result.stderr
 
 

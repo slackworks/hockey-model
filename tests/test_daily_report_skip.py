@@ -4,7 +4,16 @@ import json
 from pathlib import Path
 
 import pytest
-from report_script_support import DAY, TAG, _calls, _env, _run, due_json, store_path
+from report_script_support import (
+    DAY,
+    TAG,
+    _calls,
+    _env,
+    _run,
+    due_json,
+    store_path,
+    write_backtest_files,
+)
 
 HASH_A = "a" * 64
 HASH_B = "b" * 64
@@ -19,8 +28,7 @@ def _prepared_store(tmp_path: Path) -> Path:
     store = store_path(tmp_path)
     store.parent.mkdir(parents=True, exist_ok=True)
     (store.parent / f"prepared-{DAY}").touch()
-    (store.parent / f"backtest-{DAY}.json").write_text("{}", encoding="utf-8")
-    (store.parent / f"backtest-games-{DAY}.csv").write_text("game_id\n", encoding="utf-8")
+    write_backtest_files(store.parent)
     return store
 
 
@@ -244,7 +252,7 @@ def test_a_marker_without_its_backtest_files_stops_the_run(
     code, stderr, out = _run_report(env, tmp_path)
     assert code == 1
     assert name in stderr
-    assert "--force" in stderr
+    assert "daily-prepare workflow" in stderr
     assert not (out / "complete").exists()
     assert not any("hockey-model refresh" in line for line in _calls(tmp_path))
 
@@ -311,3 +319,44 @@ def test_an_index_with_no_build_stops_the_run(fakes: Path, tmp_path: Path) -> No
     assert code == 1
     assert "names no build" in stderr
     assert not (out / "complete").exists()
+
+
+@pytest.mark.parametrize(
+    ("extra", "name", "message"),
+    [
+        pytest.param({}, f"backtest-{DAY}.json", "refused its files", id="old_report"),
+        pytest.param({"FAKE_CHECK_FAIL": "1"}, None, "did not run", id="no_check"),
+    ],
+)
+def test_backtest_files_that_publish_would_refuse_stop_the_run(
+    fakes: Path, tmp_path: Path, extra: dict[str, str], name: str | None, message: str
+) -> None:
+    env = _env_for(fakes, tmp_path, {"inputs_sha256": HASH_A}) | extra
+    if name is not None:
+        (store_path(tmp_path).parent / name).write_text("{}", encoding="utf-8")
+    code, stderr, out = _run_report(env, tmp_path)
+    assert code == 1
+    assert message in stderr
+    assert not (out / "complete").exists()
+    assert not any("hockey-model refresh" in line for line in _calls(tmp_path))
+
+
+@pytest.mark.parametrize(
+    ("extra", "expected"),
+    [
+        pytest.param({}, 0, id="mismatch_skips"),
+        pytest.param({"FAKE_CHECK_FAIL": "1"}, 1, id="no_check_still_fails"),
+    ],
+)
+def test_refused_backtest_files_before_the_puck_drop(
+    fakes: Path, tmp_path: Path, extra: dict[str, str], expected: int
+) -> None:
+    """The next hourly prepare builds refused files again, as it makes a missing marker."""
+    env = _env_for(fakes, tmp_path, {"inputs_sha256": HASH_A}) | extra
+    env["FAKE_DUE_JSON"] = due_json(puck_drop_passed=False)
+    (store_path(tmp_path).parent / f"backtest-{DAY}.json").write_text("{}", encoding="utf-8")
+    code, stderr, out = _run_report(env, tmp_path)
+    assert code == expected, stderr
+    assert ("first puck drop is still ahead" in stderr) is (expected == 0)
+    assert not (out / "complete").exists()
+    assert not any("hockey-model refresh" in line for line in _calls(tmp_path))

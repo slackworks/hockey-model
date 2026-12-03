@@ -5,9 +5,11 @@
 # Usage: daily-prepare.sh [--date YYYY-MM-DD] [--force] [--check-only] [--help]
 #   --date   Eastern game day to prepare. Default: today in Eastern time.
 #   --force  Rebuild the backtest and the fit for a day that is already prepared.
-#            Without it, a day with a prepared-DATE marker and a valid backtest-DATE.json
-#            skips both steps and exits 0 after the refresh. It also deletes the season row
-#            cache beside the store, so every season is built again.
+#            Without it, a day with a prepared-DATE marker and backtest files that pass
+#            backtest-check skips both steps and exits 0 after the refresh. Files that fail
+#            the check are built again, and a check that does not run stops the script.
+#            --force also deletes the season row cache beside the store, so every season is
+#            built again.
 #   --check-only
 #            Refresh and report whether the day needs a rebuild, then stop. Exit code 0 means
 #            the day is prepared and nothing else is needed. Exit code 4 means the caller must
@@ -91,6 +93,8 @@ mkdir -p "$store_dir"
 
 # shellcheck source=scripts/run-step.sh
 source "$(dirname "$0")/run-step.sh"
+# shellcheck source=scripts/backtest-check.sh
+source "$(dirname "$0")/backtest-check.sh"
 RUN_STEP_COMMAND=daily-prepare
 
 # The cache restores a store that older code wrote. The upgrade keeps every row and writes a
@@ -150,22 +154,31 @@ else
   run_step refresh uv run hockey-model "${refresh_args[@]}"
 fi
 
-# A day is complete when its marker and a backtest file with a live_features list of names
-# exist. The refresh above runs first, because it is cheap and keeps the store current for the
-# report. The check runs before any file is replaced, so a skip leaves the day's files in place.
+# A day is complete when its marker exists and its backtest files pass the check that the
+# publish step runs. The refresh above runs first, because it is cheap and keeps the store
+# current for the report. The check runs before any file is replaced, so a skip leaves the
+# files of the day in place.
 backtest_json="$store_dir/backtest-$day.json"
 backtest_games="$store_dir/backtest-games-$day.csv"
 workers="${BACKTEST_WORKERS:-4}"
 if [[ -f "$store_dir/prepared-$day" ]]; then
   why=""
-  if [[ ! -f "$backtest_json" ]]; then
-    why="$backtest_json is missing"
-  elif ! jq_error="$(jq -e '.live_features | type == "array" and all(type == "string")' \
-    "$backtest_json" 2>&1 >/dev/null)"; then
-    why="$backtest_json has no live_features list of names (${jq_error:-jq found a wrong type})"
-  fi
+  check_rc=0
+  check_backtest_files "$backtest_json" "$backtest_games" || check_rc=$?
+  case "$check_rc" in
+  0) ;;
+  "$BACKTEST_MISMATCH")
+    why="backtest-check refused the files of the day: $BACKTEST_ERROR"
+    ;;
+  *)
+    echo "daily-prepare: backtest-check did not run (exit code $check_rc):" \
+      "$BACKTEST_ERROR" >&2
+    echo "daily-prepare: a rebuild cannot fix this; fix that error, then run again." >&2
+    exit 1
+    ;;
+  esac
   if [[ -z "$why" && "$force" == 0 ]]; then
-    echo "daily-prepare: $day is already prepared (prepared-$day and backtest-$day.json exist);" \
+    echo "daily-prepare: $day is already prepared (its backtest files pass backtest-check);" \
       "pass --force to rebuild" >&2
     exit 0
   fi
@@ -202,12 +215,13 @@ fi
 # the fit succeeds, so a failed rebuild keeps the files of a day that was already prepared.
 run_step backtest uv run hockey-model backtest --games-out "$backtest_games.new" \
   --workers "$workers" >"$backtest_json.new"
+# A new file that fails the publish check stops here, before the fit and before it replaces
+# the files of the day.
+run_step check uv run hockey-model backtest-check --report "$backtest_json.new" \
+  --games "$backtest_games.new" >/dev/null
 # The fit serves only the features that passed the backtest's joint test. An empty list is
 # the Elo alone, and the fit command takes it as an empty --features value.
-if ! live_features="$(jq -er '.live_features | if type == "array" and all(type == "string") then join(",") else error("not names") end' "$backtest_json.new")"; then
-  echo "daily-prepare: $backtest_json.new has no live_features list of names; the fit needs it" >&2
-  exit 1
-fi
+live_features="$(jq -r '.live_features | join(",")' "$backtest_json.new")"
 if [[ -z "$live_features" ]]; then
   echo "daily-prepare: no feature passed the joint test, so the fit is the Elo alone" >&2
 fi
