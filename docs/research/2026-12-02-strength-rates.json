@@ -1,0 +1,551 @@
+{
+  "commit": "db8ba29eda99",
+  "store": {
+    "games": {
+      "rows": 16381,
+      "newest": "2026-12-02T20:41:51.537850+00:00"
+    },
+    "observations": {
+      "rows": 57101,
+      "newest": "2026-12-02T20:47:27.522511+00:00"
+    },
+    "stints": {
+      "rows": 5208642,
+      "newest": null
+    },
+    "event_status": {
+      "rows": 16102,
+      "newest": "2026-12-02T20:44:29.573008+00:00"
+    },
+    "pbp_events": {
+      "rows": 5153072,
+      "newest": null
+    },
+    "mp_team_games": {
+      "rows": 64640,
+      "newest": "2026-12-01T21:06:53.890474+00:00"
+    }
+  },
+  "settings": {
+    "strength": {
+      "window": 82,
+      "k_ev": 116000,
+      "k_st": 12000,
+      "selection_log_score": 3.807714675394478
+    },
+    "aggregate": {
+      "window": 41,
+      "k_ev": 144000,
+      "k_st": 0.0,
+      "selection_log_score": 3.8067283346586525
+    }
+  },
+  "coverage": {
+    "20142015": {
+      "scored_games": 0,
+      "fallback_games": 0,
+      "fallback_no_league": 0,
+      "v1_substituted": 0,
+      "reference_imputed": 0,
+      "strength_games": 1127,
+      "other_share": 0.00022817418264834652,
+      "excluded": {
+        "status incomplete": 192
+      }
+    },
+    "20152016": {
+      "scored_games": 1321,
+      "fallback_games": 0,
+      "fallback_no_league": 0,
+      "v1_substituted": 0,
+      "reference_imputed": 0,
+      "strength_games": 1123,
+      "other_share": 0.00017593672905841197,
+      "excluded": {
+        "status incomplete": 198
+      }
+    },
+    "20162017": {
+      "scored_games": 1317,
+      "fallback_games": 0,
+      "fallback_no_league": 0,
+      "v1_substituted": 0,
+      "reference_imputed": 0,
+      "strength_games": 1146,
+      "other_share": 0.00021029429983097686,
+      "excluded": {
+        "status incomplete": 171
+      }
+    },
+    "20172018": {
+      "scored_games": 1355,
+      "fallback_games": 11,
+      "fallback_no_league": 0,
+      "v1_substituted": 1,
+      "reference_imputed": 1,
+      "strength_games": 1150,
+      "other_share": 0.0002224974986897899,
+      "excluded": {
+        "status incomplete": 205
+      }
+    },
+    "20182019": {
+      "scored_games": 1358,
+      "fallback_games": 0,
+      "fallback_no_league": 0,
+      "v1_substituted": 0,
+      "reference_imputed": 0,
+      "strength_games": 1161,
+      "other_share": 0.00011673180253988553,
+      "excluded": {
+        "status incomplete": 197
+      }
+    },
+    "20192020": {
+      "scored_games": 1212,
+      "fallback_games": 0,
+      "fallback_no_league": 0,
+      "v1_substituted": 0,
+      "reference_imputed": 0,
+      "strength_games": 804,
+      "other_share": 0.0003323315520088622,
+      "excluded": {
+        "status incomplete": 408
+      }
+    },
+    "20202021": {
+      "scored_games": 952,
+      "fallback_games": 0,
+      "fallback_no_league": 0,
+      "v1_substituted": 0,
+      "reference_imputed": 0,
+      "strength_games": 457,
+      "other_share": 0.0008221658819268381,
+      "excluded": {
+        "status incomplete": 495
+      }
+    },
+    "20212022": {
+      "scored_games": 1401,
+      "fallback_games": 24,
+      "fallback_no_league": 0,
+      "v1_substituted": 1,
+      "reference_imputed": 1,
+      "strength_games": 890,
+      "other_share": 0.00045895412999836995,
+      "excluded": {
+        "no event status": 1,
+        "status incomplete": 510
+      }
+    },
+    "20222023": {
+      "scored_games": 1400,
+      "fallback_games": 0,
+      "fallback_no_league": 0,
+      "v1_substituted": 0,
+      "reference_imputed": 0,
+      "strength_games": 1121,
+      "other_share": 0.00011777433015236317,
+      "excluded": {
+        "status incomplete": 279
+      }
+    },
+    "20232024": {
+      "scored_games": 1400,
+      "fallback_games": 0,
+      "fallback_no_league": 0,
+      "v1_substituted": 0,
+      "reference_imputed": 0,
+      "strength_games": 1089,
+      "other_share": 0.00016308666496393705,
+      "excluded": {
+        "status incomplete": 311
+      }
+    },
+    "20242025": {
+      "scored_games": 1398,
+      "fallback_games": 0,
+      "fallback_no_league": 0,
+      "v1_substituted": 0,
+      "reference_imputed": 0,
+      "strength_games": 1035,
+      "other_share": 0.00011029400964658648,
+      "excluded": {
+        "no event status": 57,
+        "status incomplete": 306
+      }
+    },
+    "20252026": {
+      "scored_games": 1394,
+      "fallback_games": 0,
+      "fallback_no_league": 0,
+      "v1_substituted": 0,
+      "reference_imputed": 0,
+      "strength_games": 1096,
+      "other_share": 0.00014851358258486007,
+      "excluded": {
+        "no event status": 1,
+        "status incomplete": 297
+      }
+    },
+    "20262027": {
+      "scored_games": 0,
+      "fallback_games": 0,
+      "fallback_no_league": 0,
+      "v1_substituted": 0,
+      "reference_imputed": 0,
+      "strength_games": 159,
+      "other_share": 7.808433107756377e-05,
+      "excluded": {
+        "no event status": 110,
+        "status incomplete": 45,
+        "status provisional": 130
+      }
+    }
+  },
+  "faults": [],
+  "balance": {
+    "pooled": {
+      "reconciled": {
+        "games": 12199,
+        "penalties": 7.399786867776047,
+        "advantage_share": 0.13631714411993298
+      },
+      "incomplete": {
+        "games": 3569,
+        "penalties": 8.034463435135892,
+        "advantage_share": 0.1465038306559359
+      },
+      "penalty_difference": -0.6346765673598451,
+      "penalty_difference_se": 0.07252414740216827
+    },
+    "seasons": {
+      "20142015": {
+        "reconciled": {
+          "games": 1127,
+          "penalties": 7.882874889086069,
+          "advantage_share": 0.14280845215506105
+        },
+        "incomplete": {
+          "games": 192,
+          "penalties": 8.744791666666666,
+          "advantage_share": 0.15466273515525042
+        },
+        "penalty_difference": -0.8619167775805971,
+        "penalty_difference_se": 0.31972490667121534
+      },
+      "20152016": {
+        "reconciled": {
+          "games": 1123,
+          "penalties": 8.028495102404275,
+          "advantage_share": 0.14471711952237137
+        },
+        "incomplete": {
+          "games": 198,
+          "penalties": 8.646464646464647,
+          "advantage_share": 0.15474251969213357
+        },
+        "penalty_difference": -0.6179695440603723,
+        "penalty_difference_se": 0.2892435248399791
+      },
+      "20162017": {
+        "reconciled": {
+          "games": 1146,
+          "penalties": 7.544502617801047,
+          "advantage_share": 0.1384747860556104
+        },
+        "incomplete": {
+          "games": 171,
+          "penalties": 9.152046783625732,
+          "advantage_share": 0.1577820615908657
+        },
+        "penalty_difference": -1.6075441658246845,
+        "penalty_difference_se": 0.36478577675181045
+      },
+      "20172018": {
+        "reconciled": {
+          "games": 1150,
+          "penalties": 7.370434782608696,
+          "advantage_share": 0.13850004036418573
+        },
+        "incomplete": {
+          "games": 205,
+          "penalties": 8.292682926829269,
+          "advantage_share": 0.15711092287976194
+        },
+        "penalty_difference": -0.922248144220573,
+        "penalty_difference_se": 0.26279290214378276
+      },
+      "20182019": {
+        "reconciled": {
+          "games": 1161,
+          "penalties": 7.035314384151594,
+          "advantage_share": 0.13313175650025888
+        },
+        "incomplete": {
+          "games": 197,
+          "penalties": 7.8274111675126905,
+          "advantage_share": 0.14336586273556973
+        },
+        "penalty_difference": -0.7920967833610968,
+        "penalty_difference_se": 0.2656698984057167
+      },
+      "20192020": {
+        "reconciled": {
+          "games": 804,
+          "penalties": 6.8606965174129355,
+          "advantage_share": 0.13788809310417643
+        },
+        "incomplete": {
+          "games": 408,
+          "penalties": 8.409313725490197,
+          "advantage_share": 0.1711618907257726
+        },
+        "penalty_difference": -1.5486172080772613,
+        "penalty_difference_se": 0.22717729000156
+      },
+      "20202021": {
+        "reconciled": {
+          "games": 457,
+          "penalties": 6.264770240700219,
+          "advantage_share": 0.1273257712455737
+        },
+        "incomplete": {
+          "games": 495,
+          "penalties": 7.646464646464646,
+          "advantage_share": 0.14928788994522335
+        },
+        "penalty_difference": -1.381694405764427,
+        "penalty_difference_se": 0.21370958615018598
+      },
+      "20212022": {
+        "reconciled": {
+          "games": 890,
+          "penalties": 7.28876404494382,
+          "advantage_share": 0.13429586554182313
+        },
+        "incomplete": {
+          "games": 510,
+          "penalties": 7.909803921568628,
+          "advantage_share": 0.14402896904808793
+        },
+        "penalty_difference": -0.621039876624808,
+        "penalty_difference_se": 0.19570782904808715
+      },
+      "20222023": {
+        "reconciled": {
+          "games": 1121,
+          "penalties": 7.683318465655665,
+          "advantage_share": 0.144265250344956
+        },
+        "incomplete": {
+          "games": 279,
+          "penalties": 8.07168458781362,
+          "advantage_share": 0.14232811112731608
+        },
+        "penalty_difference": -0.3883661221579544,
+        "penalty_difference_se": 0.25388506958882195
+      },
+      "20232024": {
+        "reconciled": {
+          "games": 1089,
+          "penalties": 7.591368227731864,
+          "advantage_share": 0.1388612874029585
+        },
+        "incomplete": {
+          "games": 311,
+          "penalties": 7.826366559485531,
+          "advantage_share": 0.13680851178167297
+        },
+        "penalty_difference": -0.23499833175366724,
+        "penalty_difference_se": 0.2511817703780637
+      },
+      "20242025": {
+        "reconciled": {
+          "games": 1035,
+          "penalties": 6.954589371980676,
+          "advantage_share": 0.12086270168959438
+        },
+        "incomplete": {
+          "games": 306,
+          "penalties": 7.130718954248366,
+          "advantage_share": 0.11710252502065056
+        },
+        "penalty_difference": -0.1761295822676905,
+        "penalty_difference_se": 0.24201167819873512
+      },
+      "20252026": {
+        "reconciled": {
+          "games": 1096,
+          "penalties": 7.423357664233577,
+          "advantage_share": 0.12803819458657545
+        },
+        "incomplete": {
+          "games": 297,
+          "penalties": 7.942760942760943,
+          "advantage_share": 0.13410662256707787
+        },
+        "penalty_difference": -0.5194032785273661,
+        "penalty_difference_se": 0.2742123595462685
+      }
+    }
+  },
+  "goals": {
+    "all": {
+      "games": 13187,
+      "estimators": {
+        "v1": {
+          "log_score": 3.859555029847358,
+          "mean_forecast": 2.9934611251190146,
+          "mean_observed": 2.9922651095776143,
+          "coverage": 0.8806021081368014,
+          "width": 4.273337377720482
+        },
+        "strength": {
+          "log_score": 3.8477330765042463,
+          "mean_forecast": 2.9869749476282643,
+          "mean_observed": 2.9922651095776143,
+          "coverage": 0.8810571016910593,
+          "width": 4.261772958216425
+        },
+        "aggregate": {
+          "log_score": 3.8466743049252576,
+          "mean_forecast": 2.972472523484603,
+          "mean_observed": 2.9922651095776143,
+          "coverage": 0.8810950178205809,
+          "width": 4.249791461287632
+        }
+      },
+      "strength_minus_v1": {
+        "mean_difference": -0.011821953343112203,
+        "interval": [
+          -0.016832879070277237,
+          -0.007445589280603849
+        ]
+      },
+      "strength_minus_aggregate": {
+        "mean_difference": 0.001058771578988844,
+        "interval": [
+          -0.0014257066658274634,
+          0.0035650248938004143
+        ]
+      },
+      "aggregate_minus_v1": {
+        "mean_difference": -0.012880724922101046,
+        "interval": [
+          -0.01798849046729079,
+          -0.008457756339580059
+        ]
+      }
+    },
+    "primary": {
+      "games": 5592,
+      "estimators": {
+        "v1": {
+          "log_score": 3.880307844534417,
+          "mean_forecast": 3.149576739091559,
+          "mean_observed": 3.0756437768240343,
+          "coverage": 0.891541487839771,
+          "width": 4.478272532188841
+        },
+        "strength": {
+          "log_score": 3.872754032842828,
+          "mean_forecast": 3.110701294322854,
+          "mean_observed": 3.0756437768240343,
+          "coverage": 0.8876967095851216,
+          "width": 4.4090665236051505
+        },
+        "aggregate": {
+          "log_score": 3.8717773804233913,
+          "mean_forecast": 3.080215227766755,
+          "mean_observed": 3.0756437768240343,
+          "coverage": 0.8868025751072961,
+          "width": 4.382153075822604
+        }
+      },
+      "strength_minus_v1": {
+        "mean_difference": -0.007553811691588817,
+        "interval": [
+          -0.014835952070792606,
+          -0.0008488055511435097
+        ]
+      },
+      "strength_minus_aggregate": {
+        "mean_difference": 0.0009766524194370397,
+        "interval": [
+          -0.002796419586548866,
+          0.005139150611122582
+        ]
+      },
+      "aggregate_minus_v1": {
+        "mean_difference": -0.008530464111025857,
+        "interval": [
+          -0.015736199984155087,
+          -0.0020555522942275377
+        ]
+      }
+    }
+  },
+  "wins": {
+    "all": {
+      "games": 13187,
+      "reference_log_loss": 0.6685093753772103,
+      "candidates": {
+        "strength_xg,rest": {
+          "log_loss": 0.6704708627890695,
+          "mean_difference": 0.001961487411859342,
+          "interval": [
+            0.0009178804444844199,
+            0.0029904219801213236
+          ]
+        },
+        "xg_form,strength_xg,rest": {
+          "log_loss": 0.6687784395003534,
+          "mean_difference": 0.00026906412314318923,
+          "interval": [
+            -0.0003228491951929444,
+            0.000872086243316619
+          ]
+        },
+        "aggregate_xg,rest": {
+          "log_loss": 0.6696312522731932,
+          "mean_difference": 0.0011218768959830097,
+          "interval": [
+            9.381006493065719e-05,
+            0.0021083519538014394
+          ]
+        }
+      }
+    },
+    "primary": {
+      "games": 5592,
+      "reference_log_loss": 0.6680904737344657,
+      "candidates": {
+        "strength_xg,rest": {
+          "log_loss": 0.6704387495626725,
+          "mean_difference": 0.0023482758282067618,
+          "interval": [
+            0.000724463611265904,
+            0.003910024336994384
+          ]
+        },
+        "xg_form,strength_xg,rest": {
+          "log_loss": 0.6682968195922087,
+          "mean_difference": 0.00020634585774290706,
+          "interval": [
+            -0.000255842446671208,
+            0.0006318478144149969
+          ]
+        },
+        "aggregate_xg,rest": {
+          "log_loss": 0.6699606427766085,
+          "mean_difference": 0.0018701690421427573,
+          "interval": [
+            0.00017720680464171208,
+            0.0035440575638872544
+          ]
+        }
+      }
+    }
+  }
+}

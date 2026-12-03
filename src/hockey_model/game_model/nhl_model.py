@@ -88,7 +88,7 @@ def _check_projection_inputs(rate: float, level: float) -> None:
         )
 
 
-def _projection(rate: float, level: float, where: str) -> Projection:
+def goal_projection(rate: float, level: float, where: str) -> Projection:
     """Return the goal interval of one side. ``where`` names the game and the side in an error."""
     try:
         _check_projection_inputs(rate, level)
@@ -163,6 +163,35 @@ def _clamp_notes(game: Game, home_rate: float, away_rate: float) -> list[Missing
     ]
 
 
+def aggregate_goal_rates(
+    conn: sqlite3.Connection, home: str, away: str, cutoff: datetime
+) -> tuple[float, float, list[MissingInput], bool]:
+    """Return both v1 goal rates, their gaps, and whether MoneyPuck data set a rate."""
+    home_for, home_against, home_xg = _goals_for_and_against(conn, home, cutoff)
+    away_for, away_against, away_xg = _goals_for_and_against(conn, away, cutoff)
+    notes: list[MissingInput] = []
+    rates: list[float] = []
+    for team, own, theirs, used_xg in (
+        (home, home_for, away_against, home_xg),
+        (away, away_for, home_against, away_xg),
+    ):
+        attack, defence = _mean(own), _mean(theirs)
+        if attack is None or defence is None:
+            note = f"no games before this game; {LEAGUE_GOALS} goals is used"
+            notes.append(MissingInput(MissingKind.XG_FORM, team, note))
+            rates.append(LEAGUE_GOALS)
+            continue
+        if not used_xg:
+            note = "the expected goals come from actual goals, not MoneyPuck expected goals"
+            notes.append(MissingInput(MissingKind.XG_FORM, team, note))
+        else:
+            lag = mp_form_lag(conn, team, cutoff)
+            if lag is not None:
+                notes.append(MissingInput(MissingKind.STALE_SOURCE, team, lag.note()))
+        rates.append((attack + defence) / 2)
+    return rates[0], rates[1], notes, home_xg or away_xg
+
+
 class NhlGameModel:
     """Predict a game from the store, as known at the prediction time."""
 
@@ -177,34 +206,6 @@ class NhlGameModel:
         self._fit = artifact.fit
         self._mode = goalie_mode
 
-    def _expected_goals(
-        self, game: Game, cutoff: datetime
-    ) -> tuple[float, float, list[MissingInput], bool]:
-        """Return both goal rates, their gaps, and whether MoneyPuck data set a rate."""
-        home_for, home_against, home_xg = _goals_for_and_against(self._conn, game.home, cutoff)
-        away_for, away_against, away_xg = _goals_for_and_against(self._conn, game.away, cutoff)
-        notes: list[MissingInput] = []
-        rates: list[float] = []
-        for team, own, theirs, used_xg in (
-            (game.home, home_for, away_against, home_xg),
-            (game.away, away_for, home_against, away_xg),
-        ):
-            attack, defence = _mean(own), _mean(theirs)
-            if attack is None or defence is None:
-                note = f"no games before this game; {LEAGUE_GOALS} goals is used"
-                notes.append(MissingInput(MissingKind.XG_FORM, team, note))
-                rates.append(LEAGUE_GOALS)
-                continue
-            if not used_xg:
-                note = "the expected goals come from actual goals, not MoneyPuck expected goals"
-                notes.append(MissingInput(MissingKind.XG_FORM, team, note))
-            else:
-                lag = mp_form_lag(self._conn, team, cutoff)
-                if lag is not None:
-                    notes.append(MissingInput(MissingKind.STALE_SOURCE, team, lag.note()))
-            rates.append((attack + defence) / 2)
-        return rates[0], rates[1], notes, home_xg or away_xg
-
     def predict(self, game: Game, as_of: datetime, level: float) -> GamePrediction:
         """Return the win chances and expected goals of ``game`` as known at ``as_of``."""
         cutoff = min(as_of, game.start)
@@ -213,7 +214,9 @@ class NhlGameModel:
             self._conn, game, as_of, elo, goalie_mode=self._mode, names=self._fit.features
         )
         home_win = predict_logistic(self._fit, row)
-        home_rate, away_rate, goal_notes, goals_use_moneypuck = self._expected_goals(game, cutoff)
+        home_rate, away_rate, goal_notes, goals_use_moneypuck = aggregate_goal_rates(
+            self._conn, game.home, game.away, cutoff
+        )
         missing = [*row.missing, *goal_notes]
         missing.extend(
             MissingInput(MissingKind.STALE_SOURCE, None, f"{source}: {reason}")
@@ -225,8 +228,8 @@ class NhlGameModel:
         return GamePrediction(
             home_win=home_win,
             away_win=1.0 - home_win,
-            home_goals=_projection(home_rate, level, f"game {game.game_id} {game.home} (home)"),
-            away_goals=_projection(away_rate, level, f"game {game.game_id} {game.away} (away)"),
+            home_goals=goal_projection(home_rate, level, f"game {game.game_id} {game.home} (home)"),
+            away_goals=goal_projection(away_rate, level, f"game {game.game_id} {game.away} (away)"),
             missing=tuple(missing),
             credits=credits,
             degraded_inputs=row.imputed,
