@@ -147,9 +147,11 @@ Every season through 2025-26 is spent for exploration of this question too.
 ### Reconciled games have fewer penalties
 
 The report compares the two groups from the play-by-play.
-An incomplete game has more penalties and more events with unequal skaters than a reconciled one, with the largest gap from 2019-20 to 2021-22.
+An incomplete game has more penalties than a reconciled one in every season.
+Over all seasons it also has more events with unequal skaters, but not in each season: from 2022-23 through 2024-25 the share is about equal or slightly lower.
 The league `T[pp1]` and `T[pk1]`, and the team power play and penalty kill samples, therefore lean toward games with fewer penalties.
-The split gives every team the same class times, so the lean does not change the comparison between teams in this run.
+The split gives every team the same class times, so the lean is not expected to change the comparison between teams much in this run.
+That was not tested, and a shared `T[pp1]` that is too low still scales the differences between teams.
 #57 MUST NOT take class times or penalty rates from reconciled games alone.
 
 ### The level of the strength forecast
