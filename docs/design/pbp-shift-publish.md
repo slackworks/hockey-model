@@ -10,7 +10,7 @@ The text below describes the code until then, and "The redistribution question" 
 #35 builds a reconciled play-by-play and shift dataset inside the hockey-model store.
 No supported way exists for a consumer to read it.
 hockey-model publishes only the daily report releases (#111, #196, #257).
-A consumer asked to read this data from hockey-model.
+A betting consumer captured this data itself, and asked to read it from hockey-model instead.
 
 ## What is published
 
@@ -241,6 +241,8 @@ The repository stays public.
 Ben accepts the risk under the [NHL Terms of Service](https://www.nhl.com/info/terms-of-service), updated 2025-10-29.
 Sections 2 and 7 of those terms bar scraping, and bar distribution of NHL content or its entry into a database without written consent.
 The NHL has not given consent.
+The same acceptance covers published values that come from MoneyPuck data.
+The README states that MoneyPuck allows non-commercial use only and asks for credit.
 
 hockey-model publishes model outputs, and derived per-game summary stats that it computes as features for consumers or for its own models.
 It does not publish event-level play-by-play, per-event rosters, or shift and stint tables.
