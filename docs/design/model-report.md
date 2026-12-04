@@ -307,7 +307,7 @@ The publish uses the built-in `github.token` with `contents: write` on one job o
 That job is the boundary of the token, so it runs no package code and no `uv sync`.
 The daily report publish does not have this boundary yet (#447).
 A job with `contents: read` builds the model report, runs the checks, and writes the SHA-256 of each file and the new index entry.
-The write job checks those sums, merges the entry into the index with `jq`, and makes the release calls.
+The write job checks those sums, applies check 7, merges the entry into the index with `jq`, and makes the release calls.
 No `PBP_RELEASE_TOKEN` secret and no other new secret is needed.
 No reason for a separate token was found, because the releases are in the same repository and nothing has to start from a release event.
 
@@ -322,7 +322,13 @@ The index is a read, change, and write of one asset, so one publish runs at a ti
 4. The numbers agree with each other. `home` and `away` of `win` sum to 1, and each interval holds its value. The regulation results sum to 1. A count has no negative `min` or `mean`, except `plus_minus` and a margin. Each `game_id` appears once, and `date` matches the file name.
 5. Each block has its model: `score` needs `models.score`, a goalie `forecast` needs `models.goalie`, and `skaters` needs `models.player`.
 6. No name or note holds a control character or a text direction character.
-7. Just before the upload, no game with `made_after_start` false has started. Such a build is not published, and the next run builds again.
+7. Just before the upload, the write job removes each entry with `made_after_start` false whose game has started, and publishes the rest.
+
+The removal changes the file hash and the `games` list of the index entry, and the write job computes both again with `jq`.
+The other entries keep their `content_sha256`, and `header_sha256` does not cover `games`.
+A file with no entry left is not published.
+The lookup rule does not change, because a removed game started before the file exists.
+A removed game with no earlier entry gets its one late entry under rule 6.
 
 ### The daily report
 
@@ -416,6 +422,7 @@ Track A is for the betting consumer, which moves first:
 2. Publish `model-reports-DATE`: the index and its schema, the gate that runs to the last start, and the daily report line.
 3. Move the betting consumer from the daily report to the model report.
 4. Add `start_probability` and `team_win_if_starts` (after #49).
+5. Measure the build time of the model report once version 1 runs, because a slow build loses the games that start during it.
 
 Track B is the player block, and it does not wait for the other blocks:
 
