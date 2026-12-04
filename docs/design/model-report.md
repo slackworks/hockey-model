@@ -146,7 +146,7 @@ A new player model therefore does not change `models.win.version`, which a consu
 | `season`, `game_type` | | The NHL season, and 2 for the regular season or 3 for the playoffs. A backtest filters on them |
 | `as_of` | instant | The inputs are those known at this time. It is the build time, or the start for a late build |
 | `made_after_start` | boolean | The build ran at or after the start |
-| `content_sha256` | hex | The hash of the game entry without `content_sha256` and `as_of`, with the age in a stale-source note removed, by `json_sha256` (`src/hockey_model/json_hash.py`) |
+| `content_sha256` | hex | The hash of the game entry without `content_sha256`, `as_of`, and each goalie `read_at`, with the age in a stale-source note removed, by `json_sha256` (`src/hockey_model/json_hash.py`) |
 | `win.home`, `win.away` | probability | The full game, overtime and shootout included |
 | `win.interval` | probability | Model uncertainty only, at `level` |
 | `expected_goals` | goals | The mean for each side. `basis` is `recent_form` today and `score_model` after #52 |
@@ -155,7 +155,7 @@ A new player model therefore does not change `models.win.version`, which a consu
 | `score.regulation_result` | probability | Home, draw, and away after 60 minutes |
 | `score.regulation`, `score.final` | goals | Distributions of each side, the total, and the margin (home minus away). `final` counts one goal for a shootout win, as in `docs/design/outcome-contracts.md` |
 | `goalies.home[]`, `goalies.away[]` | | Each candidate to start. An empty list has an entry in `missing` that says why |
-| `source`, `read_at` | | The source of the status, and the time of its read. A `model_guess` has a null `read_at`, because no source was read |
+| `source`, `read_at` | | The source of the status, and the time of the first read that gave this `status` and `source`. A later read of the same value does not move it. A `model_guess` has a null `read_at`, because no source was read |
 | `start_probability` | probability | Null for every candidate until a start model exists. Then the values of one team sum to 1, or to less when a `no_nhl_id` candidate is left out. They are never scaled up to hide that candidate |
 | `team_win_if_starts` | probability | The win chance of his team when he starts, over the candidates of the other team |
 | `forecast.shots_against`, `saves`, `goals_against` | count | Distributions, when he starts |
@@ -289,7 +289,7 @@ A corrected view is a restatement, and it does not go into a model report releas
 
 The daily report workflow runs each hour, and GitHub can start a scheduled run 10 to 60 minutes late (`docs/design/daily-report-triggers.md:7`).
 A goalie news item shortly before a start can therefore miss the last build.
-`start_probability` carries that doubt, and `read_at` shows the age of the goalie read.
+`start_probability` carries that doubt, and `read_at` shows since when the sources gave that status.
 
 The gate of the model report stays due until the last start of the day, not the first.
 
