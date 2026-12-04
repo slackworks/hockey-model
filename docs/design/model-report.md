@@ -279,6 +279,11 @@ A goalie news item shortly before a start can therefore miss the last build.
 
 The gate of the model report stays due until the last start of the day, not the first.
 
+The daily report skips a run whose own numbers did not change, and it publishes nothing after the first puck drop (`scripts/daily-report.sh`, `src/hockey_model/report_gate.py`).
+The model report therefore has its own gate output, its own change check, and its own completion marker.
+A skip or a failure of the daily report does not skip it.
+A publish that waits and is replaced loses nothing, because the next run compares its build with the release.
+
 ### The workflow and its token
 
 The model report build runs in the `build` job of `daily-report.yml`, which already holds the store.
