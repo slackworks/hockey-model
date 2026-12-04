@@ -1,0 +1,403 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Model report of one game day",
+  "description": "The model-report-YYYY-MM-DD-HHMMSSZ.json release asset. docs/design/model-report.md gives the meaning and the unit of each field. A block that is absent is a block that the producer does not make yet. A block that is null is a block that the producer makes but cannot give for this game.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "date",
+    "generated_at",
+    "level",
+    "models",
+    "credits",
+    "limitations",
+    "training_gaps",
+    "games"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "date": {"$ref": "#/$defs/date"},
+    "generated_at": {"$ref": "#/$defs/instant"},
+    "level": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1},
+    "models": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["win"],
+      "properties": {
+        "win": {"$ref": "#/$defs/model"},
+        "score": {"$ref": "#/$defs/model"},
+        "goalie": {"$ref": "#/$defs/model"},
+        "player": {"$ref": "#/$defs/model"}
+      }
+    },
+    "credits": {"type": "array", "items": {"type": "string"}},
+    "limitations": {"type": "array", "items": {"type": "string"}},
+    "training_gaps": {"type": "array", "items": {"type": "string"}},
+    "games": {"type": "array", "items": {"$ref": "#/$defs/game"}}
+  },
+  "$defs": {
+    "date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "format": "date"},
+    "instant": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}\\+00:00$"
+    },
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "team": {"type": "string", "pattern": "^[A-Z]{3}$"},
+    "probability": {"type": "number", "minimum": 0, "maximum": 1},
+    "optional_probability": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+    "nhl_id": {"type": "integer", "minimum": 1},
+    "optional_rate": {"type": ["number", "null"], "minimum": 0},
+    "person": {"type": "string", "minLength": 1, "maxLength": 100},
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "fit_sha256", "code_sha", "artifact_id", "features"],
+      "properties": {
+        "version": {"type": "string", "pattern": "^[0-9a-f]{16}$"},
+        "fit_sha256": {"$ref": "#/$defs/sha256"},
+        "code_sha": {"type": ["string", "null"], "pattern": "^[0-9a-f]{40}$"},
+        "artifact_id": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+        "features": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "distribution": {
+      "description": "A distribution of a whole number. pmf[i] is the chance of the value min + i. The first entry also holds every smaller value, and the last entry every larger one. mean is the mean before that grouping.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mean", "min", "pmf"],
+      "properties": {
+        "mean": {"type": "number"},
+        "min": {"type": "integer"},
+        "pmf": {"type": "array", "minItems": 2, "items": {"$ref": "#/$defs/probability"}}
+      }
+    },
+    "duration": {
+      "description": "A time on ice in seconds.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mean", "sd"],
+      "properties": {
+        "mean": {"type": "number", "minimum": 0},
+        "sd": {"type": "number", "minimum": 0}
+      }
+    },
+    "note_kind": {
+      "enum": [
+        "goalie_unconfirmed",
+        "goalie_unknown",
+        "goalie_conflict",
+        "xg_form",
+        "form_games_left_out",
+        "goalie_form",
+        "stale_source",
+        "late_run",
+        "rest_unknown",
+        "no_nhl_id",
+        "league_default",
+        "block_unavailable"
+      ]
+    },
+    "win": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["home", "away", "interval"],
+      "properties": {
+        "home": {"$ref": "#/$defs/probability"},
+        "away": {"$ref": "#/$defs/probability"},
+        "interval": {
+          "description": "Model uncertainty only, at the report level.",
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["home_low", "home_high", "away_low", "away_high"],
+          "properties": {
+            "home_low": {"$ref": "#/$defs/probability"},
+            "home_high": {"$ref": "#/$defs/probability"},
+            "away_low": {"$ref": "#/$defs/probability"},
+            "away_high": {"$ref": "#/$defs/probability"}
+          }
+        }
+      }
+    },
+    "expected_goals": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["home", "away", "basis"],
+      "properties": {
+        "home": {"type": "number", "minimum": 0},
+        "away": {"type": "number", "minimum": 0},
+        "basis": {"enum": ["recent_form", "score_model"]}
+      }
+    },
+    "inputs": {
+      "description": "The values that the win model read for this game.",
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["elo_logit", "features"],
+      "properties": {
+        "elo_logit": {"type": "number"},
+        "features": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "number"}}
+      }
+    },
+    "strength_rates": {
+      "description": "Derived rates of one team in one strength state.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "seconds_per_game": {"$ref": "#/$defs/optional_rate"},
+        "goals_for_per60": {"$ref": "#/$defs/optional_rate"},
+        "goals_against_per60": {"$ref": "#/$defs/optional_rate"},
+        "corsi_for_per60": {"$ref": "#/$defs/optional_rate"},
+        "corsi_against_per60": {"$ref": "#/$defs/optional_rate"},
+        "fenwick_for_per60": {"$ref": "#/$defs/optional_rate"},
+        "fenwick_against_per60": {"$ref": "#/$defs/optional_rate"},
+        "expected_goals_for_per60": {"$ref": "#/$defs/optional_rate"},
+        "expected_goals_against_per60": {"$ref": "#/$defs/optional_rate"}
+      }
+    },
+    "team_rates": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ev": {"$ref": "#/$defs/strength_rates"},
+        "pp": {"$ref": "#/$defs/strength_rates"},
+        "sh": {"$ref": "#/$defs/strength_rates"},
+        "penalties_taken_per_game": {"$ref": "#/$defs/optional_rate"},
+        "penalties_drawn_per_game": {"$ref": "#/$defs/optional_rate"},
+        "pp_pct": {"$ref": "#/$defs/optional_probability"},
+        "pk_pct": {"$ref": "#/$defs/optional_probability"},
+        "faceoff_win_pct": {"$ref": "#/$defs/optional_probability"}
+      }
+    },
+    "team_context": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["window_games", "home", "away"],
+      "properties": {
+        "window_games": {"type": "integer", "minimum": 1},
+        "home": {"$ref": "#/$defs/team_rates"},
+        "away": {"$ref": "#/$defs/team_rates"}
+      }
+    },
+    "score_view": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["home_goals", "away_goals", "total", "margin"],
+      "properties": {
+        "home_goals": {"$ref": "#/$defs/distribution"},
+        "away_goals": {"$ref": "#/$defs/distribution"},
+        "total": {"$ref": "#/$defs/distribution"},
+        "margin": {"$ref": "#/$defs/distribution"}
+      }
+    },
+    "score": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["regulation_result", "regulation", "final"],
+      "properties": {
+        "regulation_result": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["home", "draw", "away"],
+          "properties": {
+            "home": {"$ref": "#/$defs/probability"},
+            "draw": {"$ref": "#/$defs/probability"},
+            "away": {"$ref": "#/$defs/probability"}
+          }
+        },
+        "regulation": {"$ref": "#/$defs/score_view"},
+        "final": {"$ref": "#/$defs/score_view"}
+      }
+    },
+    "goalie_forecast": {
+      "description": "Conditional on this goalie starting.",
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": [
+        "shots_against",
+        "saves",
+        "goals_against",
+        "save_probability",
+        "shutout",
+        "toi"
+      ],
+      "properties": {
+        "shots_against": {"$ref": "#/$defs/distribution"},
+        "saves": {"$ref": "#/$defs/distribution"},
+        "goals_against": {"$ref": "#/$defs/distribution"},
+        "save_probability": {"$ref": "#/$defs/probability"},
+        "shutout": {"$ref": "#/$defs/probability"},
+        "toi": {"$ref": "#/$defs/duration"}
+      }
+    },
+    "goalie": {
+      "type": "object",
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {"properties": {"source": {"const": "model_guess"}}},
+          "then": {"properties": {"read_at": {"type": "null"}}},
+          "else": {"properties": {"read_at": {"type": "string"}}}
+        }
+      ],
+      "required": [
+        "nhl_id",
+        "name",
+        "status",
+        "source",
+        "read_at",
+        "start_probability",
+        "team_win_if_starts"
+      ],
+      "properties": {
+        "nhl_id": {"$ref": "#/$defs/nhl_id"},
+        "name": {"$ref": "#/$defs/person"},
+        "status": {"enum": ["confirmed", "likely", "unknown"]},
+        "source": {"enum": ["espn", "daily_faceoff", "nhl_boxscore", "model_guess"]},
+        "read_at": {"anyOf": [{"$ref": "#/$defs/instant"}, {"type": "null"}]},
+        "start_probability": {"$ref": "#/$defs/optional_probability"},
+        "team_win_if_starts": {"$ref": "#/$defs/optional_probability"},
+        "forecast": {"$ref": "#/$defs/goalie_forecast"}
+      }
+    },
+    "goalies": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["home", "away"],
+      "properties": {
+        "home": {"type": "array", "items": {"$ref": "#/$defs/goalie"}},
+        "away": {"type": "array", "items": {"$ref": "#/$defs/goalie"}}
+      }
+    },
+    "skater": {
+      "description": "Every distribution and time is conditional on the player dressing.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["nhl_id", "name", "team", "position", "dress_probability", "toi", "stats"],
+      "properties": {
+        "nhl_id": {"$ref": "#/$defs/nhl_id"},
+        "name": {"$ref": "#/$defs/person"},
+        "team": {"$ref": "#/$defs/team"},
+        "position": {"enum": ["C", "L", "R", "D"]},
+        "dress_probability": {"$ref": "#/$defs/optional_probability"},
+        "toi": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["all"],
+          "properties": {
+            "all": {"$ref": "#/$defs/duration"},
+            "ev": {"$ref": "#/$defs/duration"},
+            "pp": {"$ref": "#/$defs/duration"},
+            "sh": {"$ref": "#/$defs/duration"}
+          }
+        },
+        "stats": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": false,
+          "properties": {
+            "goals": {"$ref": "#/$defs/distribution"},
+            "assists": {"$ref": "#/$defs/distribution"},
+            "points": {"$ref": "#/$defs/distribution"},
+            "shots_on_goal": {"$ref": "#/$defs/distribution"},
+            "power_play_points": {"$ref": "#/$defs/distribution"},
+            "short_handed_points": {"$ref": "#/$defs/distribution"},
+            "game_winning_goals": {"$ref": "#/$defs/distribution"},
+            "plus_minus": {"$ref": "#/$defs/distribution"},
+            "penalty_minutes": {"$ref": "#/$defs/distribution"},
+            "hits": {"$ref": "#/$defs/distribution"},
+            "blocked_shots": {"$ref": "#/$defs/distribution"},
+            "faceoff_wins": {"$ref": "#/$defs/distribution"}
+          }
+        }
+      }
+    },
+    "game": {
+      "type": "object",
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {"properties": {"win": {"type": "null"}}},
+          "then": {"properties": {"skipped": {"type": "string"}}},
+          "else": {"properties": {"skipped": {"type": "null"}}}
+        }
+      ],
+      "required": [
+        "game_id",
+        "season",
+        "game_type",
+        "away",
+        "home",
+        "start_utc",
+        "state",
+        "skipped",
+        "as_of",
+        "made_after_start",
+        "content_sha256",
+        "win",
+        "expected_goals",
+        "inputs",
+        "goalies",
+        "missing",
+        "degraded_inputs",
+        "training"
+      ],
+      "properties": {
+        "game_id": {"type": "integer", "minimum": 1},
+        "season": {"type": "integer", "minimum": 19000000},
+        "game_type": {"enum": [2, 3]},
+        "away": {"$ref": "#/$defs/team"},
+        "home": {"$ref": "#/$defs/team"},
+        "start_utc": {"$ref": "#/$defs/instant"},
+        "state": {"type": "string", "pattern": "^[A-Z]{1,16}$"},
+        "skipped": {"type": ["string", "null"], "maxLength": 200},
+        "as_of": {"$ref": "#/$defs/instant"},
+        "made_after_start": {"type": "boolean"},
+        "content_sha256": {"$ref": "#/$defs/sha256"},
+        "win": {"$ref": "#/$defs/win"},
+        "expected_goals": {"$ref": "#/$defs/expected_goals"},
+        "inputs": {"$ref": "#/$defs/inputs"},
+        "team_context": {"$ref": "#/$defs/team_context"},
+        "score": {"$ref": "#/$defs/score"},
+        "goalies": {"$ref": "#/$defs/goalies"},
+        "skaters": {"type": ["array", "null"], "items": {"$ref": "#/$defs/skater"}},
+        "missing": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "team", "note"],
+            "properties": {
+              "kind": {"$ref": "#/$defs/note_kind"},
+              "team": {"anyOf": [{"$ref": "#/$defs/team"}, {"type": "null"}]},
+              "note": {"type": "string", "maxLength": 500}
+            }
+          }
+        },
+        "degraded_inputs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["feature", "kind", "teams"],
+            "properties": {
+              "feature": {"type": "string"},
+              "kind": {"$ref": "#/$defs/note_kind"},
+              "teams": {"type": "array", "items": {"$ref": "#/$defs/team"}}
+            }
+          }
+        },
+        "training": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["fit_id", "fit_through_season", "membership"],
+          "properties": {
+            "fit_id": {"type": "integer"},
+            "fit_through_season": {"type": ["integer", "null"]},
+            "membership": {"enum": ["in_sample", "out_of_sample", "unknown"]}
+          }
+        }
+      }
+    }
+  }
+}
