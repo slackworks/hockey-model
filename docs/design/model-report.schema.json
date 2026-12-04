@@ -37,7 +37,7 @@
     "games": {"type": "array", "items": {"$ref": "#/$defs/game"}}
   },
   "$defs": {
-    "date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+    "date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "format": "date"},
     "instant": {
       "type": "string",
       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}\\+00:00$"
@@ -135,7 +135,7 @@
       "required": ["elo_logit", "features"],
       "properties": {
         "elo_logit": {"type": "number"},
-        "features": {"type": "object", "additionalProperties": {"type": "number"}}
+        "features": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "number"}}
       }
     },
     "strength_rates": {
@@ -292,6 +292,7 @@
         },
         "stats": {
           "type": "object",
+          "minProperties": 1,
           "additionalProperties": false,
           "properties": {
             "goals": {"$ref": "#/$defs/distribution"},

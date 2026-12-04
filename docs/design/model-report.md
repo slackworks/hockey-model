@@ -310,8 +310,12 @@ The index is a read, change, and write of one asset, so one publish runs at a ti
 ### Checks before an upload
 
 1. The model report passes its schema, and each `pmf` sums to 1.
-2. The index passes its own schema before and after the new build.
+2. The new index entry passes the index schema.
 3. A file name that the release holds with other bytes stops the run.
+4. The numbers agree with each other. `home` and `away` of `win` sum to 1, and each interval holds its value. The regulation results sum to 1. A count has no negative `min` or `mean`, except `plus_minus` and a margin. Each `game_id` appears once, and `date` matches the file name.
+5. Each block has its model: `score` needs `models.score`, a goalie `forecast` needs `models.goalie`, and `skaters` needs `models.player`.
+6. No name or note holds a control character or a text direction character.
+7. Just before the upload, no game with `made_after_start` false has started. Such a build is not published, and the next run builds again.
 
 ### The daily report
 
