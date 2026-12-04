@@ -57,7 +57,7 @@ Paths are in hockey-model at `7af668e`.
 | --- | --- | --- |
 | Win chance with interval | computed and published | `src/hockey_model/game_model/nhl_model.py:209-238` |
 | Features `xg_form`, `goalie_gsax`, `rest`, and the Elo rating | computed, not published | `src/hockey_model/game_model/features.py:27`, `:238-268` |
-| Expected goals for each side | computed, not published. It is the mean of recent form, with a Poisson interval that is not tested. It is not tied to the win chance | `src/hockey_model/game_model/nhl_model.py:166-192`, #52 |
+| Expected goals for each side | computed, not published. It is the mean of recent form, with a Poisson interval that has no calibration test. It is not tied to the win chance | `src/hockey_model/game_model/nhl_model.py:166-192`, #52 |
 | One starter for each team, with `confirmed`, `likely`, or `unknown` | resolved inside the feature build, and not part of the prediction output. No start chance | `src/hockey_model/game_model/goalies.py:210`, `:254`, `src/hockey_model/game.py:15-29` |
 | Expected goals and shot attempts of a team game, and expected goals against of a goalie game | read from MoneyPuck. No own shot model | `src/hockey_model/store/schema.sql:65-93` |
 | Time on ice, goals, and assists of a skater game | stored | `src/hockey_model/store/schema.sql:44-53` |
@@ -98,8 +98,10 @@ A fantasy consumer needs:
 | A | Add the fields to `report-DATE.json` | A reader of the daily report takes them with a small change | The daily report stops after the first puck drop. It has a mutable alias. Player rows would make the daily report and its Markdown copy large |
 | B | One model report asset for each build, in its own `model-reports-DATE` release | Its own schema, gate, and version. The daily report does not change | Every consumer needs a new reader |
 | C | Separate game, goalie, and player assets, as #431 sketches | A consumer downloads only its part | A consumer must join files of one build, and a publish that fails halfway leaves a part of a build |
+| D | Extend the forecast export (`src/hockey_model/forecast/export.py`) | It has a content hash and a write-once file | It is a replay record with a snapshot of input rows, made for one `as_of`, and not a consumer contract with a rule for each game |
 
 **Choice: B.**
+The build reuses `content_sha256` and `write_once` of `src/hockey_model/forecast/files.py` where they fit.
 The model report needs a publish rule for each game, and the daily report has one rule for each day.
 
 ## The model report
@@ -135,12 +137,13 @@ A block that arrives later is optional in the schema, so it does not raise `sche
 `models` names each component model apart: `win`, `score`, `goalie`, and `player`.
 Each has its own `version`, `fit_sha256`, `code_sha`, `artifact_id`, and `features`.
 A new player model therefore does not change `models.win.version`, which a consumer can bind to.
-`models.win.version` follows `src/hockey_model/model_version.py:23-39`, and equals `model.version` of a daily report of the same run.
+`models.win.version` follows `src/hockey_model/model_version.py:23-36`, and equals `model.version` of a daily report of the same run.
 
 ### Fields and units
 
 | Field | Unit | Meaning |
 | --- | --- | --- |
+| `season`, `game_type` | | The NHL season, and 2 for the regular season or 3 for the playoffs. A backtest filters on them |
 | `as_of` | instant | The inputs are those known at this time. It is the build time, or the start for a late build |
 | `made_after_start` | boolean | The build ran at or after the start |
 | `content_sha256` | hex | The hash of the game entry without `content_sha256` and `as_of`, with the age in a stale-source note removed, by `json_sha256` (`src/hockey_model/json_hash.py`) |
@@ -325,6 +328,8 @@ The index is a read, change, and write of one asset, so one publish runs at a ti
 The daily report stays as it is, because a consumer reads it.
 For one build run, `home_win` of the daily report and `win.home` of the model report are equal.
 `AGENTS.md` requires that the daily report grows with each new output, so each model report step adds its line there.
+`AGENTS.md` also holds data that no model feature reads out of the daily report until a feature reads it.
+A `team_context` field therefore joins the daily report only then, and the model report publishes it from the start, by the publish rule above.
 The end of the daily report is a later decision.
 
 ## "What did the model say before puck drop?"
@@ -366,6 +371,7 @@ Remove, and do not wait for the model report:
 - The commands `pbp-export`, `pbp-index`, and `pbp-publish`.
 - `pbp_export.py`, `pbp_index.py`, `store_cli_pbp.py`, `store_cli_batch.py`, and the three `pbp_*.schema.json` files.
 - `scripts/publish-pbp.sh`, `scripts/pbp-games.sh`, and `.github/workflows/publish-pbp.yml`.
+- Their imports, parsers, and dispatch entries in `store_cli.py` and `store_cli_parsers.py`.
 - Their tests, and the README section on the published play-by-play dataset.
 
 The reason for no wait: the workflow can still publish raw rows on one manual run.
@@ -376,7 +382,7 @@ The issues #390, #397, and #417 then have no subject.
 ## Relation to #431
 
 #431 delivers player data to the fantasy consumer: the schedule, the catalog, line combinations, horizon forecasts, and joint draws.
-#431 also asks for game lines, and they are not published, so that issue needs the change.
+#431 records the same decision on game lines: they are not published.
 The fantasy consumer keeps its own player model for now.
 Its move to hockey-model waits until the model report is ready.
 The model report is the pregame slice of one game day.
