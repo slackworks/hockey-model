@@ -112,14 +112,20 @@ One file holds the games of one build of one Eastern game day.
 Each entry of `games` is keyed by `game_id`.
 All times are UTC.
 All player ids are NHL ids.
-A goalie or skater with no NHL id is left out, and `missing` names the team.
+A goalie or skater with no NHL id is left out, and a `no_nhl_id` entry of `missing` names the team.
 `position` is the NHL code `C`, `L`, `R`, or `D`.
 
 ### Absent and null
 
 - An absent block is a block that the producer does not make yet.
 - A null block is a block that the producer makes but cannot give for this game. `missing` or `skipped` says why.
-- A value is never replaced by 0 when it is not known.
+- A value that is not known is never replaced by 0, or by any other stand-in without a flag.
+- `win` is null only in a skipped game, and a skipped game has a null `win`.
+
+`missing` has three kinds that the daily report does not have.
+`no_nhl_id` names a player who is left out.
+`league_default` marks a value that the league average replaced, such as the expected goals of a team with no earlier game.
+`block_unavailable` names, in its note, a block that is null in a game that is not skipped.
 
 Version 1 makes `win`, `expected_goals`, `inputs`, and `goalies`, so the schema requires them. A lost block therefore fails the check.
 A block that arrives later is optional in the schema, so it does not raise `schema_version`.

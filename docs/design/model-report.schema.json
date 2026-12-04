@@ -91,7 +91,10 @@
         "goalie_form",
         "stale_source",
         "late_run",
-        "rest_unknown"
+        "rest_unknown",
+        "no_nhl_id",
+        "league_default",
+        "block_unavailable"
       ]
     },
     "win": {
@@ -303,6 +306,13 @@
     "game": {
       "type": "object",
       "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {"properties": {"win": {"type": "null"}}},
+          "then": {"properties": {"skipped": {"type": "string"}}},
+          "else": {"properties": {"skipped": {"type": "null"}}}
+        }
+      ],
       "required": [
         "game_id",
         "season",
