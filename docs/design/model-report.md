@@ -171,7 +171,7 @@ Each value is a pregame summary of earlier games.
 ### How uncertainty is carried
 
 1. A probability of a team event has an interval where the model gives one. The win chance does today.
-2. A count has its whole distribution (`mean`, `min`, `pmf`), so a consumer reads any threshold from it. The chance of "2 or more goals" is the sum of the entries from 2.
+2. A count has its distribution (`mean`, `min`, `pmf`). The first entry also holds every smaller value, and the last entry every larger one. The chance of "at least k" is the sum of the entries from `k - min`, and it is exact only when `min < k <= min + length - 1`. A consumer MUST NOT read a threshold outside that range. The producer chooses the range so that each grouped end holds less than 0.001, except an end at 0 of a count.
 3. A time has a mean and a standard deviation.
 4. A goalie who is not confirmed is a `start_probability`, not a note. `status` stays as the evidence.
 5. Each distribution is marginal. A consumer MUST NOT multiply two of them to get a joint chance (`docs/design/outcome-contracts.md:55-63`).
