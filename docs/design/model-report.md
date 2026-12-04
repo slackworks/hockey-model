@@ -327,6 +327,8 @@ The index is a read, change, and write of one asset, so one publish runs at a ti
 The removal changes the file hash and the `games` list of the index entry, and the write job computes both again with `jq`.
 The other entries keep their `content_sha256`, and `header_sha256` does not cover `games`.
 A file with no entry left is not published.
+The write job then applies rule 3 to what is left, with a `jq` compare against the newest index entry.
+It publishes only when a remaining `game_id` and `content_sha256` pair is new, when `header_sha256` differs, or when a game of that entry that has not started is not in the build.
 The lookup rule does not change, because a removed game started before the file exists.
 A removed game with no earlier entry gets its one late entry under rule 6.
 
