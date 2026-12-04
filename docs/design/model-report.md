@@ -257,7 +257,8 @@ The daily report gives a person the win chances of one day, and the model report
 | `model-report-DATE-HHMMSSZ.json` | One build, named by its `generated_at` |
 | `index-DATE.json` | Every build of the day, oldest first |
 
-An index entry holds `file`, `sha256`, `generated_at`, `schema_version`, `code_sha`, and a `games` list.
+An index entry holds `file`, `sha256`, `generated_at`, `schema_version`, `code_sha`, `header_sha256`, and a `games` list.
+`header_sha256` is the hash of the file without `games` and `generated_at`, so it covers `models`, `level`, `credits`, `limitations`, and `training_gaps`.
 Each item of that list holds `game_id`, `content_sha256`, `as_of`, and `made_after_start`.
 
 No alias file with a fixed name exists.
@@ -270,11 +271,13 @@ A day has at most one build for each hourly run plus manual runs, far below the 
 
 1. A published model report file is never replaced and never deleted, except under "If the NHL objects".
 2. A build holds each game of the day that has not started at its build time, and each started game with no published entry.
-3. A build is published when a game has no published entry, when a `content_sha256` differs from the newest one of its game, when a game that has not started left the game list of the day, or when `models` differs.
+3. A build is published when a game has no published entry, when a `content_sha256` differs from the newest one of its game, when a game that has not started left the game list of the day, or when `header_sha256` differs.
 4. A revised number is a new file. The old file stays, and the index shows both hashes.
 5. A game that started gets no revised entry. No build corrects a number after puck drop.
 6. A game with no entry before its start can get one late entry with `made_after_start` true.
 7. A postponed game has a `skipped` note and a null `win`. When it gets a new date, it appears in the release of that date.
+
+A release that exists with no index, or that holds a report file that the index does not list, stops the publish. The index is then rebuilt from the files before the next build, so rules 5 and 6 read a complete record.
 
 Rule 5 means that an error found after puck drop stays in the record.
 A corrected view is a restatement, and it does not go into a model report release (`docs/design/artifact-provenance.md`, "Modes").
