@@ -316,6 +316,9 @@
         "made_after_start",
         "content_sha256",
         "win",
+        "expected_goals",
+        "inputs",
+        "goalies",
         "missing",
         "degraded_inputs",
         "training"

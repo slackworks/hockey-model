@@ -121,6 +121,7 @@ A goalie or skater with no NHL id is left out, and `missing` names the team.
 - A null block is a block that the producer makes but cannot give for this game. `missing` or `skipped` says why.
 - A value is never replaced by 0 when it is not known.
 
+Version 1 makes `win`, `expected_goals`, `inputs`, and `goalies`, so the schema requires them. A lost block therefore fails the check.
 A block that arrives later is optional in the schema, so it does not raise `schema_version`.
 
 ### Models
