@@ -1,11 +1,16 @@
 # Publish play-by-play and shift data as release assets (#332)
 
+**Superseded by [model-report.md](model-report.md) (#443).**
+No `pbp-<season>` release was published.
+The commands `pbp-export`, `pbp-index`, and `pbp-publish`, the script `scripts/publish-pbp.sh`, and the `publish-pbp` workflow are to be removed, as "What happens to the play-by-play publish" in that file says.
+The text below describes the code until then, and "The redistribution question" holds the current decision.
+
 ## Problem
 
 #35 builds a reconciled play-by-play and shift dataset inside the hockey-model store.
 No supported way exists for a consumer to read it.
 hockey-model publishes only the daily report releases (#111, #196, #257).
-sportsbettr captures NHL play-by-play itself, and phaedrus1992/sportsbettr#1422 cuts that over to hockey-model.
+A consumer asked to read this data from hockey-model.
 
 ## What is published
 
@@ -156,7 +161,7 @@ Every prepare job saves the store even when it fails or stops early, and the res
 A store with no `.backfilled` marker is partial, so it holds old games that the backfill has not reached.
 The status of a game whose reads are all before its revisit day is `provisional` before any check runs, as `_is_settled` decides (`src/hockey_model/store/reconcile_game.py`).
 `provisional` is a published status, so a partial store publishes an old game without reading its check result.
-A game imported from sportsbettr has one read, and that read keeps the import time, so it is the common case.
+A game imported from another capture has one read, and that read keeps the import time, so it is the common case.
 The run therefore refuses a store that has no marker, and it names the cache entry that it read.
 
 The marker means that a backfill finished once.
@@ -230,11 +235,19 @@ Both need a decision on the consumer side, and neither changes an asset that the
 
 ## The redistribution question
 
-The issue requires that the NHL source terms allow redistribution, recorded in this file, before the first publish.
-**Status: not confirmed.**
-The store reads the public NHL play-by-play and shift-chart endpoints, and the terms of those endpoints have not been read for this decision.
-No publish runs until a person records the answer here.
-This is a blocker for the first publish, and not for the code.
+**Decision of the owner, 2026-12-04.**
+
+The repository stays public.
+Ben accepts the risk under the [NHL Terms of Service](https://www.nhl.com/info/terms-of-service), updated 2025-10-29.
+Sections 2 and 7 of those terms bar scraping, and bar distribution of NHL content or its entry into a database without written consent.
+The NHL has not given consent.
+
+hockey-model publishes model outputs, and derived per-game summary stats that it computes as features for consumers or for its own models.
+It does not publish event-level play-by-play, per-event rosters, or shift and stint tables.
+
+If the NHL objects, make the repository private, or delete the published releases.
+
+This decision does not allow the publish that this file describes.
 
 ## Acceptance criteria
 
