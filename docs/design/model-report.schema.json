@@ -48,14 +48,15 @@
     "optional_probability": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
     "nhl_id": {"type": "integer", "minimum": 1},
     "optional_rate": {"type": ["number", "null"], "minimum": 0},
+    "person": {"type": "string", "minLength": 1, "maxLength": 100},
     "model": {
       "type": "object",
       "additionalProperties": false,
       "required": ["version", "fit_sha256", "code_sha", "artifact_id", "features"],
       "properties": {
         "version": {"type": "string", "pattern": "^[0-9a-f]{16}$"},
-        "fit_sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
-        "code_sha": {"type": ["string", "null"]},
+        "fit_sha256": {"$ref": "#/$defs/sha256"},
+        "code_sha": {"type": ["string", "null"], "pattern": "^[0-9a-f]{40}$"},
         "artifact_id": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
         "features": {"type": "array", "items": {"type": "string"}}
       }
@@ -250,7 +251,7 @@
       ],
       "properties": {
         "nhl_id": {"$ref": "#/$defs/nhl_id"},
-        "name": {"type": "string", "minLength": 1},
+        "name": {"$ref": "#/$defs/person"},
         "status": {"enum": ["confirmed", "likely", "unknown"]},
         "source": {"enum": ["espn", "daily_faceoff", "nhl_boxscore", "model_guess"]},
         "read_at": {"anyOf": [{"$ref": "#/$defs/instant"}, {"type": "null"}]},
@@ -275,7 +276,7 @@
       "required": ["nhl_id", "name", "team", "position", "dress_probability", "toi", "stats"],
       "properties": {
         "nhl_id": {"$ref": "#/$defs/nhl_id"},
-        "name": {"type": "string", "minLength": 1},
+        "name": {"$ref": "#/$defs/person"},
         "team": {"$ref": "#/$defs/team"},
         "position": {"enum": ["C", "L", "R", "D"]},
         "dress_probability": {"$ref": "#/$defs/optional_probability"},
@@ -344,12 +345,12 @@
       "properties": {
         "game_id": {"type": "integer", "minimum": 1},
         "season": {"type": "integer", "minimum": 19000000},
-        "game_type": {"type": "integer", "minimum": 1},
+        "game_type": {"enum": [2, 3]},
         "away": {"$ref": "#/$defs/team"},
         "home": {"$ref": "#/$defs/team"},
         "start_utc": {"$ref": "#/$defs/instant"},
-        "state": {"type": "string"},
-        "skipped": {"type": ["string", "null"]},
+        "state": {"type": "string", "pattern": "^[A-Z]{1,16}$"},
+        "skipped": {"type": ["string", "null"], "maxLength": 200},
         "as_of": {"$ref": "#/$defs/instant"},
         "made_after_start": {"type": "boolean"},
         "content_sha256": {"$ref": "#/$defs/sha256"},
@@ -368,8 +369,8 @@
             "required": ["kind", "team", "note"],
             "properties": {
               "kind": {"$ref": "#/$defs/note_kind"},
-              "team": {"type": ["string", "null"]},
-              "note": {"type": "string"}
+              "team": {"anyOf": [{"$ref": "#/$defs/team"}, {"type": "null"}]},
+              "note": {"type": "string", "maxLength": 500}
             }
           }
         },
