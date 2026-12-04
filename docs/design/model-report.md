@@ -278,7 +278,7 @@ A day has at most one build for each hourly run plus manual runs, far below the 
 4. A revised number is a new file. The old file stays, and the index shows both hashes.
 5. A game that started gets no revised entry. No build corrects a number after puck drop.
 6. A game with no entry before its start can get one late entry with `made_after_start` true.
-7. A postponed game has a `skipped` note and a null `win`. When it gets a new date, it appears in the release of that date.
+7. A postponed game has a `skipped` note and a null `win`. When it gets a new date, it appears in the release of that date. #446 checks that the code can see a postponement.
 
 A release that exists with no index, or that holds a report file that the index does not list, stops the publish. The index is then rebuilt from the files before the next build, so rules 5 and 6 read a complete record.
 
@@ -305,6 +305,7 @@ The model report publish runs in its `publish` job.
 
 The publish uses the built-in `github.token` with `contents: write` on one job only, as the daily report publish does (`.github/workflows/daily-report.yml:206-207`, `:225-227`).
 That job is the boundary of the token, so it runs no package code and no `uv sync`.
+The daily report publish does not have this boundary yet (#447).
 A job with `contents: read` builds the model report, runs the checks, and writes the SHA-256 of each file and the new index entry.
 The write job checks those sums, merges the entry into the index with `jq`, and makes the release calls.
 No `PBP_RELEASE_TOKEN` secret and no other new secret is needed.
@@ -351,8 +352,8 @@ A consumer MUST NOT use a later file instead.
 The rule has three limits.
 
 1. A failed lookup, a repository that the token cannot see, and a release that is missing are an unknown result. They do not show that the model said nothing.
-2. A deleted file leaves no trace here. The rule then shows only that no surviving file holds a forecast.
-3. An unchanged build is not published, so the age of the newest file does not show that the producer still runs.
+2. A deleted file leaves no trace here. The rule then shows only that no surviving file holds a forecast. See #448.
+3. An unchanged build is not published, so the age of the newest file does not show that the producer still runs. See #449.
 
 `generated_at` and the hashes are claims of the producer.
 They are not signatures, so the time of issue comes from GitHub (`docs/design/artifact-provenance.md:45`).
