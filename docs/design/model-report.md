@@ -300,11 +300,14 @@ A publish that waits and is replaced loses nothing, because the next run compare
 The model report build runs in the `build` job of `daily-report.yml`, which already holds the store.
 The model report publish runs in its `publish` job.
 
-The publish uses the built-in `github.token` with `contents: write` on that job only, as the daily report publish does (`.github/workflows/daily-report.yml:206-207`, `:225-227`).
+The publish uses the built-in `github.token` with `contents: write` on one job only, as the daily report publish does (`.github/workflows/daily-report.yml:206-207`, `:225-227`).
+That job is the boundary of the token, so it runs no package code and no `uv sync`.
+A job with `contents: read` builds the model report, runs the checks, and writes the SHA-256 of each file and the new index entry.
+The write job checks those sums, merges the entry into the index with `jq`, and makes the release calls.
 No `PBP_RELEASE_TOKEN` secret and no other new secret is needed.
 No reason for a separate token was found, because the releases are in the same repository and nothing has to start from a release event.
 
-The publish script reads the token once, unsets it, and gives it to the release calls only (`scripts/publish-daily-report.sh:26-35`).
+Its script reads the token once, unsets it, and gives it to the release calls only, as `scripts/publish-daily-report.sh:26-35` does.
 The index is a read, change, and write of one asset, so one publish runs at a time for each day, in the `hockey-model-publish-DAY` group.
 
 ### Checks before an upload
