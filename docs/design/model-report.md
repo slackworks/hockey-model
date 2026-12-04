@@ -151,8 +151,9 @@ A new player model therefore does not change `models.win.version`, which a consu
 | `team_context` | rates | A later block. Derived stats of each team over its newest `window_games` games before this one. See "Later blocks: team context" |
 | `score.regulation_result` | probability | Home, draw, and away after 60 minutes |
 | `score.regulation`, `score.final` | goals | Distributions of each side, the total, and the margin (home minus away). `final` counts one goal for a shootout win, as in `docs/design/outcome-contracts.md` |
-| `goalies.home[]`, `goalies.away[]` | | Each candidate to start |
-| `start_probability` | probability | The values of one team sum to 1. Null until a start model exists |
+| `goalies.home[]`, `goalies.away[]` | | Each candidate to start. An empty list has an entry in `missing` that says why |
+| `source`, `read_at` | | The source of the status, and the time of its read. A `model_guess` has a null `read_at`, because no source was read |
+| `start_probability` | probability | Null for every candidate until a start model exists. Then the values of one team sum to 1, or to less when a `no_nhl_id` candidate is left out. They are never scaled up to hide that candidate |
 | `team_win_if_starts` | probability | The win chance of his team when he starts, over the candidates of the other team |
 | `forecast.shots_against`, `saves`, `goals_against` | count | Distributions, when he starts |
 | `forecast.save_probability` | probability | The chance that he saves one shot on goal |

@@ -232,6 +232,13 @@
     "goalie": {
       "type": "object",
       "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {"properties": {"source": {"const": "model_guess"}}},
+          "then": {"properties": {"read_at": {"type": "null"}}},
+          "else": {"properties": {"read_at": {"type": "string"}}}
+        }
+      ],
       "required": [
         "nhl_id",
         "name",
@@ -245,7 +252,7 @@
         "nhl_id": {"$ref": "#/$defs/nhl_id"},
         "name": {"type": "string", "minLength": 1},
         "status": {"enum": ["confirmed", "likely", "unknown"]},
-        "source": {"enum": ["espn", "daily_faceoff", "nhl_boxscore", "model_guess", null]},
+        "source": {"enum": ["espn", "daily_faceoff", "nhl_boxscore", "model_guess"]},
         "read_at": {"anyOf": [{"$ref": "#/$defs/instant"}, {"type": "null"}]},
         "start_probability": {"$ref": "#/$defs/optional_probability"},
         "team_win_if_starts": {"$ref": "#/$defs/optional_probability"},
