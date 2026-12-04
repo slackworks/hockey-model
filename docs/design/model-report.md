@@ -262,7 +262,7 @@ A day has at most one build for each hourly run plus manual runs, far below the 
 
 1. A published model report file is never replaced and never deleted, except under "If the NHL objects".
 2. A build holds each game of the day that has not started at its build time, and each started game with no published entry.
-3. A build is published when a game has no published entry, when a `content_sha256` differs from the newest one of its game, or when `models` differs.
+3. A build is published when a game has no published entry, when a `content_sha256` differs from the newest one of its game, when a game that has not started left the game list of the day, or when `models` differs.
 4. A revised number is a new file. The old file stays, and the index shows both hashes.
 5. A game that started gets no revised entry. No build corrects a number after puck drop.
 6. A game with no entry before its start can get one late entry with `made_after_start` true.
@@ -316,8 +316,11 @@ To get the answer for game `G` at a cutoff `T`, where `T` is before the start of
 1. Take the release `model-reports-DATE` of the game day, published at or before `T`.
 2. Keep each model report asset whose `created_at` and `updated_at` are at or before `T`. GitHub sets these three times.
 3. Keep the files whose `generated_at` is at or before `T`.
-4. Of those that hold `G`, take the newest `generated_at`.
-5. Require `made_after_start` false.
+4. Of those, take the file with the newest `generated_at`, whether or not it holds `G`.
+5. Require that it holds `G`, with `made_after_start` false, a null `skipped`, and a `win`.
+
+Every build holds each game that has not started, so a newest file with no `G` means that the game left the day.
+An older file MUST NOT answer for it.
 
 If no file remains, the model said nothing at `T`.
 A consumer MUST NOT use a later file instead.
