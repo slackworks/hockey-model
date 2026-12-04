@@ -340,6 +340,12 @@ An older file MUST NOT answer for it.
 If no file remains, the model said nothing at `T`.
 A consumer MUST NOT use a later file instead.
 
+The rule has three limits.
+
+1. A failed lookup, a repository that the token cannot see, and a release that is missing are an unknown result. They do not show that the model said nothing.
+2. A deleted file leaves no trace here. The rule then shows only that no surviving file holds a forecast.
+3. An unchanged build is not published, so the age of the newest file does not show that the producer still runs.
+
 `generated_at` and the hashes are claims of the producer.
 They are not signatures, so the time of issue comes from GitHub (`docs/design/artifact-provenance.md:45`).
 The index is rewritten on each publish, so its own times prove nothing.
