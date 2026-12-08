@@ -45,6 +45,9 @@ TAIL = 0.025
 RECENT_GAMES = 10
 ROLE_GAMES = 5
 ROLE_CHANGE_SECONDS = 180
+# The skaters that a team dresses, and the range that the live roster call accepts.
+MIN_ROSTER = 15
+MAX_ROSTER = 19
 
 
 @dataclass(frozen=True, slots=True)
@@ -173,8 +176,8 @@ def _score_game(
     leagues: Mapping[str, League],
     players: Mapping[int, _Player],
     table: _Table,
-) -> int:
-    """Add the scores of one game, and return the count of team games that were scaled."""
+) -> tuple[int, int]:
+    """Add the scores of one game. Return its team games, and those outside the roster range."""
     league = leagues[MODEL]
     teams: dict[str, list] = defaultdict(list)
     for row in rows:
@@ -195,7 +198,8 @@ def _score_game(
                 table.add((series, part), key, name, value, forecast)
     for team in teams.values():
         _score_scaled(team, league, players, table)
-    return len(teams)
+    outside = sum(not MIN_ROSTER <= len(team) <= MAX_ROSTER for team in teams.values())
+    return len(teams), outside
 
 
 def _score_scaled(
@@ -222,10 +226,12 @@ def _score_season(games: Sequence[SkaterGame], season: int, table: _Table) -> di
     earlier = [g for g in games if first <= g.season < season]
     leagues = {MODEL: league, **_baseline_leagues(earlier, league, season, players)}
     scored = [g for g in games if g.season == season]
-    team_games = 0
+    team_games = outside = 0
     for _, found in groupby(scored, key=lambda g: g.game_id):
         rows = list(found)
-        team_games += _score_game(rows, leagues, players, table)
+        scaled, odd = _score_game(rows, leagues, players, table)
+        team_games += scaled
+        outside += odd
         for row in rows:
             players[row.nhl_id].add(row)
     return {
@@ -233,6 +239,7 @@ def _score_season(games: Sequence[SkaterGame], season: int, table: _Table) -> di
         "rows": len(scored),
         "rows_with_split": sum(g.split is not None for g in scored),
         "team_games_scaled": team_games,
+        "team_games_outside_roster": outside,
     }
 
 

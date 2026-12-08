@@ -220,7 +220,14 @@ def _slice_lines(primary: dict[str, Any]) -> list[str]:
 
 def _coverage_lines(coverage: dict[str, Any]) -> list[str]:
     return _table(
-        ("Season", "Games", "Skater games", "With a strength split", "Team games scaled"),
+        (
+            "Season",
+            "Games",
+            "Skater games",
+            "With a strength split",
+            "Team games scaled",
+            "Of them, outside 15 to 19 skaters",
+        ),
         [
             (
                 _season(int(season)),
@@ -228,6 +235,7 @@ def _coverage_lines(coverage: dict[str, Any]) -> list[str]:
                 str(row["rows"]),
                 f"{row['rows_with_split']} ({row['rows_with_split'] / row['rows']:.1%})",
                 str(row["team_games_scaled"]),
+                str(row["team_games_outside_roster"]),
             )
             for season, row in coverage.items()
         ],

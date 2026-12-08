@@ -122,7 +122,17 @@ def test_the_coverage_counts_games_and_rows_by_season(result: dict) -> None:
         "rows": 3060,
         "rows_with_split": 3060,
         "team_games_scaled": DAYS,
+        "team_games_outside_roster": 0,
     }
+
+
+def test_a_team_outside_the_roster_range_is_counted() -> None:
+    games = [g for g in _games(20242025) if g.nhl_id <= 12]
+    games += [g for season in (20222023, 20232024) for g in _games(season)]
+
+    result = evaluate(games, PLAN)
+
+    assert result["coverage"]["20242025"]["team_games_outside_roster"] == DAYS
 
 
 def test_no_game_after_the_last_scored_season_is_read() -> None:

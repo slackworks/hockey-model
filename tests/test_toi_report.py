@@ -104,7 +104,7 @@ def test_the_report_names_the_plan_the_verdict_and_the_limits(result: dict) -> N
     assert "Code commit: `abc123`." in text
     assert "primary seasons, 2024-25 through 2024-25" in text
     assert "- `all`: no verdict: too few games." in text
-    assert "| 2024-25 | 20 | 360 | 360 (100.0%) | 20 |" in text
+    assert "| 2024-25 | 20 | 360 | 360 (100.0%) | 20 | 0 |" in text
     assert "`scaled` is not a pregame result" in text
     assert "(too few games for an interval)" in text
     assert "| Forwards |" in text
