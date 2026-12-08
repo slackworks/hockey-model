@@ -130,6 +130,9 @@ A goalie or skater with no NHL id is left out, and a `no_nhl_id` entry of `missi
 The expected goals of one side read both teams, so one team with no earlier game puts the league average on both sides, and each team gets the entry.
 `block_unavailable` names, in its note, a block that is null in a game that is not skipped.
 It also names `win.interval` when the fit has no coefficient uncertainty.
+A team with no earlier game also gets a `league_default` entry for `inputs.elo_logit`, because its rating is the start rating.
+A `goalie_conflict` entry also says that the newest read of a source no longer gives the goalie that the model used.
+A note longer than 500 characters is cut.
 
 Version 1 makes `win`, `expected_goals`, `inputs`, and `goalies`, so the schema requires them. A lost block therefore fails the check.
 A block that arrives later is optional in the schema, so it does not raise `schema_version`.
