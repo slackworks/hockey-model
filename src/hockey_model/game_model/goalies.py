@@ -176,7 +176,7 @@ def reported_since(
     since = start.read_at
     reads = starter_reads_before(conn, game.game_id, team, game.start)
     for read in reversed(reads):
-        if read.source != start.source.value or read.fetched_at > start.read_at:
+        if read.source is not start.source or read.fetched_at > start.read_at:
             continue
         player, _, _ = goalies.find(read.goalie_name)
         same = player is not None and player.canonical_id == start.player.canonical_id
