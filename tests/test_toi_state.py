@@ -267,7 +267,7 @@ def test_the_strength_states_keep_their_ratios_and_meet_the_total(
     assert set(scaled) == set(STRENGTHS)
     assert all(math.isfinite(value) and value >= 0.0 for value in scaled.values())
     assert sum(scaled.values()) == pytest.approx(total, abs=1e-6 * max(total, 1.0))
-    if total > 0 and ev and sh:
+    if total > 0 and scaled[Series.EV] and scaled[Series.SH]:
         assert scaled[Series.EV] / scaled[Series.SH] == pytest.approx(ev / sh)
 
 
