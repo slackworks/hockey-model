@@ -43,10 +43,12 @@ def _means_by_season(games: Sequence[SkaterGame], seasons: Sequence[int]) -> Mea
     found = {}
     for season in seasons:
         earlier = [g for g in games if g.season in training_seasons(season)]
-        if not earlier:
+        held = {g.season for g in earlier}
+        missing = [before for before in training_seasons(season) if before not in held]
+        if missing:
             raise ValueError(
-                f"select ice time settings: no earlier season holds a game before {season}; "
-                "refresh the season before the first selection season"
+                f"select ice time settings: no skater game in season {missing[0]}, which is "
+                f"one of the training seasons of {season}; refresh season {missing[0]}"
             )
         found[season] = position_means(earlier)
     return found
@@ -74,6 +76,29 @@ def _series_errors(
             add(state, value, half_life) for state, half_life in zip(held, HALF_LIVES, strict=True)
         ]
     return errors, scored
+
+
+def selection_seasons(
+    games: Iterable[SkaterGame], seasons: tuple[int, int] = SELECT_TRAIN
+) -> tuple[int, int]:
+    """Return the range of scored seasons, from the first that two training seasons precede.
+
+    The first seasons of a store have no earlier game to give the two training seasons that
+    the model names, so the selection starts at the first season that has them.
+    """
+    held = {g.season for g in games}
+    starts = [
+        season
+        for season in sorted(held)
+        if seasons[0] <= season <= seasons[1]
+        and all(before in held for before in training_seasons(season))
+    ]
+    if not starts:
+        raise ValueError(
+            f"select ice time settings: no season of {seasons[0]} to {seasons[1]} has the "
+            f"two training seasons before it; refresh the seasons before those"
+        )
+    return starts[0], seasons[1]
 
 
 def select_settings(

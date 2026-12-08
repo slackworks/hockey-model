@@ -37,7 +37,7 @@ def _games() -> list[SkaterGame]:
             split=(600 + 20 * player + (day % 3) * 30, 60, 40),
             group="D" if player > 12 else "F",
         )
-        for season in (20222023, 20232024, 20242025)
+        for season in (20212022, 20222023, 20232024, 20242025)
         for day in range(20)
         for player in range(1, 19)
     ]
@@ -60,6 +60,40 @@ def test_a_selection_that_differs_from_the_constants_stops_the_report(
     monkeypatch.setattr(toi_report, "select_settings", lambda *_: _chosen(other))
 
     with pytest.raises(RuntimeError, match="pp: chosen.*set the constants"):
+        toi_report.toi_result(_games(), PLAN, SELECT)
+
+
+def test_the_plan_records_the_selection_window(result: dict) -> None:
+    assert result["plan"]["select"] == [20232024, 20232024]
+
+
+def test_no_game_stops_the_report() -> None:
+    with pytest.raises(ValueError, match="the store holds no skater game"):
+        toi_report.toi_result([])
+
+
+def test_a_missing_scored_season_names_it() -> None:
+    games = [g for g in _games() if g.season >= 20242025]
+
+    with pytest.raises(ValueError, match="no skater game in season 20212022"):
+        toi_report.toi_result(games, Plan(score=(20212022, 20242025), primary=(20242025, 20242025)))
+
+
+def test_a_missing_training_season_stops_the_report() -> None:
+    games = [g for g in _games() if g.season != 20222023]
+
+    with pytest.raises(ValueError, match="no skater game in season 20222023, which is one of"):
+        toi_report.toi_result(games, PLAN, SELECT)
+
+
+def test_a_series_that_the_selection_cannot_choose_stops_the_report(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        toi_report, "select_settings", lambda *_: {Series.ALL: Choice(SETTINGS[Series.ALL], 1.0, 1)}
+    )
+
+    with pytest.raises(RuntimeError, match="holds no game for ev, pp, sh"):
         toi_report.toi_result(_games(), PLAN, SELECT)
 
 

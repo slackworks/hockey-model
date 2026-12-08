@@ -8,9 +8,19 @@ from collections.abc import Sequence
 from typing import Any
 
 from hockey_model.backtest.toi_eval import DEFAULT_PLAN, SLICES, Plan, evaluate
-from hockey_model.backtest.toi_select import HALF_LIVES, PRIORS, select_settings
+from hockey_model.backtest.toi_select import (
+    HALF_LIVES,
+    PRIORS,
+    select_settings,
+    selection_seasons,
+)
 from hockey_model.game_model.seasons import SELECT_TRAIN
-from hockey_model.player_model.toi_state import SETTINGS, SkaterGame
+from hockey_model.player_model.toi_state import (
+    SETTINGS,
+    Series,
+    SkaterGame,
+    training_seasons,
+)
 
 _SCOPES = (("primary", "Primary seasons"), ("all", "All scored seasons"))
 _SLICE_NAMES = {
@@ -30,10 +40,19 @@ def toi_result(
 ) -> dict[str, Any]:
     """Run the selection and the evaluation of ``games``.
 
-    Raises ``RuntimeError`` when the selection does not give the constants of the model,
-    because the scores would then describe a model that does not ship.
+    Raises ``ValueError`` when the games do not hold a season that the plan needs, and
+    ``RuntimeError`` when the selection does not give every series of the constants of the
+    model. A report over such games would describe a model that does not ship.
     """
+    _check_seasons(games, plan)
+    select = selection_seasons(games, select)
     chosen = select_settings(games, select)
+    missing = [series.value for series in Series if series not in chosen]
+    if missing:
+        raise RuntimeError(
+            f"write the ice time report: the selection holds no game for {', '.join(missing)}; "
+            "the selection seasons need stints, so run `hockey-model store reconcile` for them"
+        )
     differs = [
         f"{series.value}: chosen {choice.settings}, constant {SETTINGS[series]}"
         for series, choice in chosen.items()
@@ -62,6 +81,33 @@ def toi_result(
         "settings": settings,
         **evaluate(games, plan),
     }
+
+
+# A season code counts its start year twice, so the next season adds this to the code.
+SEASON_STEP = 10001
+
+
+def _check_seasons(games: Sequence[SkaterGame], plan: Plan) -> None:
+    """Raise unless every season that the plan names holds a game."""
+    if not games:
+        raise ValueError(
+            "write the ice time report: the store holds no skater game of the plan; give --db "
+            "a store with the earlier seasons, or run `hockey-model refresh --backfill-from`"
+        )
+    held = {game.season for game in games}
+    missing = [season for season in range(plan.score[0], plan.score[1] + 1, SEASON_STEP)]
+    missing = [season for season in missing if season not in held]
+    if missing:
+        raise ValueError(
+            f"write the ice time report: no skater game in season {missing[0]}, which the plan "
+            f"scores from {plan.score[0]} to {plan.score[1]}; refresh that season"
+        )
+    earlier = [season for season in training_seasons(plan.score[0]) if season not in held]
+    if earlier:
+        raise ValueError(
+            f"write the ice time report: no skater game in season {earlier[0]}, which is one of "
+            f"the training seasons of {plan.score[0]}; refresh that season"
+        )
 
 
 def edge_notes(settings: dict[str, Any]) -> list[str]:
