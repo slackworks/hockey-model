@@ -17,6 +17,7 @@ from hockey_model.forecast.snapshot import load_snapshot, take_snapshot
 from hockey_model.forecast.strict import check_strict_evidence
 from hockey_model.game_model.basis import feature_basis
 from hockey_model.json_schema import packaged_schema, validate_json
+from hockey_model.report_fields import skipped_reason
 from hockey_model.sources.nhl import GameRow
 from hockey_model.store.archive import canonical_bytes
 from hockey_model.store.fits import FitArtifact, FitRef, fit_row, load_fit
@@ -64,7 +65,7 @@ class ForecastRequest:
 
 
 def _left_out_reason(game: GameRow, request: ForecastRequest) -> str | None:
-    if game.state == "PPD":
+    if skipped_reason(game):
         return "the game is postponed"
     if request.mode == ARCHIVED and game.start <= request.now:
         return "the game started before the export, so no forecast of it was issued"
