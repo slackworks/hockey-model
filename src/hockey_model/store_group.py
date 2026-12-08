@@ -53,7 +53,7 @@ def add_store_group(add_parser: Callable[..., argparse.ArgumentParser]) -> None:
     reconcile = sub.add_parser(
         "reconcile",
         help="build the stints and store the reconciliation status of each stored game; "
-        "exit 1 when a game fails or a named game has no inputs",
+        "exit 1 when a game fails, or a named game has no inputs or is incomplete",
     )
     _add_db(reconcile, "store file to read and write; default is HOCKEY_MODEL_DB")
     reconcile.add_argument(
