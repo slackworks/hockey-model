@@ -209,6 +209,16 @@ def test_resolve_guess_counts_only_the_window(store: sqlite3.Connection) -> None
     assert names(start) == "J. Woll"
 
 
+def test_a_guess_with_every_goalie_out_says_why_once(season: sqlite3.Connection) -> None:
+    for name in ("Connor Ingram", "Joseph Woll"):
+        add_injury(season, "TOR", name, "Injured Reserve", "2026-01-19T10:00")
+    start, missing = resolve_goalie(season, game(), "TOR", AS_OF, use_reads=True)
+    assert start is None
+    assert kinds(missing) == [MissingKind.GOALIE_UNKNOWN]
+    assert "out or has left" in missing[0].note
+    assert "no goalie start" not in missing[0].note
+
+
 def test_resolve_unknown_name_reports_name(season: sqlite3.Connection) -> None:
     add_starter_read(
         season, 100, "TOR", "espn", "Nobody Here", "confirmed", fetched_at="2026-01-19T14:00"

@@ -289,8 +289,12 @@ def _guess(
     ranked = sorted(here, key=lambda nhl_id: (-counts[nhl_id], -order[nhl_id]))
     notes = [*notes, *member_notes]
     if not ranked:
-        if counts:
-            notes.append(_unknown(team, "every goalie with a recent start is out or has left"))
+        why = (
+            "every goalie with a recent start is out or has left"
+            if counts
+            else "the store has no goalie start for the team"
+        )
+        notes.append(_unknown(team, why))
         return None, notes
     player = goalies.catalog.resolve(ranked[0])
     return GoalieStart(player, StarterStatus.UNKNOWN, StarterSource.MODEL_GUESS, as_of), notes
@@ -359,9 +363,9 @@ def resolve_goalie(
         )
         if chosen is not None:
             return chosen, tuple(notes)
-    guessed, injury_notes = _guess(conn, goalies, team, as_of)
-    notes = [*notes, *injury_notes]
-    why = "no source names the starter; the goalie with the most recent starts is used"
+    guessed, guess_notes = _guess(conn, goalies, team, as_of)
+    notes = [*notes, *guess_notes]
     if guessed is None:
-        why = "no source names the starter, and the store has no goalie start for the team"
+        return None, tuple(notes)
+    why = "no source names the starter; the goalie with the most recent starts is used"
     return guessed, (*notes, _unknown(team, why))
