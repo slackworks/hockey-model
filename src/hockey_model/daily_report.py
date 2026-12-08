@@ -26,6 +26,8 @@ from hockey_model.json_hash import json_sha256
 from hockey_model.model_version import model_version
 from hockey_model.models import GameModel
 from hockey_model.report_fields import (
+    NO_GAMES_LINE,
+    NO_SCORE_DAY_LINE,
     degraded_json,
     missing_json,
     score_day_json,
@@ -312,12 +314,7 @@ def _model_line(model: ModelIdentity, features: str) -> str:
 
 def _no_games_line(score_day: datetime | None) -> str:
     """Return the line of a day with no game, which says why the store holds none."""
-    if score_day is None:
-        return (
-            "No good read of the score day worked before this build, so a game of this day "
-            "may be missing."
-        )
-    return "No games start on this day."
+    return NO_SCORE_DAY_LINE if score_day is None else NO_GAMES_LINE
 
 
 def report_markdown(report: DailyReport) -> str:

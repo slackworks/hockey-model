@@ -129,7 +129,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Goalie notes in the model report and the daily report no longer grow with every refresh. Each goalie and each unknown name gets one note, and a repeated read of the same value changes neither `content_sha256` nor `inputs_sha256` (#472). [fix:model]
 - A game whose only goalie with a recent start is out or has left says so in one note, and no longer adds a false note that the store has no goalie start (#474). [fix:model]
-- A starter source that names no goalie stores that read with an empty name, so `read_at` no longer spans the gap, and a source that drops its starter sets the withdrawn-goalie note (#475). The ESPN scoreboard and the Daily Faceoff parsers take version 3. [fix:store]
+- A starter source that names no goalie stores that read with a null name (`NULL`), so `read_at` no longer spans the gap, and a source that drops its starter sets the withdrawn-goalie note (#475). The ESPN scoreboard and the Daily Faceoff parsers take version 3. [fix:store]
 - A goal rate that reads actual goals from the other team gets the `xg_form` note, so both rates are flagged when one side has no MoneyPuck row (#476). [fix:report]
 - `content_sha256` of a model report game no longer covers `state`, so a game that moves from `FUT` to its pre-game state adds no build. `state` stays in the entry (#478). [fix:report]
 
