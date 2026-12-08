@@ -11,6 +11,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from hockey_model.model_report import game_content_sha256, model_report_file, write_model_report
+from hockey_model.report_fields import without_age
 from hockey_model.store.timestamps import iso_utc
 
 PROBABILITY = st.floats(min_value=0.0, max_value=1.0)
@@ -114,3 +115,29 @@ def test_the_file_name_holds_the_date_and_time_of_the_build(at: datetime) -> Non
     report = {"date": at.date().isoformat(), "generated_at": iso_utc(at)}
     name = model_report_file(report)
     assert name == f"model-report-{at:%Y-%m-%d}-{at:%H%M%S}Z.json"
+
+
+NOTES = st.lists(
+    st.fixed_dictionaries(
+        {
+            "kind": st.sampled_from(["stale_source", "xg_form"]),
+            "note": st.tuples(TEXT, st.integers(0, 10**6), TEXT).map(
+                lambda parts: f"{parts[0]}{parts[1]} hours old{parts[2]}"
+            ),
+        }
+    ),
+    max_size=5,
+)
+
+
+@given(notes=NOTES)
+def test_the_age_removal_is_idempotent_and_touches_stale_notes_only(
+    notes: list[dict[str, str]],
+) -> None:
+    once = without_age(notes)
+    assert without_age(once) == once
+    for before, after in zip(notes, once, strict=True):
+        if before["kind"] == "stale_source":
+            assert "hours old" not in after["note"]
+        else:
+            assert after == before
