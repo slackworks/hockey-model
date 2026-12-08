@@ -497,3 +497,11 @@ def test_a_level_outside_the_open_interval_is_refused(
     model = NhlGameModel(store, artifact(ELO_ONLY))
     with pytest.raises(HockeyModelError, match="level must be inside"):
         build_model_report(model, DAY, now=NOW, code_sha=None, level=level)
+
+
+def test_one_league_default_is_one_note(store: sqlite3.Connection) -> None:
+    add_game(store, 10, START, "TOR", "BOS", state="FUT")
+    notes = [(m["team"], m["note"]) for m in _only_game(_build(store))["missing"]]
+    assert len(notes) == len(set(notes))
+    defaults = [team for team, note in notes if note.endswith("goals is used")]
+    assert defaults == ["TOR", "BOS"]

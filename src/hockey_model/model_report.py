@@ -28,7 +28,6 @@ from hockey_model.game_model.elo import ELO_INITIAL
 from hockey_model.game_model.goalies import reported_since, withdrawn_note
 from hockey_model.game_model.nhl_model import (
     LEAGUE_DEFAULT_NOTE,
-    LEAGUE_GOALS,
     ModelRun,
     NhlGameModel,
 )
@@ -111,14 +110,15 @@ def _goalie_side(
     return [entry], notes
 
 
+def _marked_defaults(missing: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Give each expected-goals note of a league average the ``league_default`` kind."""
+    kind = ReportNoteKind.LEAGUE_DEFAULT.value
+    return [{**m, "kind": kind} if m["note"] == LEAGUE_DEFAULT_NOTE else m for m in missing]
+
+
 def _report_notes(run: ModelRun, prediction: GamePrediction) -> list[dict[str, Any]]:
     """Return the notes of a predicted game that the daily report does not have."""
-    text = f"expected_goals: the league average of {LEAGUE_GOALS} goals is used"
-    notes = [
-        _note(ReportNoteKind.LEAGUE_DEFAULT, m.team, text)
-        for m in prediction.missing
-        if m.kind is MissingKind.XG_FORM and m.note == LEAGUE_DEFAULT_NOTE
-    ]
+    notes: list[dict[str, Any]] = []
     rating = f"inputs.elo_logit: no earlier game, so the rating {ELO_INITIAL:g} is used"
     notes.extend(_note(ReportNoteKind.LEAGUE_DEFAULT, t, rating) for t in run.unrated)
     if prediction.home_win_interval is None:
@@ -140,7 +140,7 @@ def _predicted_blocks(
     game = game_input(row)
     run = build.model.run(game, as_of, build.level)
     prediction = checked_prediction(game, run.prediction, as_of, build.level)
-    notes = [*missing_json(prediction.missing), *_report_notes(run, prediction)]
+    notes = [*_marked_defaults(missing_json(prediction.missing)), *_report_notes(run, prediction)]
     goalies: dict[str, list[dict[str, Any]]] = {}
     for side, team in (("home", game.home), ("away", game.away)):
         goalies[side], left_out = _goalie_side(build, game, team, as_of)
