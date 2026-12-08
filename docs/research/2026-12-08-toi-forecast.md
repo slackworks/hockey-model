@@ -1,7 +1,7 @@
 # Ice time forecast against the last game and the last ten games (#55)
 
 This report is exploratory. Earlier work read every scored season, so no result here promotes a model.
-Code commit: `22274d79eee5`.
+Code commit: `95dc6300962b`.
 Method and pre-registration: [toi-forecast.md](../design/toi-forecast.md).
 The numbers and the store fingerprint are in the JSON file beside this report.
 
@@ -217,18 +217,18 @@ Each slice reads earlier games only. The MAE columns are in seconds.
 
 ## Data coverage
 
-| Season | Games | Skater games | With a strength split | Team games scaled |
-| --- | --- | --- | --- | --- |
-| 2016-17 | 1317 | 47409 | 41253 (87.0%) | 2634 |
-| 2017-18 | 1355 | 48780 | 41400 (84.9%) | 2710 |
-| 2018-19 | 1358 | 48888 | 41796 (85.5%) | 2716 |
-| 2019-20 | 1212 | 43631 | 28943 (66.3%) | 2424 |
-| 2020-21 | 952 | 34252 | 16444 (48.0%) | 1904 |
-| 2021-22 | 1401 | 50415 | 32027 (63.5%) | 2802 |
-| 2022-23 | 1400 | 50381 | 40342 (80.1%) | 2800 |
-| 2023-24 | 1400 | 50389 | 39194 (77.8%) | 2800 |
-| 2024-25 | 1398 | 50321 | 37258 (74.0%) | 2796 |
-| 2025-26 | 1394 | 50183 | 39455 (78.6%) | 2788 |
+| Season | Games | Skater games | With a strength split | Team games scaled | Of them, outside 15 to 19 skaters |
+| --- | --- | --- | --- | --- | --- |
+| 2016-17 | 1317 | 47409 | 41253 (87.0%) | 2634 | 0 |
+| 2017-18 | 1355 | 48780 | 41400 (84.9%) | 2710 | 0 |
+| 2018-19 | 1358 | 48888 | 41796 (85.5%) | 2716 | 0 |
+| 2019-20 | 1212 | 43631 | 28943 (66.3%) | 2424 | 0 |
+| 2020-21 | 952 | 34252 | 16444 (48.0%) | 1904 | 0 |
+| 2021-22 | 1401 | 50415 | 32027 (63.5%) | 2802 | 0 |
+| 2022-23 | 1400 | 50381 | 40342 (80.1%) | 2800 | 0 |
+| 2023-24 | 1400 | 50389 | 39194 (77.8%) | 2800 | 0 |
+| 2024-25 | 1398 | 50321 | 37258 (74.0%) | 2796 | 0 |
+| 2025-26 | 1394 | 50183 | 39455 (78.6%) | 2788 | 0 |
 
 ## Limits
 

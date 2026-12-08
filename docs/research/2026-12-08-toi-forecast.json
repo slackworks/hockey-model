@@ -1,5 +1,5 @@
 {
-  "commit": "22274d79eee5",
+  "commit": "95dc6300962b",
   "store": {
     "games": {
       "rows": 16381,
@@ -71,61 +71,71 @@
       "games": 1317,
       "rows": 47409,
       "rows_with_split": 41253,
-      "team_games_scaled": 2634
+      "team_games_scaled": 2634,
+      "team_games_outside_roster": 0
     },
     "20172018": {
       "games": 1355,
       "rows": 48780,
       "rows_with_split": 41400,
-      "team_games_scaled": 2710
+      "team_games_scaled": 2710,
+      "team_games_outside_roster": 0
     },
     "20182019": {
       "games": 1358,
       "rows": 48888,
       "rows_with_split": 41796,
-      "team_games_scaled": 2716
+      "team_games_scaled": 2716,
+      "team_games_outside_roster": 0
     },
     "20192020": {
       "games": 1212,
       "rows": 43631,
       "rows_with_split": 28943,
-      "team_games_scaled": 2424
+      "team_games_scaled": 2424,
+      "team_games_outside_roster": 0
     },
     "20202021": {
       "games": 952,
       "rows": 34252,
       "rows_with_split": 16444,
-      "team_games_scaled": 1904
+      "team_games_scaled": 1904,
+      "team_games_outside_roster": 0
     },
     "20212022": {
       "games": 1401,
       "rows": 50415,
       "rows_with_split": 32027,
-      "team_games_scaled": 2802
+      "team_games_scaled": 2802,
+      "team_games_outside_roster": 0
     },
     "20222023": {
       "games": 1400,
       "rows": 50381,
       "rows_with_split": 40342,
-      "team_games_scaled": 2800
+      "team_games_scaled": 2800,
+      "team_games_outside_roster": 0
     },
     "20232024": {
       "games": 1400,
       "rows": 50389,
       "rows_with_split": 39194,
-      "team_games_scaled": 2800
+      "team_games_scaled": 2800,
+      "team_games_outside_roster": 0
     },
     "20242025": {
       "games": 1398,
       "rows": 50321,
       "rows_with_split": 37258,
-      "team_games_scaled": 2796
+      "team_games_scaled": 2796,
+      "team_games_outside_roster": 0
     },
     "20252026": {
       "games": 1394,
       "rows": 50183,
       "rows_with_split": 39455,
-      "team_games_scaled": 2788
+      "team_games_scaled": 2788,
+      "team_games_outside_roster": 0
     }
   },
   "scores": {
