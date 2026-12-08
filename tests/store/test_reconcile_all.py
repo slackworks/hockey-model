@@ -166,6 +166,23 @@ def test_a_named_game_that_is_skipped_exits_one(tmp_path: Path) -> None:
     assert len(payload["skipped"]) == 1
 
 
+def test_a_named_game_that_is_provisional_exits_zero(tmp_path: Path) -> None:
+    path = tmp_path / "cli.db"
+    store = connect(path)
+    add_game(store, GAME, START.isoformat(), home="EDM", away="LAK", score=(3, 4))
+    # A read before the last revisit day leaves the game provisional.
+    early = START + timedelta(hours=6)
+    write_pbp(store, _obs(store, NHL_PBP, GAME, when=early), parse_pbp(_load("pbp"), GAME))
+    write_shifts(
+        store, _obs(store, NHL_SHIFTS, GAME, when=early), parse_shifts(_load("shifts"), GAME)
+    )
+    store.commit()
+    store.close()
+    payload, code = run_store_command(_args(path, GAME))
+    assert isinstance(payload, dict)
+    assert (payload["provisional"], code) == (1, 0)
+
+
 def test_a_named_game_that_turns_incomplete_exits_one(tmp_path: Path) -> None:
     """An incomplete game has no usable rows, so a run that names one must stop."""
     path = tmp_path / "cli.db"
