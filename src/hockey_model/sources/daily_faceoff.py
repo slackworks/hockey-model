@@ -47,18 +47,18 @@ def _side_read(game: Mapping[str, object], side: str, where: str, notes: list[st
     never fails the whole page read (#325). The read is kept and stored, and the model skips it,
     because an unnamed label is not a confidence that this code can act on.
 
-    A null name is a read that worked and named no goalie. It keeps the empty name, so the model
-    can tell a page that dropped the goalie apart from a page that nobody read (#475).
+    A null name is a read that worked and named no goalie. It keeps the null name, so the model
+    can tell a page that dropped the goalie apart from a page that nobody read (#475). A page
+    that names no goalie gives no confidence, so such a read is ``UNKNOWN`` whatever the label.
     """
     name = field(SOURCE, game, f"{side}GoalieName", where)
     label = field(SOURCE, game, f"{side}NewsStrengthName", where)
     if name is not None and (not isinstance(name, str) or not name):
         raise SourceParseError(SOURCE, f"{where} {side}GoalieName must be a string, got {name!r}")
     status = _STATUS_MAP.get(label) if label is None or isinstance(label, str) else None
-    if name is not None and status is None:
-        notes.append(
-            f"{SOURCE} starters: {name} ({where}) has status {label!r}, which is not named"
-        )
+    if status is None:
+        who = name if isinstance(name, str) else f"the {side} goalie"
+        notes.append(f"{SOURCE} starters: {who} ({where}) has status {label!r}, which is not named")
     abbrev = field(SOURCE, game, f"{side}TeamAbbreviation", where)
     if not isinstance(abbrev, str):
         raise SourceParseError(SOURCE, f"{where} {side}TeamAbbreviation must be a string")
@@ -66,7 +66,7 @@ def _side_read(game: Mapping[str, object], side: str, where: str, notes: list[st
         utc_field(SOURCE, game, "dateGmt", where),
         from_daily_faceoff(abbrev),
         name,
-        StarterStatus.UNKNOWN if status is None else status,
+        StarterStatus.UNKNOWN if name is None or status is None else status,
         StarterSource.DAILY_FACEOFF,
     )
 
@@ -74,7 +74,7 @@ def _side_read(game: Mapping[str, object], side: str, where: str, notes: list[st
 def parse_starters(html: str, notes: list[str] | None = None) -> list[StarterRead]:
     """Return the starting goalie reads of the page, one for each side of each game.
 
-    A side that names no goalie gives a read with an empty name.
+    A side that names no goalie gives a read with a null name.
 
     ``notes`` collects one line for each status that this code does not name, so the caller
     can report it. A status never stops the read (#325).
