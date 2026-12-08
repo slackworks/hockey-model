@@ -95,10 +95,13 @@ def skater_games(
     found = []
     for game_id, team, nhl_id, seconds in _skater_rows(conn, wanted):
         group = groups.get(nhl_id)
-        if group is None or group == GOALIE_GROUP:
+        # The feed can list a backup goalie among the skaters, and goalies are out of scope.
+        if group == GOALIE_GROUP:
+            continue
+        if group is None:
             raise HockeyModelError(
-                f"read skater games: player {nhl_id} of game {game_id} has no skating "
-                "position; run `hockey-model refresh` to read the player again"
+                f"read skater games: player {nhl_id} of game {game_id} has no position; "
+                "run `hockey-model refresh` to read the player again"
             )
         game, split = wanted[game_id], splits.get(game_id)
         found.append(

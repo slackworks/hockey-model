@@ -97,11 +97,19 @@ def test_preseason_games_and_other_seasons_are_not_read(store: sqlite3.Connectio
     assert skater_games(store, SEASONS, LATER) == []
 
 
-def test_a_skater_with_no_skating_position_names_the_player(store: sqlite3.Connection) -> None:
+def test_a_goalie_listed_among_the_skaters_is_left_out(store: sqlite3.Connection) -> None:
     add_game(store, 2025020001, "2025-10-08T23:00:00+00:00")
     _box(store, 2025020001, position="G")
 
-    with pytest.raises(HockeyModelError, match="player 7"):
+    assert skater_games(store, SEASONS, LATER) == []
+
+
+def test_a_skater_with_no_position_names_the_player(store: sqlite3.Connection) -> None:
+    add_game(store, 2025020001, "2025-10-08T23:00:00+00:00")
+    _box(store, 2025020001)
+    store.execute("DELETE FROM players")
+
+    with pytest.raises(HockeyModelError, match="player 7 of game 2025020001 has no position"):
         skater_games(store, SEASONS, LATER)
 
 

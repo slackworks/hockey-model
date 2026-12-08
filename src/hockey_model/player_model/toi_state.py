@@ -45,6 +45,16 @@ class Settings:
     prior: float
 
 
+# Chosen on the selection seasons only, by the next-game error of each series:
+# scripts/research/toi_forecast.py and docs/design/toi-forecast.md.
+SETTINGS: Mapping[Series, Settings] = {
+    Series.ALL: Settings(half_life=3, prior=0.5),
+    Series.EV: Settings(half_life=3, prior=0.5),
+    Series.PP: Settings(half_life=3, prior=0),
+    Series.SH: Settings(half_life=5, prior=0),
+}
+
+
 @dataclass(frozen=True, slots=True)
 class SkaterGame:
     """One game of one dressed skater.
@@ -198,7 +208,8 @@ def _mean_of[K](values: Mapping[K, Sequence[float]]) -> dict[K, float]:
     return {key: math.fsum(found) / len(found) for key, found in values.items()}
 
 
-def _means(games: Sequence[SkaterGame]) -> dict[tuple[Series, str], float]:
+def position_means(games: Sequence[SkaterGame]) -> dict[tuple[Series, str], float]:
+    """Return the mean seconds of each series and position group over the games that hold it."""
     values: dict[tuple[Series, str], list[float]] = defaultdict(list)
     for game in games:
         for series in Series:
@@ -246,7 +257,7 @@ def fit_league(
             f"fit the ice time league values: no skater game in the seasons "
             f"{' and '.join(map(str, seasons))}; refresh those seasons"
         )
-    means = _means(training)
+    means = position_means(training)
     histories: dict[int, History] = defaultdict(lambda: NO_HISTORY)
     squares: dict[tuple[Series, str, int], list[float]] = defaultdict(list)
     for game in read:

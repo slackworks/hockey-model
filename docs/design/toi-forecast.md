@@ -27,6 +27,8 @@ Forecast each skater's ice time in the next game apart from the per-minute rate,
 - A game has a strength split when its event status is `reconciled`, or `provisional` with every check passed.
   A `provisional` game counts, because the newest games carry the role of a player.
 - A game with no strength split is missing data for `ev`, `pp`, and `sh`, and never zero time.
+- A skater row of a player whose position is goalie is left out.
+  The feed can list a backup goalie among the skaters.
 - The position of a player is the newest stored one.
   The store holds no position history, so the position is read as a fixed fact of the player.
   `F` covers the NHL codes `C`, `L`, and `R`.
