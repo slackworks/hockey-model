@@ -268,7 +268,8 @@ def test_the_strength_states_keep_their_ratios_and_meet_the_total(
     assert all(math.isfinite(value) and value >= 0.0 for value in scaled.values())
     assert sum(scaled.values()) == pytest.approx(total, abs=1e-6 * max(total, 1.0))
     if total > 0 and scaled[Series.EV] and scaled[Series.SH]:
-        assert scaled[Series.EV] / scaled[Series.SH] == pytest.approx(ev / sh)
+        # A denormal total rounds the scaled values, so the ratio holds to float error.
+        assert scaled[Series.EV] / scaled[Series.SH] == pytest.approx(ev / sh, rel=1e-5)
 
 
 @given(st.integers(min_value=1900, max_value=2100))
