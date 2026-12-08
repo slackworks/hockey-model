@@ -2,11 +2,13 @@
 
 import math
 import sqlite3
+from dataclasses import dataclass
 from datetime import datetime
 
 from hockey_model.game import (
     Game,
     GamePrediction,
+    GoalieStart,
     MissingInput,
     MissingKind,
     TrainingInfo,
@@ -14,10 +16,17 @@ from hockey_model.game import (
 )
 from hockey_model.game_day import game_day_of
 from hockey_model.game_model.elo import replay
-from hockey_model.game_model.features import FORM_WINDOW, GoalieMode, build_features
+from hockey_model.game_model.features import (
+    FORM_WINDOW,
+    FeatureRow,
+    GoalieMode,
+    build_features,
+    starter_of,
+)
 from hockey_model.game_model.logistic import predict_logistic
 from hockey_model.game_model.seasons import ELO_BURN_IN, season_of
 from hockey_model.game_model.win_interval import home_win_interval
+from hockey_model.identity import Catalog
 from hockey_model.sources.moneypuck import MONEYPUCK_CREDIT
 from hockey_model.sources.teams import franchise
 from hockey_model.store.fits import FitArtifact
@@ -33,6 +42,8 @@ from hockey_model.types import Projection, ProjectionError
 
 # Goals per team and game when a team has no games in the store. The NHL average is near 3.
 LEAGUE_GOALS = 3.0
+# The note of a rate that LEAGUE_GOALS replaced. The model report marks each such value.
+LEAGUE_DEFAULT_NOTE = f"no games before this game; {LEAGUE_GOALS} goals is used"
 # A rate below this is raised to it, and the prediction says so. A rate of zero has no spread.
 _MIN_RATE = 0.1
 # The largest expected goals for one team that the goal interval accepts. The walk starts at
@@ -177,8 +188,7 @@ def aggregate_goal_rates(
     ):
         attack, defence = _mean(own), _mean(theirs)
         if attack is None or defence is None:
-            note = f"no games before this game; {LEAGUE_GOALS} goals is used"
-            notes.append(MissingInput(MissingKind.XG_FORM, team, note))
+            notes.append(MissingInput(MissingKind.XG_FORM, team, LEAGUE_DEFAULT_NOTE))
             rates.append(LEAGUE_GOALS)
             continue
         if not used_xg:
@@ -190,6 +200,16 @@ def aggregate_goal_rates(
                 notes.append(MissingInput(MissingKind.STALE_SOURCE, team, lag.note()))
         rates.append((attack + defence) / 2)
     return rates[0], rates[1], notes, home_xg or away_xg
+
+
+@dataclass(frozen=True, slots=True)
+class ModelRun:
+    """A prediction and the feature row that gave its win chance."""
+
+    prediction: GamePrediction
+    features: FeatureRow
+    # The teams with no earlier game, whose Elo rating is the start rating.
+    unrated: tuple[str, ...] = ()
 
 
 class NhlGameModel:
@@ -206,8 +226,28 @@ class NhlGameModel:
         self._fit = artifact.fit
         self._mode = goalie_mode
 
+    @property
+    def connection(self) -> sqlite3.Connection:
+        """The store that the model reads."""
+        return self._conn
+
+    @property
+    def artifact(self) -> FitArtifact:
+        """The saved fit that the model predicts with."""
+        return self._artifact
+
+    def starter(
+        self, game: Game, team: str, as_of: datetime, catalog: Catalog
+    ) -> GoalieStart | None:
+        """Return the goalie of ``team`` that a prediction at ``as_of`` uses."""
+        return starter_of(self._conn, game, team, as_of, self._mode, catalog)[0]
+
     def predict(self, game: Game, as_of: datetime, level: float) -> GamePrediction:
         """Return the win chances and expected goals of ``game`` as known at ``as_of``."""
+        return self.run(game, as_of, level).prediction
+
+    def run(self, game: Game, as_of: datetime, level: float) -> ModelRun:
+        """Return the prediction of ``predict`` with the features that the fit read."""
         cutoff = min(as_of, game.start)
         elo = replay(g for g in final_games_before(self._conn, cutoff) if g.season >= ELO_BURN_IN)
         row = build_features(
@@ -225,7 +265,7 @@ class NhlGameModel:
         missing.extend(_clamp_notes(game, home_rate, away_rate))
         # The goal rates read MoneyPuck data even when the fit uses no MoneyPuck feature.
         credits = (MONEYPUCK_CREDIT,) if row.uses_moneypuck or goals_use_moneypuck else ()
-        return GamePrediction(
+        prediction = GamePrediction(
             home_win=home_win,
             away_win=1.0 - home_win,
             home_goals=goal_projection(home_rate, level, f"game {game.game_id} {game.home} (home)"),
@@ -236,3 +276,6 @@ class NhlGameModel:
             training=_training_info(self._artifact, *_stored_game(self._conn, game)),
             home_win_interval=home_win_interval(self._fit, row, level),
         )
+        rated = elo.ratings()
+        unrated = tuple(t for t in (game.home, game.away) if franchise(t) not in rated)
+        return ModelRun(prediction, row, unrated)

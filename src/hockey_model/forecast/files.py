@@ -1,4 +1,4 @@
-"""Content-addressed forecast and snapshot files. A file is never replaced (#36)."""
+"""Content hashes and write-once files for forecasts, snapshots, and model reports (#36)."""
 
 import os
 import tempfile
@@ -11,7 +11,7 @@ from hockey_model.types import HockeyModelError
 
 
 def content_sha256(document: Mapping[str, Any]) -> str:
-    """Return the hash of a forecast document without its own ``content_sha256``."""
+    """Return the hash of a document without its own ``content_sha256``."""
     return json_sha256({key: value for key, value in document.items() if key != "content_sha256"})
 
 
@@ -29,8 +29,8 @@ def write_once(path: Path, data: bytes) -> None:
     except FileExistsError:
         if path.read_bytes() != data:
             raise HockeyModelError(
-                f"write {path}: the file exists with other content, and a forecast file is "
-                "never replaced; export to another directory"
+                f"write {path}: the file exists with other content, and such a file is "
+                "never replaced; write to another directory"
             ) from None
     finally:
         partial.unlink(missing_ok=True)

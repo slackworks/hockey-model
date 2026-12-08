@@ -181,6 +181,19 @@ def _check_report(work: Path, cli: str, env: dict[str, str]) -> None:
     _check_index(report, printed, _parse_json(index_path.read_text(encoding="utf-8")))
 
 
+def _check_model_report(work: Path, cli: str, env: dict[str, str]) -> None:
+    """Write the model report, which reads its own schema file from the wheel."""
+    out = work / "model-report"
+    command = [cli, "model-report", "--date", SCHEDULED_DAY, "--out-dir", str(out)]
+    printed = _parse_json(_run(command, cwd=work, env=env))
+    path = Path(str(_field(printed, "file", "the model-report output")))
+    report = _parse_json(path.read_text(encoding="utf-8"))
+    games = _field(report, "games", "the model report")
+    if not isinstance(games, list) or len(games) != 1:
+        raise SmokeError(f"check the model report: want one game, got {games!r}")
+    _field(games[0], "content_sha256", "the game of the model report")
+
+
 def _locked_requirements(work: Path, env: dict[str, str]) -> Path:
     """Export the runtime dependencies that uv.lock pins, with hashes, to a requirements file."""
     path = work / "requirements.txt"
@@ -242,6 +255,7 @@ def _smoke(work: Path, venv: Path, env: dict[str, str]) -> None:
     )
     _check_prediction(_parse_json(_run([cli, "game", SCHEDULED_ID], cwd=work, env=seeded)))
     _check_report(work, cli, seeded)
+    _check_model_report(work, cli, seeded)
     print("smoke test passed")
 
 

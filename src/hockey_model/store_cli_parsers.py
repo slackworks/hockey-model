@@ -256,6 +256,12 @@ def add_store_commands(add_parser: Callable[..., argparse.ArgumentParser]) -> No
         "daily", help="predict every game of one Eastern game day; write Markdown and JSON"
     )
     _add_daily(daily)
+    _add_daily(
+        add_parser(
+            "model-report",
+            help="write the model report of one Eastern game day, as one JSON file",
+        )
+    )
     _add_report_due(
         add_parser("report-due", help="say whether this trigger publishes the daily report")
     )

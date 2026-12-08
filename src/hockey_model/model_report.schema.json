@@ -136,7 +136,7 @@
       "required": ["elo_logit", "features"],
       "properties": {
         "elo_logit": {"type": "number"},
-        "features": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "number"}}
+        "features": {"type": "object", "additionalProperties": {"type": "number"}}
       }
     },
     "strength_rates": {
