@@ -9,9 +9,11 @@ from hypothesis import given
 from hypothesis import strategies as st
 from toi_support import skater_game
 
+from hockey_model.game_model.seasons import season_code
 from hockey_model.player_model.toi_state import (
     EMPTY,
     NO_HISTORY,
+    STRENGTHS,
     Decayed,
     Series,
     Settings,
@@ -19,10 +21,13 @@ from hockey_model.player_model.toi_state import (
     advance,
     band_of,
     fit_league,
+    history_start,
     predict,
     scale_team,
     shrink,
+    spreads_of,
     to_total,
+    training_seasons,
 )
 
 FLAT = dict.fromkeys(Series, Settings(half_life=1.0, prior=0.0))
@@ -246,3 +251,53 @@ def test_the_skater_game_helper_orders_games_by_start() -> None:
     assert second.start - first.start == timedelta(days=1)
     assert first.start.tzinfo is UTC
     assert isinstance(first.start, datetime)
+
+
+@given(
+    st.floats(min_value=0.0, max_value=3000.0),
+    st.floats(min_value=0.0, max_value=3000.0),
+    st.floats(min_value=0.0, max_value=3000.0),
+    st.floats(min_value=0.0, max_value=10000.0),
+)
+def test_the_strength_states_keep_their_ratios_and_meet_the_total(
+    ev: float, pp: float, sh: float, total: float
+) -> None:
+    scaled = to_total({Series.EV: ev, Series.PP: pp, Series.SH: sh}, total)
+
+    assert set(scaled) == set(STRENGTHS)
+    assert all(math.isfinite(value) and value >= 0.0 for value in scaled.values())
+    assert sum(scaled.values()) == pytest.approx(total, abs=1e-6 * max(total, 1.0))
+    if total > 0 and ev and sh:
+        assert scaled[Series.EV] / scaled[Series.SH] == pytest.approx(ev / sh)
+
+
+@given(st.integers(min_value=1900, max_value=2100))
+def test_the_training_seasons_come_before_the_season(start_year: int) -> None:
+    season = season_code(start_year)
+
+    found = training_seasons(season)
+
+    assert found == (season_code(start_year - 2), season_code(start_year - 1))
+    assert history_start(season) == season_code(start_year - 3)
+
+
+@given(
+    st.lists(
+        st.tuples(
+            st.floats(min_value=0.0, max_value=4000.0), st.floats(min_value=0.0, max_value=4000.0)
+        ),
+        min_size=1,
+        max_size=30,
+    )
+)
+def test_the_whole_group_spread_pools_every_residual(pairs: list[tuple[float, float]]) -> None:
+    squares = {
+        (Series.ALL, "F", 0): [s for s, _ in pairs],
+        (Series.ALL, "F", 2): [s for _, s in pairs],
+    }
+
+    found = spreads_of(squares)
+
+    pooled = math.fsum(s for pair in pairs for s in pair) / (2 * len(pairs))
+    assert found[(Series.ALL, "F", None)] == pytest.approx(math.sqrt(pooled))
+    assert all(value >= 0.0 for value in found.values())

@@ -1,11 +1,15 @@
 """Tests of the walk-forward evaluation of the ice time forecast (#55)."""
 
 import math
+from statistics import NormalDist
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 from toi_support import skater_game
 
 from hockey_model.backtest.toi_eval import (
+    INTERVAL_SHARE,
     Plan,
     central_interval,
     evaluate,
@@ -126,3 +130,27 @@ def test_no_game_after_the_last_scored_season_is_read() -> None:
     later = _games(20262027, 20)
 
     assert evaluate([*games, *later], PLAN) == evaluate(games, PLAN)
+
+
+@given(
+    st.floats(min_value=0.0, max_value=3000.0, allow_nan=False),
+    st.floats(min_value=100.0, max_value=1000.0, allow_nan=False),
+    st.floats(min_value=1.0, max_value=400.0, allow_nan=False),
+)
+def test_the_score_is_least_at_the_location(observed: float, mean: float, sd: float) -> None:
+    at_mean = normal_log_score(mean, mean=mean, sd=sd)
+
+    assert at_mean <= normal_log_score(observed, mean=mean, sd=sd) + 1e-9
+
+
+@given(
+    st.floats(min_value=0.0, max_value=3000.0, allow_nan=False),
+    st.floats(min_value=1.0, max_value=500.0, allow_nan=False),
+)
+def test_the_interval_holds_the_registered_share_above_zero(mean: float, sd: float) -> None:
+    low, high = central_interval(mean, sd)
+
+    normal = NormalDist(mean, sd)
+    above = 1.0 - normal.cdf(0.0)
+    assert 0.0 <= low <= high
+    assert (normal.cdf(high) - normal.cdf(low)) / above == pytest.approx(INTERVAL_SHARE)
