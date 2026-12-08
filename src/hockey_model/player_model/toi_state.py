@@ -231,7 +231,12 @@ def _targets(games: Sequence[SkaterGame]) -> dict[Series, float]:
     }
 
 
-def _spreads(squares: Mapping[tuple[Series, str, int], Sequence[float]]) -> dict:
+def spreads_of(squares: Mapping[tuple[Series, str, int], Sequence[float]]) -> dict:
+    """Return the root mean square of each group of squared residuals.
+
+    A group is keyed by series, position group, and band. A band with too few residuals
+    is left out, and the key with the band None holds the whole position group.
+    """
     whole: dict[tuple[Series, str, None], list[float]] = defaultdict(list)
     for (series, group, _), found in squares.items():
         whole[(series, group, None)].extend(found)
@@ -269,7 +274,7 @@ def fit_league(
                     band = band_of(history[series].games)
                     squares[(series, game.group, band)].append((value - forecast) ** 2)
         histories[game.nhl_id] = advance(history, game, settings)
-    return League(means, _targets(training), _spreads(squares))
+    return League(means, _targets(training), spreads_of(squares))
 
 
 def _scaled(values: Sequence[float], target: float) -> list[float]:
