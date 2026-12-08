@@ -163,6 +163,57 @@ def _from_reads(
     return likely, notes
 
 
+def reported_since(
+    conn: sqlite3.Connection, game: Game, team: str, start: GoalieStart, catalog: Catalog
+) -> datetime:
+    """Return the first read time of the unbroken run of reads that gave ``start``.
+
+    The run holds the reads of the source of ``start`` that name its goalie with its status, up
+    to ``start.read_at``. A start with no stored read, such as a boxscore starter, keeps its
+    own time.
+    """
+    goalies = _Goalies(catalog, team)
+    since = start.read_at
+    reads = starter_reads_before(conn, game.game_id, team, game.start)
+    for read in reversed(reads):
+        if read.source is not start.source or read.fetched_at > start.read_at:
+            continue
+        player, _, _ = goalies.find(read.goalie_name)
+        same = player is not None and player.canonical_id == start.player.canonical_id
+        if not same or read.status is not start.status:
+            break
+        since = read.fetched_at
+    return since
+
+
+def withdrawn_note(
+    conn: sqlite3.Connection,
+    team: str,
+    start: GoalieStart,
+    catalog: Catalog,
+    cutoff: tuple[int, datetime],
+) -> str | None:
+    """Return a note when the newest read of the source of ``start`` no longer gives it.
+
+    The model keeps such a start, because it skips a read with an unknown status. The text holds
+    no read time, so a repeated read does not change it.
+    """
+    game_id, as_of = cutoff
+    reads = starter_reads_before(conn, game_id, team, as_of)
+    mine = [read for read in reads if read.source is start.source]
+    if not mine:
+        return None
+    newest = mine[-1]
+    player, _, _ = _Goalies(catalog, team).find(newest.goalie_name)
+    same = player is not None and player.canonical_id == start.player.canonical_id
+    if same and newest.status is start.status:
+        return None
+    return (
+        f"{start.player.full_name} is used as {start.status.value}, and the newest read of "
+        f"{start.source.value} gives {newest.goalie_name!r} as {newest.status.value}"
+    )
+
+
 def _injured_goalies(
     conn: sqlite3.Connection, goalies: _Goalies, team: str, as_of: datetime
 ) -> tuple[set[int | None], list[MissingInput]]:

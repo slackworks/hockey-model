@@ -107,7 +107,7 @@ The model report needs a publish rule for each game, and the daily report has on
 
 ## The model report
 
-[model-report.schema.json](model-report.schema.json) is the shape.
+[model_report.schema.json](../../src/hockey_model/model_report.schema.json) is the shape. It ships in the wheel.
 `additionalProperties` is false at every object level, so a new field changes the schema.
 The version rules are those of [report-contract.md](report-contract.md).
 
@@ -128,10 +128,16 @@ A goalie or skater with no NHL id is left out, and a `no_nhl_id` entry of `missi
 `missing` has three kinds that the daily report does not have.
 `no_nhl_id` names a player who is left out.
 `league_default` marks a value that the league average replaced, such as the expected goals of a team with no earlier game.
+The expected goals of one side read both teams, so one team with no earlier game puts the league average on both sides, and each team gets the entry.
 `block_unavailable` names, in its note, a block that is null in a game that is not skipped.
+It also names `win.interval` when the fit has no coefficient uncertainty.
+A team with no earlier game also gets a `league_default` entry for `inputs.elo_logit`, because its rating is the start rating.
+A `goalie_conflict` entry also says that the newest read of a source no longer gives the goalie that the model used.
+A note longer than 500 characters is cut.
 
 Version 1 makes `win`, `expected_goals`, `inputs`, and `goalies`, so the schema requires them. A lost block therefore fails the check.
 A block that arrives later is optional in the schema, so it does not raise `schema_version`.
+`inputs.features` is empty for a fit of the Elo alone, because that model reads no feature.
 
 ### Models
 
@@ -156,7 +162,7 @@ A new player model therefore does not change `models.win.version`, which a consu
 | `score.regulation_result` | probability | Home, draw, and away after 60 minutes |
 | `score.regulation`, `score.final` | goals | Distributions of each side, the total, and the margin (home minus away). `final` counts one goal for a shootout win, as in `docs/design/outcome-contracts.md` |
 | `goalies.home[]`, `goalies.away[]` | | Each candidate to start. An empty list has an entry in `missing` that says why |
-| `source`, `read_at` | | The source of the status, and the time of the first read that gave this `status` and `source`. A later read of the same value does not move it. A `model_guess` has a null `read_at`, because no source was read |
+| `source`, `read_at` | | The source of the status, and the time of the first read of the unbroken run of reads of that source that gave this goalie and `status`. A later read of the same value does not move it, and a change and a change back starts a new run. A confirmed start keeps the time of the first confirmed read. A `model_guess` has a null `read_at`, because no source was read |
 | `start_probability` | probability | Null for every candidate until a start model exists. Then the values of one team sum to 1, or to less when a `no_nhl_id` candidate is left out. They are never scaled up to hide that candidate |
 | `team_win_if_starts` | probability | The win chance of his team when he starts, over the candidates of the other team |
 | `forecast.shots_against`, `saves`, `goals_against` | count | Distributions, when he starts |

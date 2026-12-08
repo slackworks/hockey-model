@@ -17,7 +17,9 @@ def _fake(payload: object, code: int = 0):
     return handler
 
 
-@pytest.mark.parametrize("command", ["refresh", "fit", "backtest", "daily", "report-due"])
+@pytest.mark.parametrize(
+    "command", ["refresh", "fit", "backtest", "daily", "model-report", "report-due"]
+)
 def test_a_long_command_logs_its_start_and_end_on_stderr_and_keeps_stdout_json(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -34,7 +36,7 @@ def test_a_long_command_logs_its_start_and_end_on_stderr_and_keeps_stdout_json(
     assert lines[-1].endswith("done=2")
 
 
-_REQUIRED = {"daily": ["--out-dir", "."]}
+_REQUIRED = {"daily": ["--out-dir", "."], "model-report": ["--out-dir", "."]}
 
 
 def test_a_short_command_logs_no_progress(

@@ -152,6 +152,12 @@ class GamePrediction:
     home_win_interval: tuple[float, float] | None = None
 
 
+def require_level(level: float) -> None:
+    """Raise ``HockeyModelError`` unless ``level`` is inside the open interval (0, 1)."""
+    if not 0.0 < level < 1.0:
+        raise HockeyModelError(f"level must be inside the open interval (0, 1), got {level}")
+
+
 def game_win_probability(
     game: Game,
     model: GameModel,
@@ -160,11 +166,16 @@ def game_win_probability(
     level: float = 0.8,
 ) -> GamePrediction:
     """Predict a game as known at ``as_of``, defaulting to the current UTC time."""
-    if not 0.0 < level < 1.0:
-        raise HockeyModelError(f"level must be inside the open interval (0, 1), got {level}")
+    require_level(level)
     moment = datetime.now(UTC) if as_of is None else as_of
     require_utc(moment, "as_of")
-    result = model.predict(game, moment, level)
+    return checked_prediction(game, model.predict(game, moment, level), moment, level)
+
+
+def checked_prediction(
+    game: Game, result: GamePrediction, moment: datetime, level: float
+) -> GamePrediction:
+    """Check the output of a model for ``game`` at ``moment``, and mark a late run."""
     label = f"predict game {game.game_id} ({game.away} at {game.home})"
     if not isinstance(result, GamePrediction):
         raise ProjectionError(
