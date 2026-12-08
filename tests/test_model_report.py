@@ -471,3 +471,10 @@ def test_a_source_that_withdraws_its_goalie_is_flagged(
     # The same read again changes nothing.
     _read(store, name, "unknown", 11, "daily_faceoff")
     assert _only_game(_build(store))["content_sha256"] == game["content_sha256"]
+
+
+def test_a_postponed_game_built_after_its_start_is_late(store: sqlite3.Connection) -> None:
+    add_game(store, 10, START, "TOR", "BOS", state="PPD")
+    game = _only_game(_build(store, now=utc("2026-01-21T03:00")))
+    assert game["made_after_start"] is True
+    assert game["as_of"] == game["start_utc"]

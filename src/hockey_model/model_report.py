@@ -162,9 +162,9 @@ def _predicted_blocks(
     return blocks, prediction
 
 
-def _skipped_blocks() -> dict[str, Any]:
+def _skipped_blocks(made_after_start: bool) -> dict[str, Any]:
     return {
-        "made_after_start": False,
+        "made_after_start": made_after_start,
         "win": None,
         "expected_goals": None,
         "inputs": None,
@@ -224,7 +224,7 @@ def build_model_report(
         as_of = min(now, row.start)
         reason = skipped_reason(row)
         if reason:
-            blocks = _skipped_blocks()
+            blocks = _skipped_blocks(now >= row.start)
         else:
             blocks, prediction = _predicted_blocks(build, row, as_of)
             credits.update(prediction.credits)
