@@ -135,6 +135,9 @@ A `goalie_conflict` entry also says that the newest read of a source no longer g
 A read that names no goalie counts as one that no longer gives it (#475).
 A note longer than 500 characters is cut.
 
+`state` stays in the entry, so a consumer reads it, and it is out of `content_sha256`.
+A game that moves from `FUT` to its pre-game state therefore adds no build (#478).
+
 Version 1 makes `win`, `expected_goals`, `inputs`, and `goalies`, so the schema requires them. A lost block therefore fails the check.
 A block that arrives later is optional in the schema, so it does not raise `schema_version`.
 `inputs.features` is empty for a fit of the Elo alone, because that model reads no feature.
@@ -153,7 +156,7 @@ A new player model therefore does not change `models.win.version`, which a consu
 | `season`, `game_type` | | The NHL season, and 2 for the regular season or 3 for the playoffs. A backtest filters on them |
 | `as_of` | instant | The inputs are those known at this time. It is the build time, or the start for a late build |
 | `made_after_start` | boolean | The build ran at or after the start |
-| `content_sha256` | hex | The hash of the game entry without `content_sha256`, `as_of`, and each goalie `read_at`, with the age in a stale-source note removed, by `json_sha256` (`src/hockey_model/json_hash.py`) |
+| `content_sha256` | hex | The hash of the game entry without `content_sha256`, `as_of`, `state`, and each goalie `read_at`, with the age in a stale-source note removed, by `json_sha256` (`src/hockey_model/json_hash.py`) |
 | `win.home`, `win.away` | probability | The full game, overtime and shootout included |
 | `win.interval` | probability | Model uncertainty only, at `level` |
 | `expected_goals` | goals | The mean for each side. `basis` is `recent_form` today and `score_model` after #52 |

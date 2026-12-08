@@ -3,14 +3,22 @@
 import json
 import sqlite3
 from copy import deepcopy
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
-from seeding import add_game, add_goalie, add_starter_read, add_team_form, artifact, utc
+from seeding import (
+    FETCHED,
+    add_game,
+    add_goalie,
+    add_starter_read,
+    add_team_form,
+    artifact,
+    utc,
+)
 
 from hockey_model import cli
 from hockey_model.daily_report import build_report, inputs_sha256, report_json
@@ -292,7 +300,7 @@ def test_the_content_hash_is_the_hash_of_the_entry(store: sqlite3.Connection) ->
     _seed(store)
     game = _only_game(_build(store))
     hashed = deepcopy(game)
-    del hashed["content_sha256"], hashed["as_of"]
+    del hashed["content_sha256"], hashed["as_of"], hashed["state"]
     for side in hashed["goalies"].values():
         for goalie in side:
             del goalie["read_at"]
@@ -323,6 +331,7 @@ def _entry(**changes: Any) -> dict[str, Any]:
         "game_id": 1,
         "as_of": "t1",
         "content_sha256": "0",
+        "state": "FUT",
         "win": {"home": 0.5},
         "goalies": {"home": [goalie], "away": []},
         "missing": [{"kind": "stale_source", "team": None, "note": "espn: read 3 hours old"}],
@@ -339,6 +348,21 @@ def test_the_content_hash_ignores_ages_and_read_times(age: int, stamp: str) -> N
         missing=[{"kind": "stale_source", "team": None, "note": f"espn: read {age} hours old"}],
     )
     assert game_content_sha256(changed) == game_content_sha256(_entry())
+
+
+@pytest.mark.parametrize("state", ["PRE", "LIVE", "OFF"])
+def test_the_content_hash_ignores_the_game_state(state: str) -> None:
+    assert game_content_sha256(_entry(state=state)) == game_content_sha256(_entry())
+
+
+def test_a_game_state_change_alone_keeps_the_content_hash(store: sqlite3.Connection) -> None:
+    _seed(store)
+    before = _only_game(_build(store))
+    # A newer read of the schedule moves the game to its pre-game state.
+    add_game(store, 10, START, "TOR", "BOS", state="PRE", fetched_at=FETCHED + timedelta(hours=1))
+    after = _only_game(_build(store, now=utc("2026-01-20T13:00")))
+    assert (before["state"], after["state"]) == ("FUT", "PRE")
+    assert after["content_sha256"] == before["content_sha256"]
 
 
 @pytest.mark.parametrize(

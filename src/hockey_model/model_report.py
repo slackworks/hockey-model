@@ -193,9 +193,11 @@ def game_content_sha256(entry: Mapping[str, Any]) -> str:
     """Return the ``content_sha256`` of a game entry: its hash without the times of a build.
 
     It leaves out ``content_sha256``, ``as_of``, each goalie ``read_at``, and the age in a
-    stale-source note, so two builds with the same numbers give the same hash.
+    stale-source note, so two builds with the same numbers give the same hash. It also leaves
+    out ``state``, which is the state of the schedule and not a number of the forecast, so a
+    game that moves from ``FUT`` to its pre-game state adds no build (#478).
     """
-    hashed = {key: value for key, value in entry.items() if key != "as_of"}
+    hashed = {key: value for key, value in entry.items() if key not in ("as_of", "state")}
     hashed["missing"] = without_age(entry["missing"])
     if entry["goalies"] is not None:
         hashed["goalies"] = {
