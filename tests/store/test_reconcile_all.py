@@ -167,13 +167,12 @@ def test_a_named_game_that_is_skipped_exits_one(tmp_path: Path) -> None:
 
 
 def test_a_named_game_that_turns_incomplete_exits_one(tmp_path: Path) -> None:
-    """A publish keeps an incomplete game off the release, so a run that names one must stop."""
+    """An incomplete game has no usable rows, so a run that names one must stop."""
     path = tmp_path / "cli.db"
     store = connect(path)
     add_game(store, GAME, START.isoformat(), home="EDM", away="LAK", score=(3, 4))
     pbp = parse_pbp(_load("pbp"), GAME)
-    # A feed read in play holds a part of the game, so the state check fails and the game cannot
-    # be published.
+    # A feed read in play holds a part of the game, so the state check fails.
     live = replace(pbp, game_state="LIVE")
     write_pbp(store, _obs(store, NHL_PBP, GAME), live)
     write_shifts(store, _obs(store, NHL_SHIFTS, GAME), parse_shifts(_load("shifts"), GAME))
