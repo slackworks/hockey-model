@@ -11,13 +11,15 @@ from toi_support import skater_game
 
 from hockey_model.player_model.toi_state import (
     EMPTY,
+    NO_HISTORY,
     Decayed,
     Series,
     Settings,
     add,
+    advance,
     band_of,
     fit_league,
-    history_means,
+    predict,
     scale_team,
     shrink,
     to_total,
@@ -89,7 +91,10 @@ def test_no_power_play_time_over_many_games_gives_a_forecast_near_zero() -> None
     settings = dict.fromkeys(Series, Settings(half_life=8.0, prior=0.5))
     league = fit_league(rows, 20252026, settings)
 
-    means = history_means(rows[:60], "F", league, settings)
+    history = NO_HISTORY
+    for game in rows[:60]:
+        history = advance(history, game, settings)
+    means = predict(history, "F", league.means, settings)
 
     assert means[Series.PP] < 0.05 * league.means[(Series.PP, "F")]
 

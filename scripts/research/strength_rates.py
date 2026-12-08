@@ -15,6 +15,7 @@ from typing import Any
 from hockey_model.backtest.report_notes import MONEYPUCK_LEAK_NOTE
 from hockey_model.backtest.research_run import (
     code_commit,
+    grid_edges,
     open_snapshot,
     report_args,
     write_files,
@@ -145,19 +146,22 @@ def _setting_lines(settings: dict[str, Any]) -> list[str]:
     return [*lines, ""]
 
 
+FIELDS = ("window", "k_ev", "k_st")
+GRIDS = {"strength": STRENGTH_GRID, "aggregate": AGGREGATE_GRID}
+
+
 def edge_notes(settings: dict[str, Any]) -> list[str]:
     """Return one line for each chosen value that sits at an end of its grid."""
     found = []
-    for name, grid in (("strength", STRENGTH_GRID), ("aggregate", AGGREGATE_GRID)):
-        for field in ("window", "k_ev", "k_st"):
-            values = sorted({getattr(s, field) for s in grid})
-            if name in settings and len(values) > 1:
-                chosen = settings[name][field]
-                if chosen in (values[0], values[-1]):
-                    found.append(
-                        f"- `{name}` chose `{field}` = {chosen:g}, at an end of its grid. "
-                        "A value outside the grid can score better, and this run did not try one."
-                    )
+    for name, values in GRIDS.items():
+        if name not in settings:
+            continue
+        grid = {field: [getattr(s, field) for s in values] for field in FIELDS}
+        for field, chosen in grid_edges(settings[name], grid):
+            found.append(
+                f"- `{name}` chose `{field}` = {chosen:g}, at an end of its grid. "
+                "A value outside the grid can score better, and this run did not try one."
+            )
     return found
 
 

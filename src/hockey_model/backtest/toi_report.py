@@ -7,6 +7,7 @@ Design: docs/design/toi-forecast.md
 from collections.abc import Sequence
 from typing import Any
 
+from hockey_model.backtest.research_run import grid_edges
 from hockey_model.backtest.toi_eval import DEFAULT_PLAN, SLICES, Plan, evaluate
 from hockey_model.backtest.toi_select import (
     HALF_LIVES,
@@ -110,16 +111,17 @@ def _check_seasons(games: Sequence[SkaterGame], plan: Plan) -> None:
         )
 
 
+GRID = {"half_life": HALF_LIVES, "prior": PRIORS}
+
+
 def edge_notes(settings: dict[str, Any]) -> list[str]:
     """Return one line for each chosen value that sits at an end of its grid."""
     found = []
     for series, entry in settings.items():
-        for name, grid in (("half_life", HALF_LIVES), ("prior", PRIORS)):
-            if entry[name] not in (grid[0], grid[-1]):
-                continue
-            note = f"- `{series}` chose `{name}` = {entry[name]:g}, at an end of its grid."
+        for name, chosen in grid_edges(entry, GRID):
+            note = f"- `{series}` chose `{name}` = {chosen:g}, at an end of its grid."
             # A prior of 0 is the lowest value that has a meaning.
-            if (name, entry[name]) != ("prior", 0):
+            if (name, chosen) != ("prior", 0):
                 note += " A value outside the grid can score better, and this run did not try one."
             found.append(note)
     return found

@@ -10,6 +10,7 @@ from hockey_model.backtest import research_run
 from hockey_model.backtest.research_run import (
     check_schema,
     fingerprint,
+    grid_edges,
     open_snapshot,
     report_args,
     write_files,
@@ -114,3 +115,11 @@ def test_a_name_that_is_not_an_identifier_is_refused(
 ) -> None:
     with pytest.raises(ValueError, match="is not a table or column name"):
         fingerprint(store, tables)
+
+
+def test_the_grid_edges_name_a_value_at_an_end_and_no_other() -> None:
+    grid = {"half_life": [1, 3, 21], "prior": [0, 4], "fixed": [5]}
+
+    found = grid_edges({"half_life": 21, "prior": 4, "fixed": 5}, grid)
+
+    assert found == [("half_life", 21), ("prior", 4)]

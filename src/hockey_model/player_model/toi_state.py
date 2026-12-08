@@ -153,16 +153,6 @@ def predict(
     return found
 
 
-def history_means(
-    games: Iterable[SkaterGame], group: str, league: League, settings: Mapping[Series, Settings]
-) -> dict[Series, float]:
-    """Return the forecast of a player whose earlier games are ``games``, oldest first."""
-    history = NO_HISTORY
-    for game in games:
-        history = advance(history, game, settings)
-    return predict(history, group, league.means, settings)
-
-
 @dataclass(frozen=True, slots=True)
 class League:
     """The values that a forecast reads from the training seasons.

@@ -112,6 +112,21 @@ def code_commit(repository: Path) -> str:
     return done.stdout.strip()
 
 
+def grid_edges(
+    chosen: Mapping[str, float], grid: Mapping[str, Sequence[float]]
+) -> list[tuple[str, float]]:
+    """Return each ``(name, value)`` of ``chosen`` that sits at an end of its grid.
+
+    A grid with one value names no end. The order is the order of ``grid``.
+    """
+    found = []
+    for name, values in grid.items():
+        edges = sorted(set(values))
+        if name in chosen and len(edges) > 1 and chosen[name] in (edges[0], edges[-1]):
+            found.append((name, chosen[name]))
+    return found
+
+
 def write_files(result: Mapping[str, Any], text: str, out: Path) -> None:
     """Write ``<out>.json`` and ``<out>.md``.
 
