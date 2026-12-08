@@ -44,7 +44,13 @@ def report_args(
 
 def check_schema(conn: sqlite3.Connection) -> None:
     """Raise unless the store has the schema of this code, whose views the reads trust."""
-    row = conn.execute("SELECT version FROM schema_version").fetchone()
+    try:
+        row = conn.execute("SELECT version FROM schema_version").fetchone()
+    except sqlite3.DatabaseError as exc:
+        raise RuntimeError(
+            f"read the store: cannot read its schema version ({exc}); give --db a "
+            "hockey-model store file"
+        ) from exc
     found = None if row is None else row[0]
     if found != SCHEMA_VERSION:
         raise RuntimeError(
@@ -60,8 +66,10 @@ def open_snapshot(db: Path) -> sqlite3.Connection:
     """
     conn = sqlite3.connect(read_only_uri(db.resolve()), uri=True)
     try:
-        check_schema(conn)
+        # The schema read is the first read of the transaction, so a store upgrade cannot
+        # land between the check and the report reads.
         conn.execute("BEGIN")
+        check_schema(conn)
     except Exception:
         conn.close()
         raise
@@ -73,11 +81,17 @@ def fingerprint(
 ) -> dict[str, dict[str, Any]]:
     """Return the row count, and the newest time where one exists, of each table read.
 
-    ``tables`` maps a table to the column that dates a row, or to None. Both are names from
-    code, never from input.
+    ``tables`` maps a table to the column that dates a row, or to None. A name that is not
+    one identifier raises ``ValueError``, because a name goes into the query text.
     """
     found = {}
     for table, column in tables.items():
+        for name in (table, column):
+            if name is not None and not name.isidentifier():
+                raise ValueError(
+                    f"fingerprint the store: {name!r} is not a table or column name; pass "
+                    "one identifier for each"
+                )
         newest = f"MAX({column})" if column else "NULL"
         count, last = conn.execute(f"SELECT COUNT(1), {newest} FROM {table}").fetchone()
         found[table] = {"rows": count, "newest": last}

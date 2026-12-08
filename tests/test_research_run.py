@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from hockey_model.backtest import research_run
 from hockey_model.backtest.research_run import (
     check_schema,
     fingerprint,
@@ -84,3 +85,32 @@ def test_the_files_stand_beside_each_other(tmp_path: Path) -> None:
 
     assert json.loads((tmp_path / "out" / "report.json").read_text()) == {"a": 1}
     assert (tmp_path / "out" / "report.md").read_text() == "# A\n"
+
+
+def test_a_file_with_no_schema_version_table_names_the_fix(tmp_path: Path) -> None:
+    db = tmp_path / "other.db"
+    sqlite3.connect(db).close()
+
+    with pytest.raises(RuntimeError, match="cannot read its schema version.*give --db"):
+        open_snapshot(db)
+
+
+def test_the_schema_check_is_inside_the_read_transaction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db = tmp_path / "store.db"
+    connect(db).close()
+    seen: list[bool] = []
+    monkeypatch.setattr(research_run, "check_schema", lambda conn: seen.append(conn.in_transaction))
+
+    open_snapshot(db).close()
+
+    assert seen == [True]
+
+
+@pytest.mark.parametrize("tables", [{"games; --": None}, {"games": "x) FROM games --"}])
+def test_a_name_that_is_not_an_identifier_is_refused(
+    store: sqlite3.Connection, tables: dict[str, str | None]
+) -> None:
+    with pytest.raises(ValueError, match="is not a table or column name"):
+        fingerprint(store, tables)
