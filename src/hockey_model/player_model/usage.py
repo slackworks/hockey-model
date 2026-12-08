@@ -12,7 +12,7 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime
 
 from hockey_model.player_model.toi_state import SkaterGame
-from hockey_model.reconcile_toi import stint_strengths
+from hockey_model.reconcile_toi import TOI_TOLERANCE_S, stint_strengths
 from hockey_model.sources.nhl import GameRow
 from hockey_model.store.reads import final_games_before
 from hockey_model.store.strength_reads import GAME_TYPES, RECONCILED, stints_by_game
@@ -33,13 +33,21 @@ def player_groups(conn: sqlite3.Connection) -> dict[int, str]:
 
 
 def _all_passed(game_id: int, notes: str) -> bool:
+    """Return whether every check of the notes passed. Notes with no check are damaged."""
     try:
-        return all(note["passed"] for note in json.loads(notes))
+        passed = [note["passed"] for note in json.loads(notes)]
     except (json.JSONDecodeError, KeyError, TypeError) as exc:
-        raise HockeyModelError(
-            f"read the event status of game {game_id}: the check notes are damaged ({exc}); "
-            "run `hockey-model store reconcile` for the game again"
-        ) from exc
+        raise _damaged_notes(game_id, str(exc)) from exc
+    if not passed or not all(isinstance(value, bool) for value in passed):
+        raise _damaged_notes(game_id, "no check, or a result that is not true or false")
+    return all(passed)
+
+
+def _damaged_notes(game_id: int, reason: str) -> HockeyModelError:
+    return HockeyModelError(
+        f"read the event status of game {game_id}: the check notes are damaged ({reason}); "
+        "run `hockey-model store reconcile` for the game again"
+    )
 
 
 def _split_games(conn: sqlite3.Connection, wanted: Mapping[int, GameRow]) -> dict[int, GameRow]:
@@ -57,13 +65,34 @@ def _splits(
     conn: sqlite3.Connection, wanted: Mapping[int, GameRow]
 ) -> dict[int, dict[int, tuple[int, int, int]]]:
     """Return the ``ev``, ``pp``, and ``sh`` seconds of each skater of each readable game."""
+    readable = _split_games(conn, wanted)
     found = {}
-    for game_id, stints in stints_by_game(conn, _split_games(conn, wanted)):
+    for game_id, stints in stints_by_game(conn, readable):
         found[game_id] = {
             player: (row.es_seconds, row.pp_seconds, row.sh_seconds)
             for player, row in stint_strengths(stints, {}).items()
         }
+    bare = sorted(set(readable) - set(found))
+    if bare:
+        raise HockeyModelError(
+            f"read stints: game {bare[0]} passed its checks and has no stints "
+            f"({len(bare)} such games); run `hockey-model store reconcile` for them again"
+        )
     return found
+
+
+def _split_of(
+    split: Mapping[int, tuple[int, int, int]] | None, nhl_id: int, seconds: int
+) -> tuple[int, int, int] | None:
+    """Return the strength seconds of one skater, or None when the stints cannot say.
+
+    A skater who is not in the stints played no time only when the boxscore agrees.
+    """
+    if split is None:
+        return None
+    if nhl_id in split:
+        return split[nhl_id]
+    return (0, 0, 0) if seconds <= TOI_TOLERANCE_S else None
 
 
 def _skater_rows(
@@ -99,21 +128,28 @@ def skater_games(
         if group == GOALIE_GROUP:
             continue
         if group is None:
+            raise _no_group(conn, game_id, nhl_id)
+        if seconds is None:
             raise HockeyModelError(
-                f"read skater games: player {nhl_id} of game {game_id} has no position; "
-                "run `hockey-model refresh` to read the player again"
+                f"read skater games: player {nhl_id} of game {game_id} has no ice time "
+                "stored; run `hockey-model refresh` for the game again"
             )
-        game, split = wanted[game_id], splits.get(game_id)
+        game = wanted[game_id]
+        split = _split_of(splits.get(game_id), nhl_id, seconds)
         found.append(
-            SkaterGame(
-                game_id,
-                game.season,
-                game.start,
-                team,
-                nhl_id,
-                group,
-                seconds,
-                None if split is None else split.get(nhl_id, (0, 0, 0)),
-            )
+            SkaterGame(game_id, game.season, game.start, team, nhl_id, group, seconds, split)
         )
     return sorted(found, key=lambda row: (row.start, row.game_id, row.nhl_id))
+
+
+def _no_group(conn: sqlite3.Connection, game_id: int, nhl_id: int) -> HockeyModelError:
+    row = conn.execute("SELECT position FROM latest_players WHERE nhl_id = ?", (nhl_id,)).fetchone()
+    who = f"read skater games: player {nhl_id} of game {game_id}"
+    if row is None or row[0] is None:
+        return HockeyModelError(
+            f"{who} has no position; run `hockey-model refresh` to read the player again"
+        )
+    return HockeyModelError(
+        f"{who} has the position {row[0]!r}, which is not one of {', '.join(_GROUPS)}; "
+        "repair the players row, or add the code to the position groups"
+    )

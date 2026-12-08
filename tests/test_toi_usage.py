@@ -119,3 +119,62 @@ def test_the_groups_cover_every_stored_player(store: sqlite3.Connection) -> None
         _box(store, 2025020000 + number, position=position, nhl_id=number)
 
     assert player_groups(store) == {1: "F", 2: "F", 3: "F", 4: "D", 5: "G"}
+
+
+@pytest.mark.parametrize("notes", ["[]", "{}", '""', '[{"check": "x", "passed": "false"}]'])
+def test_notes_with_no_real_check_are_damaged(store: sqlite3.Connection, notes: str) -> None:
+    reconciled_game(store)
+    store.execute("UPDATE event_status SET status = 'provisional', notes = ?", (notes,))
+
+    with pytest.raises(HockeyModelError, match=f"game {GAME}.*damaged"):
+        skater_games(store, SEASONS, LATER)
+
+
+def test_a_skater_who_played_and_is_not_in_the_stints_has_no_split(
+    store: sqlite3.Connection,
+) -> None:
+    reconciled_game(store)
+    store.execute(
+        "INSERT INTO players SELECT 4242, 'New Id', 'C', 'EDM', fetched_at FROM players LIMIT 1"
+    )
+    for nhl_id, seconds in ((4242, 900), (4243, 0)):
+        store.execute(
+            "INSERT INTO players SELECT ?, 'Other', 'C', 'EDM', fetched_at FROM players"
+            " WHERE nhl_id = 4242 AND NOT EXISTS (SELECT 1 FROM players WHERE nhl_id = ?)",
+            (nhl_id, nhl_id),
+        )
+        store.execute(
+            "INSERT INTO skater_games SELECT game_id, 'EDM', ?, ?, 0, 0, fetched_at"
+            " FROM skater_games LIMIT 1",
+            (nhl_id, seconds),
+        )
+
+    found = {row.nhl_id: row.split for row in skater_games(store, SEASONS, LATER)}
+
+    assert found[4242] is None
+    assert found[4243] == (0, 0, 0)
+
+
+def test_a_readable_game_with_no_stints_names_the_fix(store: sqlite3.Connection) -> None:
+    reconciled_game(store)
+    store.execute("DELETE FROM stints")
+
+    with pytest.raises(HockeyModelError, match=f"game {GAME} passed.*store reconcile"):
+        skater_games(store, SEASONS, LATER)
+
+
+def test_a_skater_row_with_no_ice_time_names_the_game(store: sqlite3.Connection) -> None:
+    add_game(store, 2025020001, "2025-10-08T23:00:00+00:00")
+    _box(store, 2025020001)
+    store.execute("UPDATE skater_games SET toi_seconds = NULL")
+
+    with pytest.raises(HockeyModelError, match="player 7 of game 2025020001 has no ice time"):
+        skater_games(store, SEASONS, LATER)
+
+
+def test_an_unknown_position_code_is_quoted(store: sqlite3.Connection) -> None:
+    add_game(store, 2025020001, "2025-10-08T23:00:00+00:00")
+    _box(store, 2025020001, position="F")
+
+    with pytest.raises(HockeyModelError, match="has the position 'F'"):
+        skater_games(store, SEASONS, LATER)
