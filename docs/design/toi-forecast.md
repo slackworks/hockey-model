@@ -139,7 +139,7 @@ The report is [2026-12-08-toi-forecast.md](../research/2026-12-08-toi-forecast.m
 - `ev`, `pp`, and `sh` are supported on the same rule.
 - The model also beats both baselines after a role change, with a sparse history, and after a trade.
 - Scaling over the skaters who did dress lowers the error by about 1 second. That list is not known before a game.
-- The 80% interval holds about 83 to 84% of total and even strength values, but only about 42% of `pp` and `sh` values.
+- The 80% interval holds about 82 to 84% of total and even strength values, but only about 42% of `pp` and `sh` values.
   Exact zeros are 36% of `pp` rows and 39% of `sh` rows, and one spread serves every role of a position group.
 
 ## Code

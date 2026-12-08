@@ -211,7 +211,8 @@ _LIMITS = (
     "that list before a game, so `scaled` is not a pregame result.",
     "- The team targets are league means. No forecast uses the penalties of its own game, and "
     "no team keeps its own special teams time (#57).",
-    "- A game with no usable stints is missing data for `ev`, `pp`, and `sh`.",
+    "- A game with no usable stints is missing data for `ev`, `pp`, and `sh`. Most overtime "
+    "games from 2020-21 are in that group (#403), so those three series do not score them.",
     "- The position of a player is the newest stored one.",
     "- Many skater games hold exactly 0 seconds in `pp` and `sh`, and the interval of a "
     "truncated normal never holds an exact 0. One spread also serves every role of a position "
