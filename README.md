@@ -83,6 +83,8 @@ Limits:
 
 - Every forecast is conditional on the player dressing. The model does not say who plays.
 - A goalie, and a player that the store does not hold, raise `MissingProjectionError`.
+  The store holds a player only from a boxscore, so a player with no NHL game has no forecast. A roster caller passes `None` for that skater.
+- A fit reads the 2 training seasons before the season of the game, and raises when the store has no game for one of them.
 - The spread of `pp` and `sh` is a poor measure of the doubt about one skater: many skaters play 0 seconds, and one spread serves every role of a position group.
 - The daily report does not publish these forecasts.
 
