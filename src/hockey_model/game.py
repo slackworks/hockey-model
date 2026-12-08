@@ -164,7 +164,13 @@ def game_win_probability(
         raise HockeyModelError(f"level must be inside the open interval (0, 1), got {level}")
     moment = datetime.now(UTC) if as_of is None else as_of
     require_utc(moment, "as_of")
-    result = model.predict(game, moment, level)
+    return checked_prediction(game, model.predict(game, moment, level), moment, level)
+
+
+def checked_prediction(
+    game: Game, result: GamePrediction, moment: datetime, level: float
+) -> GamePrediction:
+    """Check the output of a model for ``game`` at ``moment``, and mark a late run."""
     label = f"predict game {game.game_id} ({game.away} at {game.home})"
     if not isinstance(result, GamePrediction):
         raise ProjectionError(

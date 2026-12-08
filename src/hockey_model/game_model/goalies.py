@@ -163,6 +163,29 @@ def _from_reads(
     return likely, notes
 
 
+def reported_since(
+    conn: sqlite3.Connection, game: Game, team: str, start: GoalieStart, catalog: Catalog
+) -> datetime:
+    """Return the first read time of the unbroken run of reads that gave ``start``.
+
+    The run holds the reads of the source of ``start`` that name its goalie with its status, up
+    to ``start.read_at``. A start with no stored read, such as a boxscore starter, keeps its
+    own time.
+    """
+    goalies = _Goalies(catalog, team)
+    since = start.read_at
+    reads = starter_reads_before(conn, game.game_id, team, game.start)
+    for read in reversed(reads):
+        if read.source != start.source.value or read.fetched_at > start.read_at:
+            continue
+        player, _, _ = goalies.find(read.goalie_name)
+        same = player is not None and player.canonical_id == start.player.canonical_id
+        if not same or read.status is not start.status:
+            break
+        since = read.fetched_at
+    return since
+
+
 def _injured_goalies(
     conn: sqlite3.Connection, goalies: _Goalies, team: str, as_of: datetime
 ) -> tuple[set[int | None], list[MissingInput]]:

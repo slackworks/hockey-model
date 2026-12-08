@@ -124,7 +124,7 @@ def _xg_form(
     return {"xg_form": value}, [*gaps, *left_out], degraded, len(gaps) < 2  # noqa: PLR2004
 
 
-def _starter(
+def starter_of(  # noqa: PLR0913 - one lookup with the arguments of resolve_goalie
     conn: sqlite3.Connection,
     game: Game,
     team: str,
@@ -132,6 +132,7 @@ def _starter(
     mode: GoalieMode,
     catalog: Catalog,
 ) -> tuple[GoalieStart | None, list[MissingInput]]:
+    """Return the starter that the features of ``game`` use for ``team``, and its notes."""
     if mode is GoalieMode.ACTUAL:
         start = boxscore_starter(conn, game, team, catalog)
         if start is not None:
@@ -167,7 +168,7 @@ def _goalie_gsax(
     values: dict[str, float] = {}
     used = False
     for team in (game.home, game.away):
-        start, notes = _starter(conn, game, team, as_of, mode, catalog)
+        start, notes = starter_of(conn, game, team, as_of, mode, catalog)
         missing.extend(notes)
         values[team] = 0.0
         if start is None:
