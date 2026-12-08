@@ -169,11 +169,13 @@ class League:
 
     ``targets`` is the mean summed skater seconds of a team game. ``spreads`` is keyed by
     series, position group, and band, and the band None holds the whole position group.
+    ``seasons`` names the training seasons that held a game.
     """
 
     means: Mapping[tuple[Series, str], float]
     targets: Mapping[Series, float]
     spreads: Mapping[tuple[Series, str, int | None], float]
+    seasons: tuple[int, ...]
 
     def spread(self, series: Series, group: str, games: int) -> float:
         """Return the spread of a forecast of a player with ``games`` earlier games."""
@@ -280,7 +282,8 @@ def fit_league(
                     band = band_of(history[series].games)
                     squares[(series, game.group, band)].append((value - forecast) ** 2)
         histories[game.nhl_id] = advance(history, game, settings)
-    return League(means, _targets(training), spreads_of(squares))
+    read_seasons = tuple(sorted({g.season for g in training}))
+    return League(means, _targets(training), spreads_of(squares), read_seasons)
 
 
 def _scaled(values: Sequence[float], target: float) -> list[float]:

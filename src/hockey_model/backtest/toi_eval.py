@@ -146,7 +146,8 @@ def _baseline_leagues(
                         squares[name][(series, game.group, band)].append((value - forecast) ** 2)
         player.add(game)
     return {
-        name: League(league.means, league.targets, spreads_of(squares[name])) for name in BASELINES
+        name: League(league.means, league.targets, spreads_of(squares[name]), league.seasons)
+        for name in BASELINES
     }
 
 
@@ -201,7 +202,8 @@ def _score_scaled(
     team: Sequence[tuple], league: League, players: Mapping[int, _Player], table: _Table
 ) -> None:
     """Score one team game scaled over the skaters who did dress."""
-    # A row with no split has no strength target to meet, so its team game scales the total.
+    # Every strength state is scaled over the roster, and a row with no split takes its
+    # share of each state, because the targets name the states.
     scaled = scale_team([means for _, means in team], league.targets)
     for (row, _), means in zip(team, scaled, strict=True):
         player = players[row.nhl_id]

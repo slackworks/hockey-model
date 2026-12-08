@@ -1,15 +1,29 @@
 """Tests of the ice time forecast that reads the store (#55)."""
 
 import sqlite3
+from collections import defaultdict
 from datetime import datetime
 
 import pytest
 from events_support import reconciled_game
 from research_support import assert_future_invariant
 from seeding import add_game, utc
+from toi_support import skater_game
 
-from hockey_model.player_model.exposure import ToiForecast, expected_toi, fit_toi_model
-from hockey_model.player_model.toi_state import STRENGTHS, Series
+from hockey_model.player_model.exposure import (
+    ToiForecast,
+    ToiModel,
+    expected_toi,
+    fit_toi_model,
+)
+from hockey_model.player_model.toi_state import (
+    NO_HISTORY,
+    SETTINGS,
+    STRENGTHS,
+    Series,
+    advance,
+    fit_league,
+)
 from hockey_model.sources.nhl import BoxscoreRows, PlayerRow, SkaterRow
 from hockey_model.store.nhl_writes import write_boxscore
 from hockey_model.types import MissingProjectionError
@@ -48,7 +62,7 @@ def _game(
 @pytest.fixture
 def seasons(store: sqlite3.Connection) -> sqlite3.Connection:
     """Two training seasons and a few games of the season of the cutoff."""
-    for year, season in ((2023, 20232024), (2024, 20242025), (2025, 20252026)):
+    for year, season in ((2022, 20222023), (2023, 20232024), (2024, 20242025), (2025, 20252026)):
         for day in range(1, 21):
             _game(store, year * 1_000_000 + 20_000 + day, f"{year}-10-{day:02d}T23:00", season)
     return store
@@ -58,7 +72,7 @@ def test_a_steady_player_keeps_the_same_ice_time(seasons: sqlite3.Connection) ->
     found = expected_toi(seasons, 3, CUTOFF)
 
     assert found.mean == pytest.approx(_seconds(3), abs=20.0)
-    assert found.games == 60
+    assert found.games == 80
     assert found.sd >= 0.0
     assert found.by_strength is None
 
@@ -169,9 +183,36 @@ def test_the_single_call_with_a_roster_scales_over_it(seasons: sqlite3.Connectio
         expected_toi(seasons, 3, CUTOFF, roster=(*ROSTER[:2], *ROSTER[3:]))
 
 
-def test_the_strength_states_sum_to_the_total(store: sqlite3.Connection) -> None:
+def _synthetic_model(players: int = 18) -> ToiModel:
+    """Return a model over the stored rows of no store, with the strength states present."""
+    games = [
+        skater_game(
+            day,
+            player=player,
+            seconds=600 + 20 * player,
+            split=(500 + 20 * player, 60, 40),
+            group="F" if player <= 12 else "D",
+        )
+        for day in range(30)
+        for player in range(1, players + 1)
+    ]
+    league = fit_league(games, 20252026, SETTINGS)
+    histories: dict = defaultdict(lambda: NO_HISTORY)
+    for game in games:
+        histories[game.nhl_id] = advance(histories[game.nhl_id], game, SETTINGS)
+    groups = {player: ("F" if player <= 12 else "D") for player in range(1, players + 1)}
+    return ToiModel(league, dict(histories), groups)
+
+
+def test_a_missing_training_season_stops_the_fit(store: sqlite3.Connection) -> None:
     reconciled_game(store)
-    model = fit_toi_model(store, utc("2026-10-01T00:00"))
+
+    with pytest.raises(ValueError, match="no skater game in season 20242025"):
+        fit_toi_model(store, utc("2026-10-01T00:00"))
+
+
+def test_the_strength_states_sum_to_the_total() -> None:
+    model = _synthetic_model()
     player = next(
         nhl_id for nhl_id, history in model.histories.items() if history[Series.PP].total > 0
     )
@@ -183,13 +224,9 @@ def test_the_strength_states_sum_to_the_total(store: sqlite3.Connection) -> None
     assert sum(d.mean for d in found.by_strength.values()) == pytest.approx(found.mean)
 
 
-def test_the_roster_sums_to_each_strength_target(store: sqlite3.Connection) -> None:
-    reconciled_game(store)
-    model = fit_toi_model(store, utc("2026-10-01T00:00"))
-    team = [
-        row[0]
-        for row in store.execute("SELECT nhl_id FROM skater_games WHERE team = 'EDM'").fetchall()
-    ]
+def test_the_roster_sums_to_each_strength_target() -> None:
+    model = _synthetic_model()
+    team = list(ROSTER)
 
     found = model.team_forecast(team)
 

@@ -25,6 +25,7 @@ from hockey_model.player_model.toi_state import (
     history_start,
     predict,
     scale_team,
+    training_seasons,
 )
 from hockey_model.player_model.usage import GOALIE_GROUP, player_groups, skater_games
 from hockey_model.types import MissingProjectionError
@@ -161,6 +162,13 @@ def fit_toi_model(
         )
     season = season_of(game_day_of(cutoff)) if season is None else season
     games = skater_games(conn, (history_start(season), season), cutoff)
+    held = {game.season for game in games}
+    missing = [before for before in training_seasons(season) if before not in held]
+    if missing:
+        raise ValueError(
+            f"fit the ice time model: no skater game in season {missing[0]}, which is one of "
+            f"the training seasons of {season}; refresh season {missing[0]}"
+        )
     histories: dict[int, History] = defaultdict(lambda: NO_HISTORY)
     for game in games:
         histories[game.nhl_id] = advance(histories[game.nhl_id], game, SETTINGS)

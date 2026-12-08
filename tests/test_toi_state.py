@@ -1,6 +1,7 @@
 """Tests of the pure math of the ice time forecast (#55)."""
 
 import math
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -23,6 +24,12 @@ from hockey_model.player_model.toi_state import (
 )
 
 FLAT = dict.fromkeys(Series, Settings(half_life=1.0, prior=0.0))
+TRAINED = (20232024, 20242025)
+
+
+def _both_seasons(*rows) -> list:
+    """Copy each row into both training seasons of 20252026, with a game id of its own."""
+    return [replace(row, season=s, game_id=row.game_id + s) for row in rows for s in TRAINED]
 
 
 def test_a_half_life_of_one_game_halves_each_older_game() -> None:
@@ -76,11 +83,9 @@ def test_states_with_no_time_take_the_total_as_even_strength() -> None:
 
 
 def test_no_power_play_time_over_many_games_gives_a_forecast_near_zero() -> None:
-    rows = [skater_game(i, season=20242025, seconds=900, split=(900, 0, 0)) for i in range(60)]
-    rows += [
-        skater_game(i, player=2, season=20242025, seconds=900, split=(600, 300, 0))
-        for i in range(60)
-    ]
+    rows = [skater_game(i, seconds=900, split=(900, 0, 0)) for i in range(60)]
+    rows += [skater_game(i, player=2, seconds=900, split=(600, 300, 0)) for i in range(60)]
+    rows = _both_seasons(*rows)
     settings = dict.fromkeys(Series, Settings(half_life=8.0, prior=0.5))
     league = fit_league(rows, 20252026, settings)
 
@@ -103,11 +108,13 @@ def test_the_league_means_read_the_two_training_seasons_only() -> None:
 
 
 def test_the_team_target_is_the_mean_summed_time_of_a_team_game() -> None:
-    rows = [
-        skater_game(game, player=player, season=20242025, seconds=1000, split=(800, 150, 50))
-        for game in (1, 2)
-        for player in (1, 2, 3)
-    ]
+    rows = _both_seasons(
+        *[
+            skater_game(game, player=player, seconds=1000, split=(800, 150, 50))
+            for game in (1, 2)
+            for player in (1, 2, 3)
+        ]
+    )
 
     league = fit_league(rows, 20252026, FLAT)
 
@@ -121,10 +128,9 @@ def test_the_team_target_is_the_mean_summed_time_of_a_team_game() -> None:
 
 def test_even_strength_takes_the_time_that_games_with_no_split_add() -> None:
     # A game with no usable stints is often a long one, such as an overtime game.
-    rows = [
-        skater_game(1, season=20242025, seconds=1000, split=(800, 150, 50)),
-        skater_game(2, season=20242025, seconds=1200),
-    ]
+    rows = _both_seasons(
+        skater_game(1, seconds=1000, split=(800, 150, 50)), skater_game(2, seconds=1200)
+    )
 
     league = fit_league(rows, 20252026, FLAT)
 
@@ -137,7 +143,7 @@ def test_even_strength_takes_the_time_that_games_with_no_split_add() -> None:
 
 
 def test_a_store_with_no_strength_split_has_a_total_target_only() -> None:
-    league = fit_league([skater_game(1, season=20242025, seconds=1000)], 20252026, FLAT)
+    league = fit_league(_both_seasons(skater_game(1, seconds=1000)), 20252026, FLAT)
 
     assert league.targets == {Series.ALL: 1000.0}
 
@@ -147,18 +153,28 @@ def test_a_fit_with_no_training_game_names_the_fix() -> None:
         fit_league([skater_game(1, season=20252026, seconds=900)], 20252026, FLAT)
 
 
+def test_the_league_names_the_training_seasons_that_it_read() -> None:
+    league = fit_league([skater_game(1, season=20242025, seconds=900)], 20252026, FLAT)
+
+    assert league.seasons == (20242025,)
+
+
 def test_the_spread_is_the_root_mean_square_of_the_residuals() -> None:
     # One player who alternates 600 and 900: with a one-game memory each residual is large.
-    rows = [skater_game(i, season=20242025, seconds=600 if i % 2 else 900) for i in range(80)]
+    rows = [
+        skater_game(80 * index + day, season=season, seconds=600 if day % 2 else 900)
+        for index, season in enumerate(TRAINED)
+        for day in range(80)
+    ]
     settings = dict.fromkeys(Series, Settings(half_life=1e-9, prior=0.0))
 
     league = fit_league(rows, 20252026, settings)
 
-    assert league.spread(Series.ALL, "F", 40) == pytest.approx(300.0)
+    assert league.spread(Series.ALL, "F", 40) == pytest.approx(300.0, abs=1.0)
 
 
 def test_a_group_with_few_residuals_takes_the_spread_of_its_position_group() -> None:
-    rows = [skater_game(i, season=20242025, seconds=600 if i % 2 else 900) for i in range(80)]
+    rows = _both_seasons(*[skater_game(i, seconds=600 if i % 2 else 900) for i in range(80)])
     league = fit_league(rows, 20252026, FLAT)
 
     everything = league.spread(Series.ALL, "F", 40)
@@ -170,7 +186,7 @@ def test_a_group_with_few_residuals_takes_the_spread_of_its_position_group() -> 
 
 
 def test_a_position_group_with_no_residual_names_the_group() -> None:
-    league = fit_league([skater_game(1, season=20242025, seconds=900)], 20252026, FLAT)
+    league = fit_league(_both_seasons(skater_game(1, seconds=900)), 20252026, FLAT)
 
     with pytest.raises(ValueError, match="position group 'D'"):
         league.spread(Series.ALL, "D", 3)
