@@ -13,7 +13,7 @@ from hypothesis import strategies as st
 from seeding import add_game, add_goalie, add_starter_read, add_team_form, artifact, utc
 
 from hockey_model import cli
-from hockey_model.daily_report import build_report, report_json
+from hockey_model.daily_report import build_report, inputs_sha256, report_json
 from hockey_model.game import (
     GoalieStart,
     MissingKind,
@@ -527,3 +527,32 @@ def test_a_file_name_refuses_a_value_that_is_not_a_time(changes: dict[str, str])
     report = {"date": "2026-01-20", "generated_at": "2026-01-20T12:00:00.000000+00:00"}
     with pytest.raises(ValueError):
         model_report_file({**report, **changes})
+
+
+@pytest.mark.parametrize(
+    ("status", "names"),
+    [
+        ("confirmed", ("Toronto Keeper", "Other Keeper")),
+        ("likely", ("Toronto Keeper", "Other Keeper")),
+        ("likely", ("Nobody Here", "Nobody Here")),
+    ],
+    ids=["two confirmed goalies", "two likely goalies", "one unknown name"],
+)
+def test_a_repeated_read_adds_no_note_and_changes_no_hash(
+    store: sqlite3.Connection, status: str, names: tuple[str, str]
+) -> None:
+    _seed(store)
+    add_goalie(store, 2, "TOR", 32, "Other Keeper", started=False)
+    model = NhlGameModel(store, artifact(ELO_ONLY))
+
+    def round_of_reads(hour: int) -> tuple[dict[str, Any], str]:
+        _read(store, names[0], status, hour, "espn")
+        _read(store, names[1], status, hour + 1, "daily_faceoff")
+        daily = inputs_sha256(build_report(store, model, DAY, now=NOW))
+        return _only_game(_build(store)), daily
+
+    first, first_daily = round_of_reads(7)
+    second, second_daily = round_of_reads(9)
+    assert second["missing"] == first["missing"]
+    assert second["content_sha256"] == first["content_sha256"]
+    assert second_daily == first_daily

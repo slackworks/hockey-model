@@ -4,6 +4,7 @@ import sqlite3
 from collections import Counter
 from datetime import datetime
 from functools import cached_property
+from typing import NamedTuple
 
 from hockey_model.game import (
     Game,
@@ -94,42 +95,63 @@ def _start_from(read: StarterReadRow, player: Player) -> GoalieStart:
     return GoalieStart(player, read.status, source, read.fetched_at)
 
 
-def _first_confirmed(
-    kept: GoalieStart | None,
-    read: StarterReadRow,
-    player: Player,
-    team: str,
-    notes: list[MissingInput],
-) -> GoalieStart:
-    """Keep the first confirmed start, and note a later confirmation of another goalie."""
-    if kept is None:
-        return _start_from(read, player)
-    if player.canonical_id != kept.player.canonical_id:
-        text = (
-            f"{kept.player.full_name} was confirmed first ({kept.source.value}, "
-            f"{iso_utc(kept.read_at)}) and is used; {player.full_name} was confirmed later "
-            f"({read.source}, {iso_utc(read.fetched_at)})"
-        )
-        notes.append(MissingInput(MissingKind.GOALIE_CONFLICT, team, text))
-    return kept
+class _Sighting(NamedTuple):
+    """A read and the goalie that its name means."""
+
+    read: StarterReadRow
+    player: Player
 
 
-def _newest_likely(
-    kept: GoalieStart | None,
-    read: StarterReadRow,
-    player: Player,
-    team: str,
-    conflicts: list[MissingInput],
-) -> GoalieStart:
-    """Return the start of the newest likely read, and note when it replaces another goalie."""
-    if kept is not None and player.canonical_id != kept.player.canonical_id:
-        text = (
-            f"{kept.player.full_name} was likely ({kept.source.value}, {iso_utc(kept.read_at)}); "
-            f"{player.full_name} is likely later ({read.source}, {iso_utc(read.fetched_at)}) "
-            "and is used"
+def _first_of_each(seen: list[_Sighting]) -> list[_Sighting]:
+    """Return the first sighting of each goalie, in read order.
+
+    Every refresh reads each source again. A note that takes its goalies and times from these
+    sightings therefore stays the same while the sources say the same thing (#472).
+    """
+    first: dict[str, _Sighting] = {}
+    for sighting in seen:
+        first.setdefault(sighting.player.canonical_id, sighting)
+    return list(first.values())
+
+
+def _said(sighting: _Sighting) -> str:
+    return f"({sighting.read.source}, {iso_utc(sighting.read.fetched_at)})"
+
+
+def _confirmed_start(seen: list[_Sighting], team: str) -> tuple[GoalieStart, list[MissingInput]]:
+    """Use the first confirmed goalie, with one note for each other confirmed goalie."""
+    kept, *others = _first_of_each(seen)
+    notes = [
+        MissingInput(
+            MissingKind.GOALIE_CONFLICT,
+            team,
+            f"{kept.player.full_name} was confirmed first {_said(kept)} and is used; "
+            f"{other.player.full_name} was confirmed later {_said(other)}",
         )
-        conflicts.append(MissingInput(MissingKind.GOALIE_CONFLICT, team, text))
-    return _start_from(read, player)
+        for other in others
+    ]
+    return _start_from(kept.read, kept.player), notes
+
+
+def _likely_start(seen: list[_Sighting], team: str) -> tuple[GoalieStart, list[MissingInput]]:
+    """Use the goalie of the newest likely read, with one note for each other likely goalie."""
+    newest = seen[-1]
+    first = _first_of_each(seen)
+    used = next(s for s in first if s.player.canonical_id == newest.player.canonical_id)
+    name = used.player.full_name
+    notes = [
+        MissingInput(
+            MissingKind.GOALIE_CONFLICT,
+            team,
+            f"{other.player.full_name} was likely {_said(other)}; "
+            f"{name} is likely {_said(used)} and is used",
+        )
+        for other in first
+        if other is not used
+    ]
+    unconfirmed = f"{name} is likely, not confirmed"
+    notes.append(MissingInput(MissingKind.GOALIE_UNCONFIRMED, team, unconfirmed))
+    return _start_from(newest.read, newest.player), notes
 
 
 def _from_reads(
@@ -140,27 +162,25 @@ def _from_reads(
     A conflict between likely reads shows only when no read is confirmed, because a confirmed
     read decides the start.
     """
-    notes: list[MissingInput] = []
-    conflicts: list[MissingInput] = []
-    confirmed: GoalieStart | None = None
-    likely: GoalieStart | None = None
+    # A dict keeps one note for each unmatched name, in the order that the names arrived.
+    unmatched: dict[MissingInput, None] = {}
+    confirmed: list[_Sighting] = []
+    likely: list[_Sighting] = []
     for read in reads:
         if read.status is StarterStatus.UNKNOWN:
             continue
         player, why, _ = goalies.find(read.goalie_name)
         if player is None:
-            notes.append(_unknown(team, why))
+            unmatched[_unknown(team, why)] = None
         elif read.status is StarterStatus.CONFIRMED:
-            confirmed = _first_confirmed(confirmed, read, player, team, notes)
-        elif read.status is StarterStatus.LIKELY:
-            likely = _newest_likely(likely, read, player, team, conflicts)
-    if confirmed is not None:
-        return confirmed, notes
-    notes.extend(conflicts)
-    if likely is not None:
-        note = f"{likely.player.full_name} is likely, not confirmed"
-        notes.append(MissingInput(MissingKind.GOALIE_UNCONFIRMED, team, note))
-    return likely, notes
+            confirmed.append(_Sighting(read, player))
+        else:
+            likely.append(_Sighting(read, player))
+    if not confirmed and not likely:
+        return None, list(unmatched)
+    pick, seen = (_confirmed_start, confirmed) if confirmed else (_likely_start, likely)
+    start, notes = pick(seen, team)
+    return start, [*unmatched, *notes]
 
 
 def reported_since(
