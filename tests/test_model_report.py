@@ -478,3 +478,13 @@ def test_a_postponed_game_built_after_its_start_is_late(store: sqlite3.Connectio
     game = _only_game(_build(store, now=utc("2026-01-21T03:00")))
     assert game["made_after_start"] is True
     assert game["as_of"] == game["start_utc"]
+
+
+def test_a_team_with_no_earlier_game_flags_its_start_rating(
+    store: sqlite3.Connection,
+) -> None:
+    add_game(store, 1, "2026-01-10T23:00", "TOR", "MTL")
+    add_game(store, 10, START, "TOR", "BOS", state="FUT")
+    game = _only_game(_build(store))
+    rated = [m["team"] for m in game["missing"] if m["note"].startswith("inputs.elo_logit")]
+    assert rated == ["BOS"]

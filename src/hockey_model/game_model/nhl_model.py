@@ -208,6 +208,8 @@ class ModelRun:
 
     prediction: GamePrediction
     features: FeatureRow
+    # The teams with no earlier game, whose Elo rating is the start rating.
+    unrated: tuple[str, ...] = ()
 
 
 class NhlGameModel:
@@ -274,4 +276,6 @@ class NhlGameModel:
             training=_training_info(self._artifact, *_stored_game(self._conn, game)),
             home_win_interval=home_win_interval(self._fit, row, level),
         )
-        return ModelRun(prediction, row)
+        rated = elo.ratings()
+        unrated = tuple(t for t in (game.home, game.away) if franchise(t) not in rated)
+        return ModelRun(prediction, row, unrated)
