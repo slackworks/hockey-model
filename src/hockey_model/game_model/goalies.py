@@ -4,7 +4,6 @@ import sqlite3
 from collections import Counter
 from datetime import datetime
 from functools import cached_property
-from typing import NamedTuple
 
 from hockey_model.game import (
     Game,
@@ -59,7 +58,7 @@ class _Goalies:
         goalie matches nobody.
         """
         if name is None:
-            return None, "", False
+            return None, "the read names no goalie", False
         if name_key(name) is None:
             return None, f"goalie name {name!r} has no first name or initial and a surname", False
         for pool in (self.team, self.league) if league else (self.team,):
@@ -98,30 +97,23 @@ def _start_from(read: StarterReadRow, player: Player) -> GoalieStart:
     return GoalieStart(player, read.status, source, read.fetched_at)
 
 
-class _Sighting(NamedTuple):
-    """A read and the goalie that its name means."""
-
-    read: StarterReadRow
-    player: Player
-
-
-def _first_of_each(seen: list[_Sighting]) -> list[_Sighting]:
-    """Return the first sighting of each goalie, in read order.
+def _first_of_each(seen: list[GoalieStart]) -> list[GoalieStart]:
+    """Return the first start of each goalie, in read order.
 
     Every refresh reads each source again. A note that takes its goalies and times from these
-    sightings therefore stays the same while the sources say the same thing (#472).
+    starts therefore stays the same while the sources say the same thing (#472).
     """
-    first: dict[str, _Sighting] = {}
-    for sighting in seen:
-        first.setdefault(sighting.player.canonical_id, sighting)
+    first: dict[str, GoalieStart] = {}
+    for start in seen:
+        first.setdefault(start.player.canonical_id, start)
     return list(first.values())
 
 
-def _said(sighting: _Sighting) -> str:
-    return f"({sighting.read.source}, {iso_utc(sighting.read.fetched_at)})"
+def _said(start: GoalieStart) -> str:
+    return f"({start.source}, {iso_utc(start.read_at)})"
 
 
-def _confirmed_start(seen: list[_Sighting], team: str) -> tuple[GoalieStart, list[MissingInput]]:
+def _confirmed_start(seen: list[GoalieStart], team: str) -> tuple[GoalieStart, list[MissingInput]]:
     """Use the first confirmed goalie, with one note for each other confirmed goalie."""
     kept, *others = _first_of_each(seen)
     notes = [
@@ -133,28 +125,30 @@ def _confirmed_start(seen: list[_Sighting], team: str) -> tuple[GoalieStart, lis
         )
         for other in others
     ]
-    return _start_from(kept.read, kept.player), notes
+    return kept, notes
 
 
-def _likely_start(seen: list[_Sighting], team: str) -> tuple[GoalieStart, list[MissingInput]]:
+def _likely_start(seen: list[GoalieStart], team: str) -> tuple[GoalieStart, list[MissingInput]]:
     """Use the goalie of the newest likely read, with one note for each other likely goalie."""
     newest = seen[-1]
-    first = _first_of_each(seen)
-    used = next(s for s in first if s.player.canonical_id == newest.player.canonical_id)
-    name = used.player.full_name
+    used = next(
+        start
+        for start in _first_of_each(seen)
+        if start.player.canonical_id == newest.player.canonical_id
+    )
     notes = [
         MissingInput(
             MissingKind.GOALIE_CONFLICT,
             team,
             f"{other.player.full_name} was likely {_said(other)}; "
-            f"{name} is likely {_said(used)} and is used",
+            f"{used.player.full_name} is likely {_said(used)} and is used",
         )
-        for other in first
+        for other in _first_of_each(seen)
         if other is not used
     ]
-    unconfirmed = f"{name} is likely, not confirmed"
+    unconfirmed = f"{used.player.full_name} is likely, not confirmed"
     notes.append(MissingInput(MissingKind.GOALIE_UNCONFIRMED, team, unconfirmed))
-    return _start_from(newest.read, newest.player), notes
+    return newest, notes
 
 
 def _from_reads(
@@ -163,22 +157,22 @@ def _from_reads(
     """Pick the earliest confirmed read, else the newest likely read.
 
     A conflict between likely reads shows only when no read is confirmed, because a confirmed
-    read decides the start.
+    read decides the start. A read that names no goalie names no starter, so it is skipped.
     """
     # A dict keeps one note for each unmatched name, in the order that the names arrived.
     unmatched: dict[MissingInput, None] = {}
-    confirmed: list[_Sighting] = []
-    likely: list[_Sighting] = []
+    confirmed: list[GoalieStart] = []
+    likely: list[GoalieStart] = []
     for read in reads:
-        if read.status is StarterStatus.UNKNOWN:
+        if read.goalie_name is None or read.status is StarterStatus.UNKNOWN:
             continue
         player, why, _ = goalies.find(read.goalie_name)
         if player is None:
             unmatched[_unknown(team, why)] = None
         elif read.status is StarterStatus.CONFIRMED:
-            confirmed.append(_Sighting(read, player))
+            confirmed.append(_start_from(read, player))
         else:
-            likely.append(_Sighting(read, player))
+            likely.append(_start_from(read, player))
     if not confirmed and not likely:
         return None, list(unmatched)
     pick, seen = (_confirmed_start, confirmed) if confirmed else (_likely_start, likely)
@@ -365,10 +359,10 @@ def resolve_goalie(
             return started, (MissingInput(MissingKind.LATE_RUN, team, note),)
     goalies = _Goalies(catalog, team)
     notes: list[MissingInput] = []
+    reads: list[StarterReadRow] = []
     if use_reads:
-        chosen, notes = _from_reads(
-            starter_reads_before(conn, game.game_id, team, as_of), goalies, team
-        )
+        reads = starter_reads_before(conn, game.game_id, team, as_of)
+        chosen, notes = _from_reads(reads, goalies, team)
         if chosen is not None:
             return chosen, tuple(notes)
     guessed, guess_notes = _guess(conn, goalies, team, as_of)
@@ -376,4 +370,9 @@ def resolve_goalie(
     if guessed is None:
         return None, tuple(notes)
     why = "no source names the starter; the goalie with the most recent starts is used"
+    if any(read.goalie_name is not None for read in reads):
+        why = (
+            "no source names a starter that this code can use; "
+            "the goalie with the most recent starts is used"
+        )
     return guessed, (*notes, _unknown(team, why))

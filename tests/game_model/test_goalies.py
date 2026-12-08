@@ -229,6 +229,24 @@ def test_resolve_unknown_name_reports_name(season: sqlite3.Connection) -> None:
     assert "Nobody Here" in missing[0].note
 
 
+def test_a_read_with_no_goalie_name_adds_no_note(season: sqlite3.Connection) -> None:
+    add_starter_read(season, 100, "TOR", "espn", None, "unknown", fetched_at="2026-01-19T14:00")
+    start, missing = resolve_goalie(season, game(), "TOR", AS_OF, use_reads=True)
+    assert names(start) == "C. Ingram"
+    assert kinds(missing) == [MissingKind.GOALIE_UNKNOWN]
+    assert "can use" not in missing[0].note
+
+
+def test_an_unusable_name_says_that_a_source_spoke(season: sqlite3.Connection) -> None:
+    add_starter_read(
+        season, 100, "TOR", "espn", "Nobody Here", "confirmed", fetched_at="2026-01-19T14:00"
+    )
+    start, missing = resolve_goalie(season, game(), "TOR", AS_OF, use_reads=True)
+    assert names(start) == "C. Ingram"
+    # The guess still runs, and the note must not say that no source named anyone.
+    assert any("can use" in note.note for note in missing)
+
+
 def test_resolve_two_matching_goalies_is_unknown(season: sqlite3.Connection) -> None:
     add_game(season, 50, "2026-01-11T00:00")
     add_goalie(season, 50, "TOR", 13, "Cole Ingram")
