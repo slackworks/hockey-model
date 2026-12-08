@@ -2,6 +2,7 @@
 
 import json
 from copy import deepcopy
+from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -9,7 +10,8 @@ from typing import Any
 from hypothesis import given
 from hypothesis import strategies as st
 
-from hockey_model.model_report import game_content_sha256, write_model_report
+from hockey_model.model_report import game_content_sha256, model_report_file, write_model_report
+from hockey_model.store.timestamps import iso_utc
 
 PROBABILITY = st.floats(min_value=0.0, max_value=1.0)
 TEXT = st.text(alphabet="abcdef ", max_size=20)
@@ -105,3 +107,10 @@ def test_a_written_report_reads_back_equal_and_with_the_same_bytes(
         again = write_model_report(report, Path(second))
         assert json.loads(written.read_text(encoding="utf-8")) == report
         assert written.read_bytes() == again.read_bytes()
+
+
+@given(at=st.datetimes(min_value=datetime(2000, 1, 1), timezones=st.just(UTC)))
+def test_the_file_name_holds_the_date_and_time_of_the_build(at: datetime) -> None:
+    report = {"date": at.date().isoformat(), "generated_at": iso_utc(at)}
+    name = model_report_file(report)
+    assert name == f"model-report-{at:%Y-%m-%d}-{at:%H%M%S}Z.json"
