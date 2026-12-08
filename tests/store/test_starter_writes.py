@@ -31,7 +31,9 @@ def game(game_id: int, start: datetime, home: str, away: str) -> GameRow:
     return GameRow(game_id, 20262027, 2, start, home, away, "FUT", None, None, None)
 
 
-def read(team: str, name: str, start: datetime = START, source=StarterSource.ESPN) -> StarterRead:
+def read(
+    team: str, name: str | None, start: datetime = START, source=StarterSource.ESPN
+) -> StarterRead:
     return StarterRead(start, team, name, StarterStatus.LIKELY, source)
 
 
@@ -54,6 +56,14 @@ def test_write_starter_reads_keeps_every_read(conn: sqlite3.Connection) -> None:
     write_starter_reads(conn, [read("TOR", "B")], T0 + timedelta(hours=3))
     names = conn.execute("SELECT goalie_name FROM starter_reads ORDER BY fetched_at").fetchall()
     assert names == [("A",), ("B",)]
+
+
+def test_a_read_that_names_no_goalie_is_stored(conn: sqlite3.Connection) -> None:
+    write_games(conn, [game(2026020001, START, "TOR", "UTA")], T0)
+    result = write_starter_reads(conn, [read("TOR", None)], T0)
+    assert (result.written, result.unmatched) == (1, ())
+    rows = conn.execute("SELECT team, goalie_name, status FROM starter_reads").fetchall()
+    assert rows == [("TOR", None, "likely")]
 
 
 def test_write_starter_reads_reports_unmatched_read(conn: sqlite3.Connection) -> None:

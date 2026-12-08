@@ -50,13 +50,16 @@ class _Goalies:
         codes = franchise_codes(self._team_code)
         return [p for p in self.league if p.team_code in codes]
 
-    def find(self, name: str, *, league: bool = True) -> tuple[Player | None, str, bool]:
+    def find(self, name: str | None, *, league: bool = True) -> tuple[Player | None, str, bool]:
         """Return the goalie that ``name`` means, or ``None``, the reason, and ambiguity.
 
         A goalie that was traded may not have played for the new team yet, so a name
         that matches nobody on the team is looked up in the whole league, unless
-        ``league`` is false. Two matches are never resolved by a guess.
+        ``league`` is false. Two matches are never resolved by a guess. A read that named no
+        goalie matches nobody.
         """
+        if name is None:
+            return None, "", False
         if name_key(name) is None:
             return None, f"goalie name {name!r} has no first name or initial and a surname", False
         for pool in (self.team, self.league) if league else (self.team,):
@@ -224,6 +227,11 @@ def withdrawn_note(
     if not mine:
         return None
     newest = mine[-1]
+    if newest.goalie_name is None:
+        return (
+            f"{start.player.full_name} is used as {start.status.value}, and the newest read of "
+            f"{start.source.value} names no goalie"
+        )
     player, _, _ = _Goalies(catalog, team).find(newest.goalie_name)
     same = player is not None and player.canonical_id == start.player.canonical_id
     if same and newest.status is start.status:

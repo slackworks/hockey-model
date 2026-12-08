@@ -36,7 +36,8 @@ class StarterReadRow:
     """One stored goalie read."""
 
     source: StarterSource
-    goalie_name: str
+    # None is a read that worked and named no goalie for the side.
+    goalie_name: str | None
     status: StarterStatus
     fetched_at: datetime
 

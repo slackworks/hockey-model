@@ -474,6 +474,33 @@ def test_a_source_that_withdraws_its_goalie_is_flagged(
     assert _only_game(_build(store))["content_sha256"] == game["content_sha256"]
 
 
+def test_a_read_that_names_no_goalie_ends_the_run(store: sqlite3.Connection) -> None:
+    _seed(store)
+    _read(store, "Toronto Keeper", "likely", 8, "daily_faceoff")
+    add_starter_read(
+        store, 10, "TOR", "daily_faceoff", None, "unknown", fetched_at="2026-01-20T09:00"
+    )
+    _read(store, "Toronto Keeper", "likely", 10, "daily_faceoff")
+    (goalie,) = _only_game(_build(store))["goalies"]["home"]
+    assert goalie["read_at"] == "2026-01-20T10:00:00.000000+00:00"
+
+
+def test_a_source_that_drops_its_goalie_is_flagged(store: sqlite3.Connection) -> None:
+    _seed(store)
+    _read(store, "Toronto Keeper", "likely", 8, "daily_faceoff")
+    before = _only_game(_build(store))
+    add_starter_read(
+        store, 10, "TOR", "daily_faceoff", None, "unknown", fetched_at="2026-01-20T09:00"
+    )
+    game = _only_game(_build(store))
+    (goalie,) = game["goalies"]["home"]
+    assert goalie["read_at"] == "2026-01-20T08:00:00.000000+00:00"
+    assert "goalie_conflict" not in _kinds(before, "TOR")
+    assert "goalie_conflict" in _kinds(game, "TOR")
+    dropped = next(m["note"] for m in game["missing"] if m["kind"] == "goalie_conflict")
+    assert "names no goalie" in dropped
+
+
 def test_a_postponed_game_built_after_its_start_is_late(store: sqlite3.Connection) -> None:
     add_game(store, 10, START, "TOR", "BOS", state="PPD")
     game = _only_game(_build(store, now=utc("2026-01-21T03:00")))

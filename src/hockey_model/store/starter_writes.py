@@ -47,7 +47,11 @@ def _find_game(conn: sqlite3.Connection, read: StarterRead) -> int | None:
 def write_starter_reads(
     conn: sqlite3.Connection, reads: Sequence[StarterRead], fetched_at: datetime
 ) -> StarterWrite:
-    """Append each read that matches a stored game. Report the reads that match none."""
+    """Append each read that matches a stored game. Report the reads that match none.
+
+    A read with no goalie name is stored with a null name: the source read the side and named
+    no goalie, and the model must tell that apart from a side that nobody read (#475).
+    """
     stamp = iso_utc(fetched_at)
     written = 0
     unmatched: list[str] = []

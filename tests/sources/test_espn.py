@@ -13,6 +13,7 @@ from hockey_model.sources.espn import (
     fetch_injuries,
     fetch_scoreboard_starters,
     parse_injuries,
+    parse_scoreboard,
     parse_scoreboard_starters,
 )
 from hockey_model.sources.http import HttpClient
@@ -69,6 +70,16 @@ def test_scoreboard_game_without_probables_gives_no_read() -> None:
     assert len(parse_scoreboard_starters(payload)) == 20
 
 
+def test_scoreboard_names_the_sides_that_name_no_goalie() -> None:
+    payload = load(SCOREBOARD)
+    for competitor in payload["events"][0]["competitions"][0]["competitors"]:
+        del competitor["probables"]
+    found = parse_scoreboard(payload)
+    assert len(found.starters) == 20
+    assert sorted(read.team for read in found.names_none) == ["TOR", "UTA"]
+    assert all(read.goalie_name is None for read in found.names_none)
+
+
 def test_scoreboard_ignores_other_probables() -> None:
     payload = load(SCOREBOARD)
     competitor = payload["events"][0]["competitions"][0]["competitors"][0]
@@ -89,6 +100,7 @@ def test_scoreboard_reads_unknown_status_with_a_note() -> None:
     assert len(unknown) == 1
     assert len(notes) == 1
     assert "Scratched" in notes[0]
+    assert unknown[0].goalie_name is not None
     assert unknown[0].goalie_name in notes[0]
 
 

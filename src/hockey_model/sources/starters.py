@@ -12,6 +12,7 @@ class StarterRead:
 
     start: datetime
     team: str
-    goalie_name: str
+    # None means that the source read this side and named no goalie.
+    goalie_name: str | None
     status: StarterStatus
     source: StarterSource

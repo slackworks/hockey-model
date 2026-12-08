@@ -138,7 +138,7 @@ def add_starter_read(
     game_id: int,
     team: str,
     source: str,
-    name: str,
+    name: str | None,
     status: str,
     *,
     fetched_at: str,

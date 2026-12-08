@@ -70,11 +70,16 @@ def test_parse_starters_reads_unknown_status_with_a_note() -> None:
     assert "Home Goalie" in notes[0]
 
 
-def test_parse_starters_skips_a_side_with_no_goalie() -> None:
+def test_parse_starters_keeps_a_side_with_no_goalie() -> None:
     def edit(data: list[dict]) -> None:
         data[0]["awayGoalieName"] = None
 
-    assert len(parse_starters(page_with(edit))) == 21
+    reads = parse_starters(page_with(edit))
+    # The read worked. It says that the page names no goalie for the side, so the store keeps
+    # the gap that the source itself reported (#475).
+    assert len(reads) == 22
+    (empty,) = [read for read in reads if read.goalie_name is None]
+    assert empty.status is StarterStatus.UNKNOWN
 
 
 def test_parse_starters_rejects_non_string_goalie_name() -> None:

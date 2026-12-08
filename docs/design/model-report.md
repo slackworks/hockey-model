@@ -132,6 +132,7 @@ The expected goals of one side read both teams, so one team with no earlier game
 It also names `win.interval` when the fit has no coefficient uncertainty.
 A team with no earlier game also gets a `league_default` entry for `inputs.elo_logit`, because its rating is the start rating.
 A `goalie_conflict` entry also says that the newest read of a source no longer gives the goalie that the model used.
+A read that names no goalie counts as one that no longer gives it (#475).
 A note longer than 500 characters is cut.
 
 Version 1 makes `win`, `expected_goals`, `inputs`, and `goalies`, so the schema requires them. A lost block therefore fails the check.
@@ -161,7 +162,7 @@ A new player model therefore does not change `models.win.version`, which a consu
 | `score.regulation_result` | probability | Home, draw, and away after 60 minutes |
 | `score.regulation`, `score.final` | goals | Distributions of each side, the total, and the margin (home minus away). `final` counts one goal for a shootout win, as in `docs/design/outcome-contracts.md` |
 | `goalies.home[]`, `goalies.away[]` | | Each candidate to start. An empty list has an entry in `missing` that says why |
-| `source`, `read_at` | | The source of the status, and the time of the first read of the unbroken run of reads of that source that gave this goalie and `status`. A later read of the same value does not move it, and a change and a change back starts a new run. A confirmed start keeps the time of the first confirmed read. A `model_guess` has a null `read_at`, because no source was read |
+| `source`, `read_at` | | The source of the status, and the time of the first read of the unbroken run of reads of that source that gave this goalie and `status`. A later read of the same value does not move it, and a change and a change back starts a new run. A read that names no goalie ends the run, because the store keeps it as a read (#475). A confirmed start keeps the time of the first confirmed read. A `model_guess` has a null `read_at`, because no source was read |
 | `start_probability` | probability | Null for every candidate until a start model exists. Then the values of one team sum to 1, or to less when a `no_nhl_id` candidate is left out. They are never scaled up to hide that candidate |
 | `team_win_if_starts` | probability | The win chance of his team when he starts, over the candidates of the other team |
 | `forecast.shots_against`, `saves`, `goals_against` | count | Distributions, when he starts |
