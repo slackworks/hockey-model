@@ -6,7 +6,6 @@ way. A postponed game gets no prediction.
 """
 
 import json
-import re
 import sqlite3
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -17,7 +16,6 @@ from typing import Any
 from hockey_model.backtest.report_notes import MONEYPUCK_LEAK_NOTE
 from hockey_model.game import (
     GamePrediction,
-    MissingInput,
     TrainingInfo,
     TrainingMembership,
     game_win_probability,
@@ -27,6 +25,13 @@ from hockey_model.game_model.training import game_input
 from hockey_model.json_hash import json_sha256
 from hockey_model.model_version import model_version
 from hockey_model.models import GameModel
+from hockey_model.report_fields import (
+    degraded_json,
+    missing_json,
+    skipped_reason,
+    training_json,
+    without_age,
+)
 from hockey_model.report_interval import away_interval, interval_json, interval_notes, win_cell
 from hockey_model.report_schema import SCHEMA_VERSION, check_report
 from hockey_model.sources.nhl import GameRow
@@ -118,10 +123,11 @@ def report_tag(day: date) -> str:
 
 
 def _predict_line(row: GameRow, model: GameModel, now: datetime, level: float) -> DailyLine:
-    # A postponed game has no puck drop yet. A game that is over or live is predicted from the
-    # inputs known at its puck drop, so a late first report is full.
-    if row.state == "PPD":
-        return DailyLine(row, None, f"game is postponed (state {row.state}); no prediction")
+    # A game that is over or live is predicted from the inputs known at its puck drop, so a late
+    # first report is full.
+    reason = skipped_reason(row)
+    if reason:
+        return DailyLine(row, None, reason)
     # A late run uses the inputs known at puck drop, so the note in the report is true.
     as_of = min(now, row.start)
     prediction = game_win_probability(game_input(row), model, as_of=as_of, level=level)
@@ -145,27 +151,6 @@ def build_report(
 
 def _credits(report: DailyReport) -> list[str]:
     return sorted({c for line in report.lines if line.prediction for c in line.prediction.credits})
-
-
-def _missing_json(missing: tuple[MissingInput, ...]) -> list[dict[str, Any]]:
-    return [{"kind": m.kind.value, "team": m.team, "note": m.note} for m in missing]
-
-
-def _degraded_json(prediction: GamePrediction) -> list[dict[str, Any]]:
-    return [
-        {"feature": d.feature, "kind": d.kind.value, "teams": list(d.teams)}
-        for d in prediction.degraded_inputs
-    ]
-
-
-def _training_json(training: TrainingInfo | None) -> dict[str, Any] | None:
-    if training is None:
-        return None
-    return {
-        "fit_id": training.fit_id,
-        "fit_through_season": training.fit_through_season,
-        "membership": training.membership.value,
-    }
 
 
 def _line_json(line: DailyLine) -> dict[str, Any]:
@@ -195,24 +180,16 @@ def _line_json(line: DailyLine) -> dict[str, Any]:
         "home_win": prediction.home_win,
         "away_win": prediction.away_win,
         "made_after_start": prediction.made_after_start,
-        "missing": _missing_json(prediction.missing),
-        "degraded_inputs": _degraded_json(prediction),
-        "training": _training_json(prediction.training),
+        "missing": missing_json(prediction.missing),
+        "degraded_inputs": degraded_json(prediction),
+        "training": training_json(prediction.training),
         "win_interval": interval_json(prediction),
     }
 
 
-# A stale-source note carries the age of the newest read, which grows with the clock and is not
-# an input. The hash replaces the age with a fixed word.
-_AGE = re.compile(r"[0-9]+ hours old")
-
-
 def _fingerprint_line(line: DailyLine) -> dict[str, Any]:
     payload = _line_json(line)
-    payload["missing"] = [
-        {**m, "note": _AGE.sub("aged", m["note"])} if m["kind"] == "stale_source" else m
-        for m in payload["missing"]
-    ]
+    payload["missing"] = without_age(payload["missing"])
     return payload
 
 
