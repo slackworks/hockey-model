@@ -140,19 +140,26 @@ def _check_roster(roster: Sequence[int | None]) -> None:
         )
 
 
-def fit_toi_model(conn: sqlite3.Connection, cutoff: datetime) -> ToiModel:
+def fit_toi_model(
+    conn: sqlite3.Connection, cutoff: datetime, *, season: int | None = None
+) -> ToiModel:
     """Return the ice time model that reads only games that were over at ``cutoff``.
 
     For one game, pass the earlier of the time of the forecast and the start of the game. The
     call reads some seasons of stints, which takes seconds on a full store, so one model
     serves every skater of a run.
+
+    ``season`` is the season of the game to forecast, and it sets the training seasons before
+    it. The default is the season that the month of ``cutoff`` starts, which is the season of
+    the next games. Name it for a game of a season that ran past the usual end, such as the
+    games of 2019-20 in September 2020.
     """
     if cutoff.utcoffset() is None:
         raise ValueError(
             f"fit the ice time model: the cutoff {cutoff.isoformat()} has no time zone; pass "
             "an aware datetime, such as one in UTC"
         )
-    season = season_of(game_day_of(cutoff))
+    season = season_of(game_day_of(cutoff)) if season is None else season
     games = skater_games(conn, (history_start(season), season), cutoff)
     histories: dict[int, History] = defaultdict(lambda: NO_HISTORY)
     for game in games:

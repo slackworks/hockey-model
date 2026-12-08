@@ -77,6 +77,7 @@ print(one.mean, one.sd, one.games)
 - `by_strength` holds `ev` (even strength), `pp` (power play), and `sh` (short-handed), and their means sum to `mean`. It is None when the store holds no usable stints.
 - `team_forecast(roster)` takes the 15 to 19 skaters that you assume to dress for one team, and scales them to the ice time of a team. Use None for a skater whom you cannot name.
 - `expected_toi(conn, nhl_id, cutoff, roster=None)` is the same forecast for one call. It fits a model each time, which takes seconds on a full store.
+- `fit_toi_model` takes the season from the month of the cutoff. Pass `season=` for a game of a season that ran past the usual end, such as the 2019-20 games in September 2020.
 
 Limits:
 

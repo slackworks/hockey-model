@@ -45,7 +45,8 @@ For player `i` before the cutoff, over the player's own earlier games that hold 
 4. A player with no earlier game gets `mean_p`.
 5. `ev`, `pp`, and `sh` are then scaled so that they sum to `all`.
 
-The training seasons are the 2 seasons before the season of the cutoff.
+The training seasons are the 2 seasons before the season of the game.
+`fit_toi_model` takes that season from the month of the cutoff, which names the season of the next games, and a caller can name it for a game that ran past the usual end, such as the 2019-20 games in September 2020.
 The history of a player reads those seasons, 1 warm-up season before them, and the current season.
 
 ### Team scaling

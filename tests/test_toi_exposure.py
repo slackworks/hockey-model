@@ -99,6 +99,18 @@ def test_an_unknown_player_names_the_fix(seasons: sqlite3.Connection) -> None:
         expected_toi(seasons, 12345, CUTOFF)
 
 
+def test_a_cutoff_between_seasons_takes_the_season_of_the_new_games(
+    seasons: sqlite3.Connection,
+) -> None:
+    # A September cutoff belongs to the season that starts that month, and the 2019-20 games
+    # that ran into September 2020 are the exception that a caller can name.
+    september = fit_toi_model(seasons, utc("2025-09-15T00:00"))
+    named = fit_toi_model(seasons, utc("2025-09-15T00:00"), season=20242025)
+
+    assert september.league.means == fit_toi_model(seasons, utc("2025-10-15T00:00")).league.means
+    assert named.league.means == fit_toi_model(seasons, utc("2024-11-15T00:00")).league.means
+
+
 def test_a_naive_cutoff_is_refused(seasons: sqlite3.Connection) -> None:
     with pytest.raises(ValueError, match="time zone"):
         expected_toi(seasons, 1, datetime(2026, 1, 1))
