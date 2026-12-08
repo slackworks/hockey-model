@@ -132,7 +132,7 @@ A long command writes progress lines to stderr, so the JSON on stdout stays vali
 - `backtest [--games-out PATH] [--workers N]` runs the walk-forward backtest and prints a JSON report. `--workers N` builds the feature rows one season at a time in up to N processes, each with its own read-only store connection, and logs the wall time of each unit on stderr. `experiments run` and `fit` take the same option. The report and the CSV are the same for every N. A store file with no uncommitted change builds one season at a time for any N, and a season whose rows are in the `season-rows` directory beside the store file, under the key of that season, is read from there and not built again. The key covers the data that the rows can read and the source files of the package, so a run that adds the newest days builds the newest season only. `--games-out` writes one CSV row for each scored game and run.
 - `store upgrade [--db PATH] [--if-missing {fail,skip}]` moves an older store to the current schema, one version at a time.
 - `store rebuild --source nhl_boxscores --parser nhl_boxscore:2 [--db PATH]` parses the archived payloads of one source again with the current parser, and prints `games`, `derived`, `unchanged`, `rejected`, and `refused`. `refused` names each payload that stays a `shape_error`. A payload that the first read accepted and the parser now refuses stops the rebuild with an error that names the game and the observation. `--allow-refused` says that the stricter parser is intended: the payload leaves the derivation, and `refused` names it. It makes no network request, and it keeps each revision's original fetch time. A game whose payloads parse differently gets a new derivation, and the old derivation stays. `--parser` must name the parser that the code holds, so a stale command line fails. `nhl_boxscores` is the one source that has derived rows to rebuild.
-- `store reconcile [--game ID] [--db PATH]` (#35) builds the stints of each stored game from its newest play-by-play and shift chart, runs the reconciliation checks, and stores the status. It prints `games`, `provisional`, `reconciled`, `incomplete`, `skipped`, and `failed`, and it exits 1 when `failed` is not empty. `skipped` names each game with no play-by-play rows or no shift rows, with the reason, and a named game that is skipped exits 1. It reads stored rows only and makes no network request. A game is `provisional` until its play-by-play, its shift chart, its newest boxscore revision, and its newest usable ESPN summary were each read after its last revisit day, then `reconciled` when every check passed, or `incomplete`. `event_status.notes` holds the result of each check.
+- `store reconcile [--game ID] [--db PATH]` (#35) builds the stints of each stored game from its newest play-by-play and shift chart, runs the reconciliation checks, and stores the status. It prints `games`, `provisional`, `reconciled`, `incomplete`, `skipped`, and `failed`, and it exits 1 when `failed` is not empty. `skipped` names each game with no play-by-play rows or no shift rows, with the reason, and a named game that is skipped or that reads to `incomplete` exits 1. It reads stored rows only and makes no network request. A game is `provisional` until its play-by-play, its shift chart, its newest boxscore revision, and its newest usable ESPN summary were each read after its last revisit day, then `reconciled` when every check passed, or `incomplete`. `event_status.notes` holds the result of each check.
 - `store coverage [--db PATH]` (#35) prints, for each season and for all seasons, the count of final games by event status (`reconciled`, `provisional`, `incomplete`, and `unread` for a game with no status), and the measured differences that a tolerance covers: the shift time against the boxscore, the time on ice by strength against ESPN, and the shift count against ESPN. `shift_toi` and `strength_toi` hold a spread of `lines`, `median`, `p95`, `p99`, `largest`, and `over`, the count of lines above the tolerance. `shift_count` holds `rows`, `stints_minus_espn`, a histogram of the stints minus the ESPN count, and `over`, the count of rows with a gap above the count tolerance. `shift_toi_refused` and `espn_refused` count the settled games that gave no line, by reason, and `espn_no_shift` counts the skaters with an ESPN line and no stint. It reads stored rows only and writes nothing.
 - Schema version 12 adds `stints` and `event_status` (#35). A stint is a span of one period with one set of players on the ice, and the player columns are JSON arrays of sorted ids. `latest_stints` and `latest_event_status` give the rows of the newest pair of observations of a game. The model reads none of these tables.
 - Schema version 11 holds the event tables (#35): `pbp_roster` and `pbp_events` from the NHL play-by-play, `shifts` from the NHL shift chart, and `espn_skater_toi` from the ESPN game summary. Each derived row names the observation that gave it, and its `parser`. `store rebuild --source nhl_pbp`, `nhl_shifts`, or `espn_summary` writes the rows of each archived observation again with the current parser, with no network request, so a rebuild equals a first parse of the same bytes. `api.nhle.com` has a host policy. The three source names are archived and stay out of `KNOWN_SOURCES`, so no prediction reports them as stale. The ESPN summary loses `pickcenter`, `odds`, and `againstTheSpread` before the hash, so no price data enters the store. `latest_pbp_events` and `latest_shifts` give the rows of the newest observation of each game. The attack direction of an event comes from the side that the home team defends, and it is empty when the feed gives no side.
@@ -498,77 +498,6 @@ The game cutoff therefore marks the first game of a live fit's own season that t
 A game of the season before the first fit season is `out_of_sample`, even when its start is inside the cutoff, because no fit trains on it. The Elo burn-in season is the case that matters.
 The season comes from the stored season of the game when the store holds it, and from the Eastern game day of the start otherwise.
 An `as_of` earlier than the game does not clear the marker, because the fit still trained on the game.
-
-### The published play-by-play dataset
-
-A consumer that needs play-by-play and shift data reads the assets of the release tagged `pbp-SEASON`, such as `pbp-20252026`, and not the store.
-The files are a contract.
-Three JSON Schemas describe them, and they ship in the wheel: `src/hockey_model/pbp_events.schema.json`, `src/hockey_model/pbp_shifts.schema.json`, and `src/hockey_model/pbp_index.schema.json`.
-`pbp-publish` checks each asset against its schema before `scripts/publish-pbp.sh` uploads it.
-`pbp-export` and `pbp-index` check the same two files, one game at a time.
-[docs/design/pbp-shift-publish.md](docs/design/pbp-shift-publish.md) says when `schema_version` changes, and why the file name carries the read.
-
-`.github/workflows/publish-pbp.yml` publishes named games (#391).
-Dispatch it with a season and one game id, or a short list of ids.
-The run checks the season, reads the game list, restores the store that the newest `daily-prepare` run saved, reconciles each named game, and publishes it.
-A store with no finished backfill is refused, and the run names the cache entry that it read.
-The workflow holds the concurrency group `hockey-model-pbp-SEASON`, so one publish runs at a time for a season: the index is a read-modify-write of one asset, and two at once lose an entry with no error.
-GitHub keeps one waiting run for a group, so a second dispatch of a season drops the run that waits.
-A dropped run's games are not published, and the list of runs shows it as cancelled.
-Dispatch those games again by hand.
-The release token comes from the `PBP_RELEASE_TOKEN` secret, which must hold a token with `Contents` write on this repository.
-A publish from a terminal has no control on the group, so dispatch the workflow instead.
-
-| Asset | What it holds |
-| --- | --- |
-| `pbp-SEASON-GAME_ID-PBP_OBS-SHIFT_OBS.json` | The events of one game, and the roster of that game. |
-| `pbp-SEASON-GAME_ID-PBP_OBS-SHIFT_OBS-shifts.json` | The stints of the same game and the same read, by strength. |
-| `index-pbp-SEASON.json` | One entry for each read in the release, oldest first, with the game date range, the sha256 of each asset, and the games the release withholds. |
-
-`PBP_OBS` and `SHIFT_OBS` are the two observation ids of one reconciliation.
-A published asset is never replaced: a later reconciliation of the same game writes a new name, so a consumer finds both reads and keeps the one it wants.
-A game with a status of `reconciled` or `provisional` is published, and its index entry records which one.
-
-`scripts/publish-pbp.sh` publishes one game, a list of games, or a whole season in one run.
-`--game` names one game, `--games-file` names a file of game ids, and `--all-games` names every game of `--season`.
-The run writes the index once, at its end, and the index holds the entry of every game that the run published.
-A game that the store cannot publish does not stop the run: the run names it, publishes the other games, and exits non-zero.
-
-A consumer lists the index, filters on `game_date`, and downloads the `file` and `shifts_file` of each entry.
-The index entry carries the date range as `first_game_date` and `last_game_date`, and the sha256 of both files.
-Each asset holds one read, so the two observation ids of one entry name one pair of files.
-
-One event row of the events asset:
-
-```json
-{
-  "event_id": 12,
-  "sort_order": 1,
-  "period": 1,
-  "period_type": "REG",
-  "period_second": 45,
-  "game_second": 45,
-  "type": "shot-on-goal",
-  "situation_code": "5v5",
-  "owner_team": "EDM",
-  "x": 22.0,
-  "y": -8.0,
-  "attack_x_sign": 1,
-  "zone": "off",
-  "shot_type": "wrist",
-  "player1": 8471214,
-  "player2": 8471675,
-  "player3": 8475166,
-  "goalie_in_net": 8479973,
-  "home_score": 0,
-  "away_score": 0,
-  "game_state": "LIVE"
-}
-```
-
-The row itself needs no `game_id`, `obs_id`, or `source_fetched_at`: the asset holds one game and one read, and its name and its top-level fields carry both.
-The top level of the events asset holds `game_id`, `game_date`, `pbp_obs`, `shift_obs`, `source`, `source_obs_id`, `source_fetched_at`, `shifts_file`, `events`, and `roster`.
-The index entry holds the `status` and the `checked_at` of the newest check of that pair, because a store operation makes both again without changing the pair.
 
 ### Install for a consumer
 

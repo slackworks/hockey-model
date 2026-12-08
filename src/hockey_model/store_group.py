@@ -53,7 +53,7 @@ def add_store_group(add_parser: Callable[..., argparse.ArgumentParser]) -> None:
     reconcile = sub.add_parser(
         "reconcile",
         help="build the stints and store the reconciliation status of each stored game; "
-        "exit 1 when a game fails or a named game has no inputs",
+        "exit 1 when a game fails, or a named game has no inputs or is incomplete",
     )
     _add_db(reconcile, "store file to read and write; default is HOCKEY_MODEL_DB")
     reconcile.add_argument(
@@ -137,11 +137,11 @@ def _reconcile(args: argparse.Namespace, db_path: Path) -> tuple[object, int]:
     finally:
         conn.close()
     # A game that a caller names is a game that the caller wants to use. A skipped or an
-    # incomplete one has no publishable rows, so the run stops instead of reporting success. A
+    # incomplete one has no usable rows, so the run stops instead of reporting success. A
     # run over every game reports the counts and exits 0, because a game with bad inputs is not
     # a fault of the run that found it.
-    named_but_not_published = args.game is not None and bool(report.skipped or report.incomplete)
-    return asdict(report), 1 if report.failed or named_but_not_published else 0
+    named_but_unusable = args.game is not None and bool(report.skipped or report.incomplete)
+    return asdict(report), 1 if report.failed or named_but_unusable else 0
 
 
 def _coverage(db_path: Path) -> tuple[object, int]:

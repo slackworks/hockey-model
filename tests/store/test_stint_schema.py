@@ -118,6 +118,18 @@ def test_the_views_give_the_rows_of_the_newest_pair_of_observations(
     assert states == [new]
 
 
+@pytest.mark.parametrize("view", ["latest_stints", "latest_event_status"])
+@pytest.mark.parametrize("source", [NHL_PBP, NHL_SHIFTS])
+def test_a_newer_fetch_of_one_source_empties_the_view(
+    conn: sqlite3.Connection, source: str, view: str
+) -> None:
+    old = _obs(conn, NHL_PBP, T1), _obs(conn, NHL_SHIFTS, T1)
+    _stint(conn, *old)
+    _status(conn, *old)
+    _obs(conn, source, T2)
+    assert conn.execute(f"SELECT COUNT(*) FROM {view}").fetchone() == (0,)
+
+
 def test_a_refused_newer_fetch_leaves_no_stints_in_the_view(conn: sqlite3.Connection) -> None:
     old = _obs(conn, NHL_PBP, T1), _obs(conn, NHL_SHIFTS, T1)
     _stint(conn, *old)

@@ -40,13 +40,11 @@ from hockey_model.store.fits import LIVE_LABEL, FitRecord, FitRef, load_fit, sav
 from hockey_model.store.provenance import check_inputs_unchanged, fit_provenance
 from hockey_model.store.reads import game_row
 from hockey_model.store.timestamps import iso_utc, parse_iso_utc
-from hockey_model.store_cli_batch import pbp_publish_command
 from hockey_model.store_cli_forecast import (
     artifacts_command,
     forecast_command,
     replay_command,
 )
-from hockey_model.store_cli_pbp import pbp_export_command, pbp_index_command
 from hockey_model.store_cli_refresh import refresh_command
 from hockey_model.store_group import run_store_group
 from hockey_model.types import HockeyModelError
@@ -65,9 +63,6 @@ STORE_COMMANDS = frozenset(
         "report-compare",
         "report-index",
         "report-summary",
-        "pbp-export",
-        "pbp-index",
-        "pbp-publish",
         "store",
         "forecast",
         "replay",
@@ -331,9 +326,6 @@ _HANDLERS = {
     "report-compare": _report_compare,
     "report-index": _report_index,
     "report-summary": _report_summary,
-    "pbp-export": pbp_export_command,
-    "pbp-index": pbp_index_command,
-    "pbp-publish": pbp_publish_command,
     "store": _store,
     "forecast": forecast_command,
     "replay": replay_command,
@@ -350,7 +342,6 @@ _LONG_COMMANDS = frozenset(
         "daily",
         "experiments",
         "report-due",
-        "pbp-publish",
         "store",
         "forecast",
         "replay",
