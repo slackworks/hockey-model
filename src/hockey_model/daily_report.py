@@ -237,8 +237,11 @@ def report_json(report: DailyReport) -> dict[str, Any]:
 
 
 def _model_json(model: ModelIdentity | None) -> dict[str, Any] | None:
-    if model is None:
-        return None
+    return None if model is None else identity_json(model)
+
+
+def identity_json(model: ModelIdentity) -> dict[str, Any]:
+    """Return the JSON object that names a model in a report."""
     return {
         "features": list(model.features),
         "fit_sha256": model.fit_sha256,

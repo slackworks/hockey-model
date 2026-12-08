@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from hockey_model.backtest.report_notes import MONEYPUCK_LEAK_NOTE
-from hockey_model.daily_report import model_identity
+from hockey_model.daily_report import identity_json, model_identity
 from hockey_model.forecast.files import content_sha256, write_once
 from hockey_model.game import (
     Game,
@@ -205,15 +205,10 @@ def game_content_sha256(entry: Mapping[str, Any]) -> str:
     return content_sha256(hashed)
 
 
-def _identity_json(model: NhlGameModel, code_sha: str | None) -> dict[str, Any]:
-    identity = model_identity(model.artifact.fit, code_sha, model.artifact)
-    return {
-        "version": identity.version,
-        "fit_sha256": identity.fit_sha256,
-        "code_sha": identity.code_sha,
-        "artifact_id": identity.artifact_id,
-        "features": list(identity.features),
-    }
+def _win_model_json(model: NhlGameModel, code_sha: str | None) -> dict[str, Any]:
+    found = identity_json(model_identity(model.artifact.fit, code_sha, model.artifact))
+    # The model report names the fit by its artifact id and holds no provenance.
+    return {key: value for key, value in found.items() if key != "provenance"}
 
 
 def build_model_report(
@@ -262,7 +257,7 @@ def build_model_report(
         "date": day.isoformat(),
         "generated_at": iso_utc(now.astimezone(UTC)),
         "level": level,
-        "models": {"win": _identity_json(model, code_sha or None)},
+        "models": {"win": _win_model_json(model, code_sha or None)},
         "credits": sorted(credits),
         "limitations": [MONEYPUCK_LEAK_NOTE],
         "training_gaps": list(training_gaps(conn, now)),
