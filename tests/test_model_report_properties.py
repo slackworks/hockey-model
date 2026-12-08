@@ -4,14 +4,20 @@ import json
 from copy import deepcopy
 from datetime import UTC, datetime
 from pathlib import Path
+from random import Random
 from tempfile import TemporaryDirectory
 from typing import Any
 
 from hypothesis import given
 from hypothesis import strategies as st
+from seeding import add_game, add_goalie, add_starter_read, fresh_store, utc
 
+from hockey_model.game import GoalieStart, StarterSource, StarterStatus
+from hockey_model.game_model.goalies import reported_since
+from hockey_model.game_model.training import game_input
 from hockey_model.model_report import game_content_sha256, model_report_file, write_model_report
 from hockey_model.report_fields import without_age
+from hockey_model.store.reads import player_catalog
 from hockey_model.store.timestamps import iso_utc
 
 PROBABILITY = st.floats(min_value=0.0, max_value=1.0)
@@ -141,3 +147,37 @@ def test_the_age_removal_is_idempotent_and_touches_stale_notes_only(
             assert "hours old" not in after["note"]
         else:
             assert after == before
+
+
+KEEPER, OTHER = "Alpha Keeper", "Bravo Keeper"
+READS = st.lists(
+    st.tuples(st.sampled_from([KEEPER, OTHER]), st.sampled_from(["likely", "unknown"])),
+    max_size=6,
+)
+
+
+@given(earlier=READS, order=st.randoms(use_true_random=False))
+def test_reported_since_is_the_start_of_the_newest_matching_run(
+    earlier: list[tuple[str, str]], order: Random
+) -> None:
+    # The newest read is the likely one that the start comes from.
+    reads = [*earlier, (KEEPER, "likely")]
+    run = 0
+    while run < len(reads) and reads[-1 - run] == (KEEPER, "likely"):
+        run += 1
+    expected = len(reads) - run
+    rows = list(enumerate(reads))
+    order.shuffle(rows)
+    with TemporaryDirectory() as tmp, fresh_store(Path(tmp)) as store:
+        add_game(store, 1, "2026-01-10T23:00", "TOR", "MTL")
+        add_goalie(store, 1, "TOR", 31, KEEPER)
+        add_goalie(store, 1, "TOR", 32, OTHER, started=False)
+        row = add_game(store, 10, "2026-01-20T23:00", "TOR", "BOS", state="FUT")
+        for hour, (name, status) in rows:
+            stamp = f"2026-01-20T{hour:02}:00"
+            add_starter_read(store, 10, "TOR", "espn", name, status, fetched_at=stamp)
+        catalog = player_catalog(store)
+        newest = utc(f"2026-01-20T{len(reads) - 1:02}:00")
+        start = GoalieStart(catalog.resolve(31), StarterStatus.LIKELY, StarterSource.ESPN, newest)
+        since = reported_since(store, game_input(row), "TOR", start, catalog)
+    assert since == utc(f"2026-01-20T{expected:02}:00")
