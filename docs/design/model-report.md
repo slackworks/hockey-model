@@ -9,7 +9,7 @@ The owner approves this design before any code starts.
 
 hockey-model publishes the daily report, and it holds a win chance for each game.
 The daily report drops the expected goals that the model computes, and it holds no goalie or player number.
-It also has code for a `pbp-<season>` release of events, rosters, and stints, which gives consumers raw data and leaves the modeling to them.
+It also had code for a `pbp-<season>` release of events, rosters, and stints, which gave consumers raw data and left the modeling to them (removed in #451).
 hockey-model should do the calculation ahead of time and publish the result.
 
 ## Goals and non-goals
@@ -373,9 +373,9 @@ It MUST NOT treat a later restatement as one.
 
 ## What happens to the play-by-play publish
 
-No `pbp-<season>` release exists on 2026-12-04, so no published asset or consumer data needs a move.
+No `pbp-<season>` release existed on 2026-12-04, so no published asset or consumer data needed a move.
 
-Remove, and do not wait for the model report:
+#451 removed these, and did not wait for the model report:
 
 - The commands `pbp-export`, `pbp-index`, and `pbp-publish`.
 - `pbp_export.py`, `pbp_index.py`, `store_cli_pbp.py`, `store_cli_batch.py`, and the three `pbp_*.schema.json` files.
@@ -383,9 +383,9 @@ Remove, and do not wait for the model report:
 - Their imports, parsers, and dispatch entries in `store_cli.py` and `store_cli_parsers.py`.
 - Their tests, and the README section on the published play-by-play dataset.
 
-The reason for no wait: the workflow can still publish raw rows on one manual run.
+The reason for no wait: the workflow could still publish raw rows on one manual run.
 The store tables, the reconciliation, and `scripts/release-exists.sh` stay.
-The issues #390, #397, and #417 then have no subject.
+The issues #390, #397, and #417 have no subject after the removal.
 [pbp-shift-publish.md](pbp-shift-publish.md) is superseded.
 
 ## Relation to #431

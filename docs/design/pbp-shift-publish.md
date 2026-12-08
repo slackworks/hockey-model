@@ -2,8 +2,8 @@
 
 **Superseded by [model-report.md](model-report.md) (#443).**
 No `pbp-<season>` release was published.
-The commands `pbp-export`, `pbp-index`, and `pbp-publish`, the script `scripts/publish-pbp.sh`, and the `publish-pbp` workflow are to be removed, as "What happens to the play-by-play publish" in that file says.
-The text below describes the code until then, and "The redistribution question" holds the current decision.
+#451 removed the commands `pbp-export`, `pbp-index`, and `pbp-publish`, the script `scripts/publish-pbp.sh`, and the `publish-pbp` workflow, as "What happens to the play-by-play publish" in that file says.
+The text below is a record of the removed design, and "The redistribution question" holds the current decision.
 
 ## Problem
 

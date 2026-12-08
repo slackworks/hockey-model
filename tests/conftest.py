@@ -183,13 +183,6 @@ def fakes(tmp_path: Path) -> Path:
         '    case "$1" in --pattern) pattern="$2" ;; --dir) dir="$2" ;; esac\n'
         "    shift\n"
         "  done\n"
-        # FAKE_ASSET_DOWNLOAD_FAIL and FAKE_ASSET_DOWNLOAD_EMPTY hold a branch of a name. A
-        # download of a name that holds it fails, or writes nothing, and every other name reads.
-        '  branch="${FAKE_ASSET_DOWNLOAD_FAIL:-}${FAKE_ASSET_DOWNLOAD_EMPTY:-}"\n'
-        '  if [[ -n "$branch" && "$pattern" == *"$branch"* ]]; then\n'
-        '    if [[ -n "${FAKE_ASSET_DOWNLOAD_FAIL:-}" ]]; then echo "boom" >&2; exit 1; fi\n'
-        "    exit 0\n"
-        "  fi\n"
         '  cp "$FAKE_REMOTE_DIR/$pattern" "$dir/$pattern"\n'
         "fi\n"
         "exit 0\n",
@@ -242,20 +235,6 @@ def fakes(tmp_path: Path) -> Path:
         "fi\n"
         # The index step is the real command: it holds the schema check the publish script needs.
         'if [[ "$*" == "run hockey-model report-index"* ]]; then\n'
-        '  exec "$FAKE_REAL_UV" "$@"\n'
-        "fi\n"
-        # The play-by-play steps are the real commands: they hold the schema checks and the
-        # asset names that the release keeps (#332). FAKE_PBP_EXPORT answers the export or the
-        # run with a payload of the test, so a test reaches the checks that read what the
-        # command printed.
-        'if [[ "$1 $2" == "run hockey-model" && "$3" == pbp-* ]]; then\n'
-        '  case "$3" in pbp-export | pbp-publish)\n'
-        '    if [[ -n "${FAKE_PBP_EXPORT:-}" ]]; then\n'
-        '      printf "%s\\n" "$FAKE_PBP_EXPORT"\n'
-        "      exit 0\n"
-        "    fi\n"
-        "    ;;\n"
-        "  esac\n"
         '  exec "$FAKE_REAL_UV" "$@"\n'
         "fi\n"
         # The backtest check is the real command: it holds the contract the scripts need.
