@@ -520,3 +520,10 @@ def test_a_long_feed_name_does_not_fail_the_report(store: sqlite3.Connection) ->
 def test_the_note_limit_is_that_of_the_schema() -> None:
     game = _defs(MODEL_REPORT_SCHEMA_FILE)["game"]["properties"]
     assert game["missing"]["items"]["properties"]["note"]["maxLength"] == NOTE_LIMIT
+
+
+@pytest.mark.parametrize("changes", [{"date": "../../x"}, {"generated_at": "../../../etc"}])
+def test_a_file_name_refuses_a_value_that_is_not_a_time(changes: dict[str, str]) -> None:
+    report = {"date": "2026-01-20", "generated_at": "2026-01-20T12:00:00.000000+00:00"}
+    with pytest.raises(ValueError):
+        model_report_file({**report, **changes})

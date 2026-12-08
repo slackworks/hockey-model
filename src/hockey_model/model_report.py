@@ -279,11 +279,11 @@ def check_model_report(report: Mapping[str, Any]) -> None:
 def model_report_file(report: Mapping[str, Any]) -> str:
     """Return the file name of one build: ``model-report-DATE-HHMMSSZ.json``.
 
-    The report must pass ``check_model_report``, so ``generated_at`` has the fixed shape that
-    the slices below read.
+    Both values are parsed, so the name cannot hold a path separator.
     """
-    at = report["generated_at"]
-    return f"model-report-{report['date']}-{at[11:13]}{at[14:16]}{at[17:19]}Z.json"
+    day = date.fromisoformat(report["date"])
+    at = datetime.fromisoformat(report["generated_at"]).astimezone(UTC)
+    return f"model-report-{day.isoformat()}-{at:%H%M%S}Z.json"
 
 
 def write_model_report(report: Mapping[str, Any], out_dir: Path) -> Path:
