@@ -60,7 +60,7 @@ A forecast of the class time of one matchup needs penalty rates (#57), and this 
 
 ### Spread
 
-The spread of a forecast is the residual standard deviation on the training seasons.
+The spread of a forecast is the root mean square of the residuals on the training seasons, around the forecast itself.
 It is grouped by series, position group, and the count of earlier games: 0, 1 to 4, 5 to 19, and 20 or more.
 A group with fewer than 30 residuals takes the spread of all residuals of its series and position group.
 The predictive distribution is a normal with `toi_hat` as location and the spread as scale, truncated at 0.
@@ -86,6 +86,7 @@ Each baseline gets its own residual spread, built as the spread of the model is.
 
 For each series, choose `H` from `{1, 2, 3, 5, 8, 13, 21}` and `N0` from `{0, 0.5, 1, 2, 4, 8}`.
 The score is the next-game MAE over every skater game of the seasons 2015-16 through 2021-22.
+It scores each series before the scaling of model step 5.
 Each season uses the position means of the seasons before it.
 No later season takes part in the selection.
 
