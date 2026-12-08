@@ -28,6 +28,7 @@ from hockey_model.json_hash import json_sha256
 from hockey_model.json_schema import packaged_schema
 from hockey_model.model_report import (
     MODEL_REPORT_SCHEMA_FILE,
+    NOTE_LIMIT,
     ReportNoteKind,
     build_model_report,
     check_model_report,
@@ -505,3 +506,17 @@ def test_one_league_default_is_one_note(store: sqlite3.Connection) -> None:
     assert len(notes) == len(set(notes))
     defaults = [team for team, note in notes if note.endswith("goals is used")]
     assert defaults == ["TOR", "BOS"]
+
+
+def test_a_long_feed_name_does_not_fail_the_report(store: sqlite3.Connection) -> None:
+    _seed(store)
+    _read(store, "A " + "b" * 700, "likely", 8, "espn")
+    report = _build(store)
+    check_model_report(report)
+    long = [m["note"] for m in _only_game(report)["missing"] if len(m["note"]) > 400]
+    assert long and all(len(note) == NOTE_LIMIT and note.endswith("...") for note in long)
+
+
+def test_the_note_limit_is_that_of_the_schema() -> None:
+    game = _defs(MODEL_REPORT_SCHEMA_FILE)["game"]["properties"]
+    assert game["missing"]["items"]["properties"]["note"]["maxLength"] == NOTE_LIMIT

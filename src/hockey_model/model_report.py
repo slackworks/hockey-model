@@ -50,6 +50,8 @@ from hockey_model.utc import require_utc
 
 MODEL_REPORT_SCHEMA_VERSION = 1
 MODEL_REPORT_SCHEMA_FILE = "model_report.schema.json"
+# The maxLength of a note in the schema. A note can quote a name from a remote feed.
+NOTE_LIMIT = 500
 
 
 class ReportNoteKind(StrEnum):
@@ -116,6 +118,14 @@ def _marked_defaults(missing: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{**m, "kind": kind} if m["note"] == LEAGUE_DEFAULT_NOTE else m for m in missing]
 
 
+def _clipped(note: dict[str, Any]) -> dict[str, Any]:
+    """Cut a long note, so one long feed value cannot fail the report of the day."""
+    text = note["note"]
+    if len(text) <= NOTE_LIMIT:
+        return note
+    return {**note, "note": text[: NOTE_LIMIT - 3] + "..."}
+
+
 def _report_notes(run: ModelRun, prediction: GamePrediction) -> list[dict[str, Any]]:
     """Return the notes of a predicted game that the daily report does not have."""
     notes: list[dict[str, Any]] = []
@@ -159,7 +169,7 @@ def _predicted_blocks(
         },
         "inputs": _inputs(build.model, run),
         "goalies": goalies,
-        "missing": notes,
+        "missing": [_clipped(n) for n in notes],
         "degraded_inputs": degraded_json(prediction),
         "training": training_json(prediction.training),
     }
