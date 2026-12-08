@@ -92,11 +92,12 @@ def _table(header: Sequence[str], rows: Sequence[Sequence[str]]) -> list[str]:
     return [*lines, *(f"| {' | '.join(row)} |" for row in rows), ""]
 
 
-def _interval(entry: dict[str, Any]) -> str:
+def _interval(entry: dict[str, Any], places: int = 2) -> str:
+    mean = f"{entry['mean_difference']:+.{places}f}"
     if entry["interval"] is None:
-        return f"{entry['mean_difference']:+.2f} (too few games for an interval)"
+        return f"{mean} (too few games for an interval)"
     low, high = entry["interval"]
-    return f"{entry['mean_difference']:+.2f} [{low:+.2f}, {high:+.2f}]"
+    return f"{mean} [{low:+.{places}f}, {high:+.{places}f}]"
 
 
 def _scores(entry: dict[str, Any]) -> list[str]:
@@ -116,7 +117,7 @@ def _scores(entry: dict[str, Any]) -> list[str]:
     differences = _table(
         ("Paired difference per game", "MAE (s), 95% interval", "Log score, 95% interval"),
         [
-            (f"`{name}`", _interval(d["mae"]), _interval(d["log_score"]))
+            (f"`{name}`", _interval(d["mae"]), _interval(d["log_score"], 4))
             for name, d in entry["differences"].items()
         ],
     )
@@ -212,8 +213,10 @@ _LIMITS = (
     "no team keeps its own special teams time (#57).",
     "- A game with no usable stints is missing data for `ev`, `pp`, and `sh`.",
     "- The position of a player is the newest stored one.",
-    "- The interval of a truncated normal never holds an exact 0, which many skaters have in "
-    "`pp` and `sh`. Read the coverage of those two series with that limit.",
+    "- Many skater games hold exactly 0 seconds in `pp` and `sh`, and the interval of a "
+    "truncated normal never holds an exact 0. One spread also serves every role of a position "
+    "group. The coverage of those two series is therefore far from 80%, and their spread is a "
+    "poor measure of the doubt about one skater.",
     "- The count score with this exposure, and joint draws across a roster, need the count "
     "model (#53) and shared draws (#52). This report does not measure them.",
 )
