@@ -22,6 +22,7 @@ from hockey_model.game import (
     StarterSource,
     StarterStatus,
     checked_prediction,
+    require_level,
 )
 from hockey_model.game_model.elo import ELO_INITIAL
 from hockey_model.game_model.goalies import reported_since, withdrawn_note
@@ -219,6 +220,7 @@ def build_model_report(
     fails raises, so a report never lacks a game without a word.
     """
     require_utc(now, "model report now")
+    require_level(level)
     conn = model.connection
     build = _Build(model, level, player_catalog(conn))
     games: list[dict[str, Any]] = []

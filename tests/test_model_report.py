@@ -488,3 +488,12 @@ def test_a_team_with_no_earlier_game_flags_its_start_rating(
     game = _only_game(_build(store))
     rated = [m["team"] for m in game["missing"] if m["note"].startswith("inputs.elo_logit")]
     assert rated == ["BOS"]
+
+
+@pytest.mark.parametrize("level", [0.0, 1.0, 1.5, float("nan")])
+def test_a_level_outside_the_open_interval_is_refused(
+    store: sqlite3.Connection, level: float
+) -> None:
+    model = NhlGameModel(store, artifact(ELO_ONLY))
+    with pytest.raises(HockeyModelError, match="level must be inside"):
+        build_model_report(model, DAY, now=NOW, code_sha=None, level=level)
