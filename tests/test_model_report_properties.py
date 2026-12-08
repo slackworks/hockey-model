@@ -1,12 +1,15 @@
-"""Property tests of the content hash of a model report game."""
+"""Property tests of the model report."""
 
+import json
 from copy import deepcopy
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 from hypothesis import given
 from hypothesis import strategies as st
 
-from hockey_model.model_report import game_content_sha256
+from hockey_model.model_report import game_content_sha256, write_model_report
 
 PROBABILITY = st.floats(min_value=0.0, max_value=1.0)
 TEXT = st.text(alphabet="abcdef ", max_size=20)
@@ -70,3 +73,35 @@ def test_the_hash_ignores_key_order_and_the_times_of_a_build(
     changed["content_sha256"] = stamp
     changed["goalies"]["home"][0]["read_at"] = stamp
     assert game_content_sha256(changed) == game_content_sha256(entry)
+
+
+LINES = st.lists(st.text(max_size=40), max_size=4)
+
+
+@given(credits=LINES, limitations=LINES, gaps=LINES, level=st.floats(0.01, 0.99))
+def test_a_written_report_reads_back_equal_and_with_the_same_bytes(
+    credits: list[str], limitations: list[str], gaps: list[str], level: float
+) -> None:
+    model = {
+        "version": "a" * 16,
+        "fit_sha256": "b" * 64,
+        "code_sha": None,
+        "artifact_id": None,
+        "features": [],
+    }
+    report = {
+        "schema_version": 1,
+        "date": "2026-01-20",
+        "generated_at": "2026-01-20T12:00:00.000000+00:00",
+        "level": level,
+        "models": {"win": model},
+        "credits": credits,
+        "limitations": limitations,
+        "training_gaps": gaps,
+        "games": [],
+    }
+    with TemporaryDirectory() as first, TemporaryDirectory() as second:
+        written = write_model_report(report, Path(first))
+        again = write_model_report(report, Path(second))
+        assert json.loads(written.read_text(encoding="utf-8")) == report
+        assert written.read_bytes() == again.read_bytes()
