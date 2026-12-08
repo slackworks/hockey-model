@@ -119,6 +119,23 @@ def test_the_team_target_is_the_mean_summed_time_of_a_team_game() -> None:
     }
 
 
+def test_even_strength_takes_the_time_that_games_with_no_split_add() -> None:
+    # A game with no usable stints is often a long one, such as an overtime game.
+    rows = [
+        skater_game(1, season=20242025, seconds=1000, split=(800, 150, 50)),
+        skater_game(2, season=20242025, seconds=1200),
+    ]
+
+    league = fit_league(rows, 20252026, FLAT)
+
+    assert league.targets == {
+        Series.ALL: 1100.0,
+        Series.EV: 900.0,
+        Series.PP: 150.0,
+        Series.SH: 50.0,
+    }
+
+
 def test_a_store_with_no_strength_split_has_a_total_target_only() -> None:
     league = fit_league([skater_game(1, season=20242025, seconds=1000)], 20252026, FLAT)
 

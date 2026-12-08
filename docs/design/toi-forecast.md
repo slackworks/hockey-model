@@ -54,6 +54,10 @@ The caller can give the skaters that it assumes to dress for one team, from 15 t
 A dressed skater whom the caller cannot name is a `None` entry, and takes the mean skater.
 The model then scales each strength state over the roster, so that its sum equals the mean summed skater seconds of a team game in that state in the training seasons.
 `all` is the sum of the three states, so the roster sums to the total of the three targets.
+The `pp` and `sh` targets come from the games with a strength split.
+The `ev` target is the mean summed skater seconds of every training team game, minus those two.
+Overtime games often have no split (#403), so the games with a split hold less time than the average game.
+This `ev` rule was added after the first report run. It changes the `scaled` score only, and no headline score or verdict.
 When the training seasons hold no strength split, the model scales `all` only.
 A call for one player does no team scaling.
 
@@ -127,13 +131,25 @@ The hypothesis is supported when the 95% interval of the model minus each baseli
 Each strength series gets the same reading on its own.
 The result is exploratory (H4), and it promotes nothing.
 
+## Result
+
+The report is [2026-12-08-toi-forecast.md](../research/2026-12-08-toi-forecast.md), on the primary seasons 2022-23 through 2025-26.
+
+- The hypothesis is supported. The MAE of total ice time is 114.7 seconds, against 142.0 for the last game and 118.2 for the last 10 games.
+- `ev`, `pp`, and `sh` are supported on the same rule.
+- The model also beats both baselines after a role change, with a sparse history, and after a trade.
+- Scaling over the skaters who did dress lowers the error by about 1 second. That list is not known before a game.
+- The 80% interval holds about 83 to 84% of total and even strength values, but only about 42% of `pp` and `sh` values.
+  Exact zeros are 36% of `pp` rows and 39% of `sh` rows, and one spread serves every role of a position group.
+
 ## Code
 
 - `player_model/usage.py`: the skater games of the store, with the strength split.
 - `player_model/toi_state.py`: the pure math of the model.
 - `player_model/exposure.py`: `fit_toi_model(conn, cutoff)`, and `expected_toi(conn, nhl_id, cutoff, *, roster=None) -> ToiForecast` with `mean`, `sd`, `games`, and `by_strength`.
+- `backtest/toi_select.py`: the selection.
 - `backtest/toi_eval.py` and `backtest/toi_report.py`: the evaluation and its Markdown.
-- `scripts/research/toi_forecast.py`: the selection and the report.
+- `scripts/research/toi_forecast.py`: runs the selection and writes the report. `hockey_model/backtest/research_run.py` holds what the report scripts share.
 
 ## Left for later work
 

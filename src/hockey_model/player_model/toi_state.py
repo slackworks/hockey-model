@@ -226,9 +226,15 @@ def _targets(games: Sequence[SkaterGame]) -> dict[Series, float]:
             value = game.value(series)
             if value is not None:
                 sums[series][(game.game_id, game.team)] += value
-    return {
+    targets = {
         series: math.fsum(found.values()) / len(found) for series, found in sums.items() if found
     }
+    if Series.EV in targets:
+        # The stints are often unusable for an overtime game (#403), so the games with a split
+        # run short. Even strength takes the rest of the time of every game.
+        special = targets[Series.PP] + targets[Series.SH]
+        targets[Series.EV] = max(targets[Series.ALL] - special, 0.0)
+    return targets
 
 
 def spreads_of(squares: Mapping[tuple[Series, str, int], Sequence[float]]) -> dict:
