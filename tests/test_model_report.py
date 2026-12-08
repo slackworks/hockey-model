@@ -44,7 +44,9 @@ from hockey_model.model_report import (
     model_report_file,
     write_model_report,
 )
+from hockey_model.sources.nhl import score_day_url
 from hockey_model.store.db import connect
+from hockey_model.store.source_reads import SCORES, record_read
 from hockey_model.types import HockeyModelError, Player, Slot
 
 DAY = date(2026, 1, 20)
@@ -418,7 +420,22 @@ def _defs(file_name: str) -> dict[str, Any]:
     return packaged_schema(file_name)["$defs"]
 
 
-@pytest.mark.parametrize("name", ["instant", "sha256"])
+def test_a_day_that_was_never_read_says_so(store: sqlite3.Connection) -> None:
+    _seed(store)
+    report = _build(store)
+    assert report["score_day"] is None
+    check_model_report(report)
+
+
+def test_a_good_score_read_of_the_day_is_named(store: sqlite3.Connection) -> None:
+    _seed(store)
+    record_read(store, SCORES, score_day_url(DAY), utc("2026-01-20T11:00"))
+    report = _build(store)
+    assert report["score_day"] == {"read_at": "2026-01-20T11:00:00.000000+00:00"}
+    check_model_report(report)
+
+
+@pytest.mark.parametrize("name", ["instant", "sha256", "score_day"])
 def test_shared_definitions_equal_those_of_the_daily_report(name: str) -> None:
     assert _defs(MODEL_REPORT_SCHEMA_FILE)[name] == _defs("daily_report.schema.json")[name]
 

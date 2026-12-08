@@ -39,6 +39,12 @@ STALE_12 = MissingInput(MissingKind.STALE_SOURCE, None, STALE_NOTE.format(12))
 STALE_13 = MissingInput(MissingKind.STALE_SOURCE, None, STALE_NOTE.format(13))
 
 
+def test_the_score_day_block_is_not_in_the_fingerprint() -> None:
+    report = _report()
+    read = replace(report, score_day=utc("2026-01-20T11:00"))
+    assert inputs_sha256(read) == inputs_sha256(report)
+
+
 def _row(**fields: object) -> GameRow:
     row = GameRow(10, 20252026, 2, utc("2026-01-20T23:00"), "TOR", "BOS", "FUT", None, None, None)
     return replace(row, **fields)

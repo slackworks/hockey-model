@@ -191,9 +191,10 @@ def test_the_training_memberships_in_the_schema_match_the_code() -> None:
 
 def test_the_schema_lists_the_fields_the_report_writes(built: dict[str, Any]) -> None:
     schema = packaged_schema(REPORT_SCHEMA_FILE)
-    assert sorted(schema["required"]) == sorted(set(built) - {"limitations"})
+    assert sorted(schema["required"]) == sorted(set(built) - {"limitations", "score_day"})
     assert sorted(schema["required"]) == sorted(TOP_FIELDS)
     assert "limitations" in schema["properties"]
+    assert "score_day" in schema["properties"]
     game = schema["$defs"]["game"]
     # An optional field never raises the version, so the schema does not require it.
     assert sorted(game["required"]) == sorted(set(built["games"][0]) - {"win_interval"})

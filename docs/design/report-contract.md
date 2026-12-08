@@ -31,6 +31,7 @@ The game field `win_interval` is the first such field (#212). The report always 
 A consumer that reads a version it does not know MUST stop and name the version.
 `model.version` (#331) is optional in the schema, so it does not raise the version.
 `model.artifact_id`, `model.provenance`, and the top-level `limitations` (#36) are optional too. `inputs_sha256` leaves them out.
+The top-level `score_day` block is optional as well, and `inputs_sha256` leaves it out, because it names a time of the store and not a number (#473).
 The publish step still refuses a build without it: `report-index` fails on a build with no `model.version`, before any upload.
 A required field would raise the version, and then the index of a day in progress would fail on its next publish.
 A change that raises the version MUST say so in `CHANGELOG.md`.

@@ -16,9 +16,9 @@ from hockey_model.game import StarterSource, StarterStatus
 from hockey_model.game_day import game_day_window
 from hockey_model.identity import Catalog
 from hockey_model.sources.espn import InjuryRead
-from hockey_model.sources.nhl import FINAL_STATES, GameRow
+from hockey_model.sources.nhl import FINAL_STATES, GameRow, score_day_url
 from hockey_model.sources.teams import franchise
-from hockey_model.store.source_reads import ESPN_INJURIES, LIVE_FEED_MAX_AGE
+from hockey_model.store.source_reads import ESPN_INJURIES, LIVE_FEED_MAX_AGE, SCORES
 from hockey_model.store.sql_text import placeholders
 from hockey_model.store.timestamps import iso_utc, parse_iso_utc
 from hockey_model.team_codes import NHL_TEAM_CODES
@@ -191,6 +191,20 @@ def unresolved_games(
         (*sorted(FINAL_STATES), iso_utc(started_by)),
     )
     return [(gid, season, kind, parse_iso_utc(start)) for gid, season, kind, start in cursor]
+
+
+def score_day_read_at(conn: sqlite3.Connection, day: date, before: datetime) -> datetime | None:
+    """Return the time of the newest good read of the score day that came before ``before``.
+
+    A report of a day with no game is a report of a day with no game only when this time
+    exists. Otherwise the store may hold no game because nobody read the day (#473).
+    """
+    (stamp,) = conn.execute(
+        "SELECT MAX(fetched_at) FROM source_reads WHERE source = ? AND url = ? AND ok = 1"
+        " AND fetched_at < ?",
+        (SCORES, score_day_url(day), iso_utc(before)),
+    ).fetchone()
+    return None if stamp is None else parse_iso_utc(stamp)
 
 
 def injury_snapshot_before(conn: sqlite3.Connection, before: datetime) -> datetime | None:

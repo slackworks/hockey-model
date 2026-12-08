@@ -2,10 +2,12 @@
 
 import re
 from collections.abc import Sequence
+from datetime import datetime
 from typing import Any
 
 from hockey_model.game import GamePrediction, MissingInput, MissingKind, TrainingInfo
 from hockey_model.sources.nhl import GameRow
+from hockey_model.store.timestamps import iso_utc
 
 # A stale-source note carries the age of the newest read, which grows with the clock and is not
 # an input. A hash replaces the age with a fixed word.
@@ -18,6 +20,15 @@ def skipped_reason(row: GameRow) -> str:
     if row.state == "PPD":
         return f"game is postponed (state {row.state}); no prediction"
     return ""
+
+
+def score_day_json(read_at: datetime | None) -> dict[str, Any] | None:
+    """Return the ``score_day`` block of a report, or ``None`` when no good read covered it.
+
+    A report with no game reads the same day in ``daily`` and in ``model-report``, so the block
+    is one shape in both. The publish step refuses an empty build only when this block exists.
+    """
+    return None if read_at is None else {"read_at": iso_utc(read_at)}
 
 
 def missing_json(missing: Sequence[MissingInput]) -> list[dict[str, Any]]:

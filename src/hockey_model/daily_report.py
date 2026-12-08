@@ -28,6 +28,7 @@ from hockey_model.models import GameModel
 from hockey_model.report_fields import (
     degraded_json,
     missing_json,
+    score_day_json,
     skipped_reason,
     training_json,
     without_age,
@@ -36,7 +37,7 @@ from hockey_model.report_interval import away_interval, interval_json, interval_
 from hockey_model.report_schema import SCHEMA_VERSION, check_report
 from hockey_model.sources.nhl import GameRow
 from hockey_model.store.fits import FitArtifact
-from hockey_model.store.reads import games_on_day
+from hockey_model.store.reads import games_on_day, score_day_read_at
 from hockey_model.store.staleness import OLD_GAP_MEASURED_SHIFT_PP, training_gaps
 from hockey_model.store.timestamps import iso_utc
 from hockey_model.utc import require_utc
@@ -77,6 +78,8 @@ class DailyReport:
     model: ModelIdentity | None = None
     # Source gaps in older training days. They change no prediction, so they sit in the footer.
     footer_gaps: tuple[str, ...] = ()
+    # The newest good read of the score day before ``generated_at``, or None when none worked.
+    score_day: datetime | None = None
 
 
 def _provenance_summary(provenance: Mapping[str, Any]) -> dict[str, Any]:
@@ -146,7 +149,10 @@ def build_report(
     require_utc(now, "daily report now")
     lines = tuple(_predict_line(row, model, now, level) for row in games_on_day(conn, day))
     gaps = tuple(training_gaps(conn, now))
-    return DailyReport(day, now.astimezone(UTC), level, lines, footer_gaps=gaps)
+    score_day = score_day_read_at(conn, day, now)
+    return DailyReport(
+        day, now.astimezone(UTC), level, lines, footer_gaps=gaps, score_day=score_day
+    )
 
 
 def _credits(report: DailyReport) -> list[str]:
@@ -204,7 +210,8 @@ def inputs_sha256(report: DailyReport) -> str:
     ``made_after_start``,
     ``missing`` (the goalie and injury state that the prediction used), ``degraded_inputs``, and
     ``training``. It leaves out ``generated_at``, the fit artifact and its provenance, the
-    fixed ``limitations``, and the age in a stale-source note. A source
+    fixed ``limitations``, the ``score_day`` block, which names a time of the store and not a
+    number, and the age in a stale-source note. A source
     read that changes no covered value, such as a fresh read of the same starter, does not
     change the hash.
     """
@@ -227,6 +234,7 @@ def report_json(report: DailyReport) -> dict[str, Any]:
         "date": report.day.isoformat(),
         "generated_at": iso_utc(report.generated_at),
         "inputs_sha256": inputs_sha256(report),
+        "score_day": score_day_json(report.score_day),
         "level": report.level,
         "games": [_line_json(line) for line in report.lines],
         "credits": _credits(report),
@@ -302,6 +310,16 @@ def _model_line(model: ModelIdentity, features: str) -> str:
     return f"Model: {features}; fit {model.fit_sha256[:12]}; code {code[:12]}; {saved}."
 
 
+def _no_games_line(score_day: datetime | None) -> str:
+    """Return the line of a day with no game, which says why the store holds none."""
+    if score_day is None:
+        return (
+            "No good read of the score day worked before this build, so a game of this day "
+            "may be missing."
+        )
+    return "No games start on this day."
+
+
 def report_markdown(report: DailyReport) -> str:
     """Return the Markdown copy of the report, one table row per game."""
     out = [
@@ -311,7 +329,7 @@ def report_markdown(report: DailyReport) -> str:
         "",
     ]
     if not report.lines:
-        out.append("No games start on this day.")
+        out.append(_no_games_line(report.score_day))
     else:
         out.append("| Game | Start (UTC) | State | Home win | Away win | Notes |")
         out.append("| --- | --- | --- | --- | --- | --- |")

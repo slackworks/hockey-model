@@ -175,6 +175,13 @@ A new player model therefore does not change `models.win.version`, which a consu
 | `skaters[].dress_probability` | probability | The chance that the player plays the game |
 | `skaters[].stats` | count | One distribution for each stat, for this opponent and venue, when the player dresses |
 
+### The score day
+
+`score_day` names the newest good read of the score day before the build, or null when no read of it worked.
+A build of a day that nobody read has no game, and without this block it looks like a day with no game (#473).
+The daily report writes the same block, so one rule serves both.
+The publish step of #453 refuses an empty build unless the block is present.
+
 ### Later blocks: team context
 
 `team_context.home` and `team_context.away` hold the stats below.

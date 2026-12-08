@@ -31,7 +31,8 @@ from hockey_model.game import (
 from hockey_model.game_model.features import GoalieMode
 from hockey_model.game_model.logistic import ELO_ONLY, FitDiagnostics, LogisticFit
 from hockey_model.game_model.nhl_model import NhlGameModel
-from hockey_model.sources.nhl import GameRow
+from hockey_model.sources.nhl import GameRow, score_day_url
+from hockey_model.store.source_reads import SCORES, record_read
 from hockey_model.store.staleness import OLD_GAP_MEASURED_SHIFT_PP
 from hockey_model.types import HockeyModelError, Projection
 
@@ -53,10 +54,27 @@ def test_report_tag_is_the_utc_day() -> None:
 
 
 def test_day_with_no_games_has_no_lines(store: sqlite3.Connection) -> None:
+    record_read(store, SCORES, score_day_url(DAY), utc("2026-01-20T11:00"))
     report = build_report(store, _model(store), DAY, now=NOW)
     assert report.lines == ()
     assert "No games start on this day." in report_markdown(report)
     assert report_json(report)["games"] == []
+    assert report_json(report)["score_day"] == {"read_at": "2026-01-20T11:00:00.000000+00:00"}
+
+
+def test_a_day_with_no_good_score_read_says_so(store: sqlite3.Connection) -> None:
+    report = build_report(store, _model(store), DAY, now=NOW)
+    markdown = report_markdown(report)
+    assert "No games start on this day." not in markdown
+    assert "No good read of the score day" in markdown
+    assert report.score_day is None
+    assert report_json(report)["score_day"] is None
+
+
+def test_a_score_read_after_the_build_does_not_count(store: sqlite3.Connection) -> None:
+    record_read(store, SCORES, score_day_url(DAY), utc("2026-01-20T13:00"))
+    report = build_report(store, _model(store), DAY, now=NOW)
+    assert report.score_day is None
 
 
 def test_upcoming_game_is_predicted_with_no_late_run(store: sqlite3.Connection) -> None:

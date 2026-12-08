@@ -37,13 +37,14 @@ from hockey_model.json_schema import packaged_schema, validate_json
 from hockey_model.report_fields import (
     degraded_json,
     missing_json,
+    score_day_json,
     skipped_reason,
     training_json,
     without_age,
 )
 from hockey_model.report_interval import interval_json
 from hockey_model.sources.nhl import GameRow
-from hockey_model.store.reads import games_on_day, player_catalog
+from hockey_model.store.reads import games_on_day, player_catalog, score_day_read_at
 from hockey_model.store.staleness import training_gaps
 from hockey_model.store.timestamps import iso_utc
 from hockey_model.utc import require_utc
@@ -263,6 +264,7 @@ def build_model_report(
         "credits": sorted(credits),
         "limitations": [MONEYPUCK_LEAK_NOTE],
         "training_gaps": list(training_gaps(conn, now)),
+        "score_day": score_day_json(score_day_read_at(conn, day, now)),
         "games": games,
     }
 
