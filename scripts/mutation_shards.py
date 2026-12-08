@@ -58,6 +58,7 @@ SHARDS: tuple[tuple[str, ...], ...] = (
         "sources.payload",
         "game_model.strength_classes",
         "game_model.strength_rates",
+        "player_model.toi_state",
     ),
     ("backtest.runner", "json_schema", "game_model.elo", "sources.http", "sources.nhl_events"),
     (
