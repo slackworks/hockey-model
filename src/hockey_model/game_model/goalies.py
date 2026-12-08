@@ -186,6 +186,34 @@ def reported_since(
     return since
 
 
+def withdrawn_note(
+    conn: sqlite3.Connection,
+    team: str,
+    start: GoalieStart,
+    catalog: Catalog,
+    cutoff: tuple[int, datetime],
+) -> str | None:
+    """Return a note when the newest read of the source of ``start`` no longer gives it.
+
+    The model keeps such a start, because it skips a read with an unknown status. The text holds
+    no read time, so a repeated read does not change it.
+    """
+    game_id, as_of = cutoff
+    reads = starter_reads_before(conn, game_id, team, as_of)
+    mine = [read for read in reads if read.source is start.source]
+    if not mine:
+        return None
+    newest = mine[-1]
+    player, _, _ = _Goalies(catalog, team).find(newest.goalie_name)
+    same = player is not None and player.canonical_id == start.player.canonical_id
+    if same and newest.status is start.status:
+        return None
+    return (
+        f"{start.player.full_name} is used as {start.status.value}, and the newest read of "
+        f"{start.source.value} gives {newest.goalie_name!r} as {newest.status.value}"
+    )
+
+
 def _injured_goalies(
     conn: sqlite3.Connection, goalies: _Goalies, team: str, as_of: datetime
 ) -> tuple[set[int | None], list[MissingInput]]:

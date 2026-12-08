@@ -451,3 +451,23 @@ def test_the_command_writes_one_build(
     report = json.loads(path.read_text(encoding="utf-8"))
     check_model_report(report)
     assert report["models"]["win"]["code_sha"] == "b" * 40
+
+
+@pytest.mark.parametrize("name", ["Other Keeper", "Toronto Keeper"])
+def test_a_source_that_withdraws_its_goalie_is_flagged(
+    store: sqlite3.Connection, name: str
+) -> None:
+    _seed(store)
+    add_goalie(store, 2, "TOR", 32, "Other Keeper", started=False)
+    _read(store, "Toronto Keeper", "likely", 8, "daily_faceoff")
+    before = _only_game(_build(store))
+    _read(store, name, "unknown", 10, "daily_faceoff")
+    game = _only_game(_build(store))
+    (goalie,) = game["goalies"]["home"]
+    assert (goalie["name"], goalie["status"]) == ("Toronto Keeper", "likely")
+    assert "goalie_conflict" not in _kinds(before, "TOR")
+    assert "goalie_conflict" in _kinds(game, "TOR")
+    assert game["content_sha256"] != before["content_sha256"]
+    # The same read again changes nothing.
+    _read(store, name, "unknown", 11, "daily_faceoff")
+    assert _only_game(_build(store))["content_sha256"] == game["content_sha256"]

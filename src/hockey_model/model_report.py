@@ -23,7 +23,7 @@ from hockey_model.game import (
     StarterStatus,
     checked_prediction,
 )
-from hockey_model.game_model.goalies import reported_since
+from hockey_model.game_model.goalies import reported_since, withdrawn_note
 from hockey_model.game_model.nhl_model import (
     LEAGUE_DEFAULT_NOTE,
     LEAGUE_GOALS,
@@ -75,7 +75,7 @@ def _note(kind: ReportNoteKind, team: str | None, note: str) -> dict[str, Any]:
 def _goalie_side(
     build: _Build, game: Game, team: str, as_of: datetime
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Return the goalie list of one side, and the note for a candidate that is left out."""
+    """Return the goalie list of one side, and its model report notes."""
     start = build.model.starter(game, team, as_of, build.catalog)
     if start is None:
         return [], []
@@ -98,7 +98,15 @@ def _goalie_side(
         "start_probability": None,
         "team_win_if_starts": None,
     }
-    return [entry], []
+    conn = build.model.connection
+    cutoff = (game.game_id, as_of)
+    text = withdrawn_note(conn, team, start, build.catalog, cutoff)
+    notes = (
+        []
+        if text is None
+        else [{"kind": MissingKind.GOALIE_CONFLICT.value, "team": team, "note": text}]
+    )
+    return [entry], notes
 
 
 def _report_notes(prediction: GamePrediction) -> list[dict[str, Any]]:
