@@ -414,7 +414,7 @@ New issues to file after approval.
 
 First, alone:
 
-1. Remove the play-by-play publish commands, script, and workflow.
+1. Remove the play-by-play publish commands, script, and workflow (done, #451).
 
 Then two tracks start together.
 
