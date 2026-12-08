@@ -225,6 +225,18 @@ def test_expected_goals_from_actual_goals_say_so(store: sqlite3.Connection) -> N
     assert sum("from actual goals" in note for note in notes) == 2
 
 
+def test_one_side_with_actual_goals_flags_both_rates(store: sqlite3.Connection) -> None:
+    # TOR has MoneyPuck form. BOS has a final score only, so its defence sets the TOR rate and
+    # its attack sets the BOS rate from actual goals.
+    add_game(store, 1, "2026-01-15T00:00", home="TOR", away="MTL")
+    add_game(store, 2, "2026-01-16T00:00", home="MTL", away="BOS")
+    add_team_form(store, 1, "TOR", 3.5, 2.0)
+    notes = [
+        m for m in model(store).predict(GAME, AS_OF, 0.8).missing if m.kind is MissingKind.XG_FORM
+    ]
+    assert sorted(m.team for m in notes if m.team is not None) == ["BOS", "TOR"]
+
+
 def test_the_prediction_elo_starts_at_the_burn_in_season(store: sqlite3.Connection) -> None:
     add_game(store, 1, "2013-11-01T00:00", season=20132014, score=(9, 0))
     add_game(store, 2, "2014-11-01T00:00", season=20142015, home="MTL", away="OTT")

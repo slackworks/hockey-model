@@ -182,16 +182,17 @@ def aggregate_goal_rates(
     away_for, away_against, away_xg = _goals_for_and_against(conn, away, cutoff)
     notes: list[MissingInput] = []
     rates: list[float] = []
-    for team, own, theirs, used_xg in (
-        (home, home_for, away_against, home_xg),
-        (away, away_for, home_against, away_xg),
+    for team, own, theirs, own_xg, their_xg in (
+        (home, home_for, away_against, home_xg, away_xg),
+        (away, away_for, home_against, away_xg, home_xg),
     ):
         attack, defence = _mean(own), _mean(theirs)
         if attack is None or defence is None:
             notes.append(MissingInput(MissingKind.XG_FORM, team, LEAGUE_DEFAULT_NOTE))
             rates.append(LEAGUE_GOALS)
             continue
-        if not used_xg:
+        # A rate reads both sides, so one side with no MoneyPuck row flags both rates (#476).
+        if not (own_xg and their_xg):
             note = "the expected goals come from actual goals, not MoneyPuck expected goals"
             notes.append(MissingInput(MissingKind.XG_FORM, team, note))
         else:
