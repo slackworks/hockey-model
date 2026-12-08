@@ -1,7 +1,7 @@
 # Ice time forecast against the last game and the last ten games (#55)
 
 This report is exploratory. Earlier work read every scored season, so no result here promotes a model.
-Code commit: `d7fe8707d800`.
+Code commit: `22274d79eee5`.
 Method and pre-registration: [toi-forecast.md](../design/toi-forecast.md).
 The numbers and the store fingerprint are in the JSON file beside this report.
 
@@ -19,14 +19,14 @@ No live feature changes.
 
 ## Settings chosen on the selection seasons
 
-The selection reads 2015-16 through 2021-22 only.
+The selection reads 2016-17 through 2021-22 only.
 
 | Series | Half-life (games) | Prior (games) | Selection MAE (s) | Skater games |
 | --- | --- | --- | --- | --- |
-| `all` | 3 | 0.5 | 116.52 | 320931 |
-| `ev` | 3 | 0.5 | 115.99 | 242291 |
-| `pp` | 3 | 0 | 46.11 | 242291 |
-| `sh` | 5 | 0 | 38.07 | 242291 |
+| `all` | 3 | 0.5 | 116.45 | 273375 |
+| `ev` | 3 | 0.5 | 115.72 | 201863 |
+| `pp` | 3 | 0 | 45.75 | 201863 |
+| `sh` | 5 | 0 | 37.82 | 201863 |
 
 - `pp` chose `prior` = 0, at an end of its grid.
 - `sh` chose `prior` = 0, at an end of its grid.

@@ -1,5 +1,5 @@
 {
-  "commit": "d7fe8707d800",
+  "commit": "22274d79eee5",
   "store": {
     "games": {
       "rows": 16381,
@@ -28,7 +28,7 @@
   },
   "plan": {
     "select": [
-      20152016,
+      20162017,
       20212022
     ],
     "score": [
@@ -44,26 +44,26 @@
     "all": {
       "half_life": 3,
       "prior": 0.5,
-      "selection_mae": 116.52386198298373,
-      "selection_games": 320931
+      "selection_mae": 116.44815970191475,
+      "selection_games": 273375
     },
     "ev": {
       "half_life": 3,
       "prior": 0.5,
-      "selection_mae": 115.98635888677465,
-      "selection_games": 242291
+      "selection_mae": 115.72307752362995,
+      "selection_games": 201863
     },
     "pp": {
       "half_life": 3,
       "prior": 0,
-      "selection_mae": 46.110939735035835,
-      "selection_games": 242291
+      "selection_mae": 45.75308019681714,
+      "selection_games": 201863
     },
     "sh": {
       "half_life": 5,
       "prior": 0,
-      "selection_mae": 38.06612133033587,
-      "selection_games": 242291
+      "selection_mae": 37.82174194061692,
+      "selection_games": 201863
     }
   },
   "coverage": {
