@@ -212,10 +212,10 @@ def inputs_sha256(report: DailyReport) -> str:
     ``made_after_start``,
     ``missing`` (the goalie and injury state that the prediction used), ``degraded_inputs``, and
     ``training``. It leaves out ``generated_at``, the fit artifact and its provenance, the
-    fixed ``limitations``, the ``score_day`` block, which names a time of the store and not a
-    number, and the age in a stale-source note. A source
+    fixed ``limitations``, and the age in a stale-source note. A source
     read that changes no covered value, such as a fresh read of the same starter, does not
-    change the hash.
+    change the hash. A day with no game covers whether a good score-day read happened, and not
+    its time, so the report publishes again when a failed read works.
     """
     values = {
         "schema_version": SCHEMA_VERSION,
@@ -226,6 +226,10 @@ def inputs_sha256(report: DailyReport) -> str:
         "model": _fingerprint_model(report.model),
         "training_gaps": list(report.footer_gaps),
     }
+    if not report.lines:
+        # The Markdown says which of two reasons gave the day no game, so the reason is a covered
+        # value. Only the presence of a good read counts: the time moves on every refresh (#473).
+        values["score_day_read"] = report.score_day is not None
     return json_sha256(values)
 
 

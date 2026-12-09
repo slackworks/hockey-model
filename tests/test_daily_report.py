@@ -15,6 +15,7 @@ from hockey_model.daily_report import (
     DailyLine,
     DailyReport,
     build_report,
+    inputs_sha256,
     model_identity,
     report_json,
     report_markdown,
@@ -69,6 +70,30 @@ def test_a_day_with_no_good_score_read_says_so(store: sqlite3.Connection) -> Non
     assert "No good read of the score day" in markdown
     assert report.score_day is None
     assert report_json(report)["score_day"] is None
+
+
+def test_a_healed_score_read_changes_the_fingerprint(store: sqlite3.Connection) -> None:
+    # A build that says the day may be missing a game must publish again once the read works,
+    # or the published report keeps the warning for good (#473).
+    before = build_report(store, _model(store), DAY, now=NOW)
+    record_read(store, SCORES, score_day_url(DAY), utc("2026-01-20T13:00"))
+    after = build_report(store, _model(store), DAY, now=utc("2026-01-20T14:00"))
+    assert (before.score_day, after.score_day) == (None, utc("2026-01-20T13:00"))
+    assert inputs_sha256(after) != inputs_sha256(before)
+
+
+def test_a_score_read_does_not_change_the_fingerprint_of_a_day_with_a_game(
+    store: sqlite3.Connection,
+) -> None:
+    _seed_form(store)
+    add_game(store, 10, "2026-01-20T23:00", "TOR", "BOS", state="FUT")
+    # The day has a good read in both builds, so only its time differs.
+    record_read(store, SCORES, score_day_url(DAY), utc("2026-01-20T11:00"))
+    before = build_report(store, _model(store), DAY, now=NOW)
+    record_read(store, SCORES, score_day_url(DAY), utc("2026-01-20T13:00"))
+    after = build_report(store, _model(store), DAY, now=utc("2026-01-20T14:00"))
+    assert before.lines and after.lines
+    assert inputs_sha256(after) == inputs_sha256(before)
 
 
 def test_a_score_read_after_the_build_does_not_count(store: sqlite3.Connection) -> None:
