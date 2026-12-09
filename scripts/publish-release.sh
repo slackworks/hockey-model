@@ -92,7 +92,7 @@ while (($# > 0)); do
 done
 
 # Shape only: check_release.py is the authority on the version, and it runs before this script.
-[[ "$tag" =~ ^v[0-9][0-9A-Za-z.+-]*$ ]] || fail "--tag '$tag' is not a release tag such as v0.1.0" 2
+[[ "$tag" =~ ^v[0-9][0-9A-Za-z.+-]*$ ]] || fail "--tag '$tag' is not a release tag such as v1.0.0" 2
 [[ -d "$dist" ]] || fail "--dist '$dist' is not a directory; build with uv build --out-dir" 2
 [[ "$prerelease" == "true" || "$prerelease" == "false" ]] ||
   fail "--prerelease '$prerelease' is not true or false; read it from check_release.py" 2

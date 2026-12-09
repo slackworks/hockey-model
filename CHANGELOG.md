@@ -125,6 +125,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Remove the attempt-form research path of the leak test (#77, #93): the `--candidates` option of `hockey-model backtest`, the `attempt_form` feature and the `attempt_form` missing kind, `mp_attempt_form_before`, and the `next_step` field of `hockey-model store upgrade`, which only asked for a reread before an attempt-form backtest. A fit or a candidate list that names `attempt_form` now fails with the list of features. The stored attempt columns stay. The report `docs/backtest/2026-11-attempt-form-leak-test.md` names the commit that reproduces it. [refactor:model]
 - Drop `mp_team_games.unblocked_for` and `mp_team_games.unblocked_against` from the store, which is now schema version 8, and stop reading the two `unblockedShotAttempts` columns of the MoneyPuck file. No feature used them. `hockey-model store upgrade` copies every stored value, with the game, the team, and the read time of its row, to the new table `retired_mp_unblocked` before it rebuilds `mp_team_games`. Every other value of a row stays, so the next read of the file writes no row again. [refactor:store]
 - Skip the publish of a complete release when its newest build has the same inputs, or when the first puck drop has passed. A release that is behind its newest build is still repaired (#334). [fix:publish]
+- Start semantic versioning at 1.0.0. Every PR now bumps the version by the severity of its change, so the `package_version` in a report tracks the code that built it (#493). [chore:release]
 
 ### Fixed
 
