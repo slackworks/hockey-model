@@ -1,7 +1,8 @@
 # Multi-season player forecasts (#53)
 
 Uses H1, H4, H5, H8 of [research-harness.md](research-harness.md).
-This is the base player model. #52 part B, #54, #55, #56, and #59 build on it.
+This is the base player model. #52 part B, #54, #56, and #59 build on it.
+Its exposure comes from the ice time forecast of [toi-forecast.md](toi-forecast.md) (#55), which shipped first.
 
 ## Goal
 
@@ -25,7 +26,7 @@ For player `i`, stat `k` (`goals` or `assists`), before the cutoff:
 Fit each prior by maximum likelihood on player-seasons of `SELECT_TRAIN`: a season's count is negative binomial given its exposure, `nbinom(n=alpha, p=beta / (beta + E))`. Use `scipy.stats.nbinom.logpmf` and `scipy.optimize.minimize` over `(log alpha, log beta)`.
 Choose `HALF_LIFE_GAMES` from `{41, 82, 164, 246}` by the next-season count log score on `SELECT_TRAIN`. The script is `scripts/research/fit_player_priors.py`.
 
-Expected exposure for `h` future games: `h * toi_hat / 3600`, where `toi_hat` is the mean TOI of the last 10 games, or the position mean for a player with none. [toi-forecast.md](toi-forecast.md) (#55) replaces this later through one function, `expected_toi(conn, player, cutoff) -> float`.
+Expected exposure for `h` future games: `h * toi_hat / 3600`, where `toi_hat` is `mean` of `ToiModel.forecast` in `player_model/exposure.py` (#55). Build one model for each `as_of` with `fit_toi_model`.
 
 Predictive count for `h` games: negative binomial with `n = alpha_post`, `p = beta_post / (beta_post + exposure)`.
 `Projection.point` is the predictive mean. `low` and `high` are `scipy.stats.nbinom.ppf` at `(1 - level) / 2` and `(1 + level) / 2`.
@@ -60,4 +61,4 @@ For each exploration season, at checkpoints on the 1st of each month from Novemb
 ## Calls made
 
 - A gamma-Poisson model by position, the standard empirical-Bayes model for a count rate, with a decay instead of fixed season weights.
-- Last-10-games TOI as the first exposure, behind one function that #55 replaces.
+- The exposure is the #55 forecast, which beat the mean of the last 10 games.

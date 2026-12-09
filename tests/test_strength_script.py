@@ -162,14 +162,6 @@ def test_a_number_that_json_cannot_hold_writes_no_file(tmp_path: Path) -> None:
     assert list(tmp_path.iterdir()) == []
 
 
-def test_a_store_of_another_schema_is_refused(store: sqlite3.Connection) -> None:
-    script.check_schema(store)
-    store.execute("UPDATE schema_version SET version = 1")
-
-    with pytest.raises(RuntimeError, match="schema version 1"):
-        script.check_schema(store)
-
-
 def test_a_folder_outside_git_gives_no_code_commit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -79,13 +79,18 @@ def _stint(game_id: int, row: Sequence) -> Stint:
         ) from exc
 
 
-def _stints_by_game(
+def stints_by_game(
     conn: sqlite3.Connection, wanted: Mapping[int, GameRow]
 ) -> Iterator[tuple[int, list[Stint]]]:
     """Yield the stints of one wanted game at a time, because all games do not fit in memory."""
+    if not wanted:
+        return
+    # The id range keeps a read of a few seasons from a scan of every stint.
     cursor = conn.execute(
         "SELECT game_id, period, start_second, end_second, home_skaters, away_skaters,"
-        " home_goalies, away_goalies FROM latest_stints ORDER BY game_id, stint"
+        " home_goalies, away_goalies FROM latest_stints WHERE game_id BETWEEN ? AND ?"
+        " ORDER BY game_id, stint",
+        (min(wanted), max(wanted)),
     )
     for game_id, rows in groupby(cursor, key=lambda row: row[0]):
         if game_id in wanted:
@@ -148,7 +153,7 @@ def strength_games(conn: sqlite3.Connection) -> StrengthRead:
     goals = _goals(conn)
     results: dict[int, StrengthGame | _Fault] = {
         game_id: _strength_game(wanted[game_id], rows, goals.get(game_id, ()))
-        for game_id, rows in _stints_by_game(conn, wanted)
+        for game_id, rows in stints_by_game(conn, wanted)
     }
     read: list[StrengthGame] = []
     faults: list[tuple[int, str]] = []

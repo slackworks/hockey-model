@@ -35,7 +35,7 @@ A design is a snapshot. When the code must differ for a correctness reason, chan
 | #52 | [predictive-distributions.md](predictive-distributions.md) | H1, H4, #83; part B needs #53 | part A yes | none |
 | #53 | [player-forecasts.md](player-forecasts.md) | H1, H4 | yes | none |
 | #54 | [aging-adjustments.md](aging-adjustments.md) | #53 | no birth dates; endpoint approved 2026-11-13 | none |
-| #55 | [toi-forecast.md](toi-forecast.md) | #53 | phase 1 yes | none |
+| #55 | [toi-forecast.md](toi-forecast.md) | #35 | built | none |
 | #56 | [assist-forecasts.md](assist-forecasts.md) | #35, #53 | after #35 | none |
 | #57 | [penalties.md](penalties.md) | #35 | after #35 | none |
 | #58 | [faceoff-value.md](faceoff-value.md) | #35, #50 | after #35 | none |

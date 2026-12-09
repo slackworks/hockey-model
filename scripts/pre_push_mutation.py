@@ -49,8 +49,10 @@ from typing import NamedTuple
 PYPROJECT = "pyproject.toml"
 MUTANTS_DIR = "mutants"
 # A changed-code run that passes this many seconds fails with an actionable message.
-# The clean suite takes about 530 s, and mutmut adds a stats phase and one pytest run for
-# each mutant; a run of five changed functions took 2857 s.
+# This budget stays as it is. #488 measured a five-function change that needs about 28 hours
+# at this rate, and it rejects a larger budget; #487 gives the same reading and names the fix:
+# run only the mutants of the changed lines, over only the tests that reach them, or shard
+# the changed functions. Until one of those lands, a covered change can fail this budget.
 MUTMUT_TIMEOUT_S = 3600
 MUTMUT_COMMAND = ("uv", "run", "mutmut")
 # The full output of a failed run. A push that fails names this file, and git ignores it.
