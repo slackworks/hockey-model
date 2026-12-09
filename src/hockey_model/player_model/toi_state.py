@@ -294,8 +294,8 @@ def scale_team(
     states = [series for series in STRENGTHS if series in targets]
     for series in states or [Series.ALL]:
         column = _scaled([player[series] for player in roster], targets[series])
-        for player, value in zip(scaled, column, strict=True):
-            player[series] = value
+        for index, player in enumerate(scaled):
+            player[series] = column[index]
     if states:
         for player in scaled:
             player[Series.ALL] = math.fsum(player[series] for series in states)

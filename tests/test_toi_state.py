@@ -5,7 +5,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from hypothesis import given
+from hypothesis import Phase, given, settings
 from hypothesis import strategies as st
 from toi_support import skater_game
 
@@ -31,6 +31,8 @@ from hockey_model.player_model.toi_state import (
 )
 
 FLAT = dict.fromkeys(Series, Settings(half_life=1.0, prior=0.0))
+# No shrinking: a failing mutant must stop the run quickly (see the mutation gate).
+NO_SHRINK = settings(phases=(Phase.generate,))
 TRAINED = (20232024, 20242025)
 
 
@@ -259,6 +261,7 @@ def test_the_skater_game_helper_orders_games_by_start() -> None:
     st.floats(min_value=0.0, max_value=3000.0),
     st.floats(min_value=0.0, max_value=10000.0),
 )
+@NO_SHRINK
 def test_the_strength_states_keep_their_ratios_and_meet_the_total(
     ev: float, pp: float, sh: float, total: float
 ) -> None:
@@ -275,6 +278,7 @@ def test_the_strength_states_keep_their_ratios_and_meet_the_total(
     st.floats(min_value=1.0, max_value=3000.0),
     st.floats(min_value=1000.0, max_value=10000.0),
 )
+@NO_SHRINK
 def test_the_strength_states_keep_their_ratios(
     ev: float, pp: float, sh: float, total: float
 ) -> None:
@@ -286,6 +290,7 @@ def test_the_strength_states_keep_their_ratios(
 
 
 @given(st.integers(min_value=1900, max_value=2100))
+@NO_SHRINK
 def test_the_training_seasons_come_before_the_season(start_year: int) -> None:
     season = season_code(start_year)
 
@@ -304,6 +309,7 @@ def test_the_training_seasons_come_before_the_season(start_year: int) -> None:
         max_size=30,
     )
 )
+@NO_SHRINK
 def test_the_whole_group_spread_pools_every_residual(pairs: list[tuple[float, float]]) -> None:
     squares = {
         (Series.ALL, "F", 0): [s for s, _ in pairs],

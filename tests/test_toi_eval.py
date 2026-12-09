@@ -4,7 +4,7 @@ import math
 from statistics import NormalDist
 
 import pytest
-from hypothesis import given
+from hypothesis import Phase, given, settings
 from hypothesis import strategies as st
 from toi_support import skater_game
 
@@ -20,6 +20,8 @@ from hockey_model.backtest.toi_eval import (
 from hockey_model.player_model.toi_state import SkaterGame
 
 PLAN = Plan(score=(20242025, 20252026), primary=(20252026, 20252026))
+# No shrinking: a failing mutant must stop the run quickly (see the mutation gate).
+NO_SHRINK = settings(phases=(Phase.generate,))
 PLAYERS = tuple(range(1, 19))
 # A bootstrap interval needs at least 160 games.
 DAYS = 170
@@ -147,6 +149,7 @@ def test_no_game_after_the_last_scored_season_is_read() -> None:
     st.floats(min_value=100.0, max_value=1000.0, allow_nan=False),
     st.floats(min_value=1.0, max_value=400.0, allow_nan=False),
 )
+@NO_SHRINK
 def test_the_score_is_least_at_the_location(observed: float, mean: float, sd: float) -> None:
     at_mean = normal_log_score(mean, mean=mean, sd=sd)
 
@@ -157,6 +160,7 @@ def test_the_score_is_least_at_the_location(observed: float, mean: float, sd: fl
     st.floats(min_value=0.0, max_value=3000.0, allow_nan=False),
     st.floats(min_value=1.0, max_value=500.0, allow_nan=False),
 )
+@NO_SHRINK
 def test_the_interval_holds_the_registered_share_above_zero(mean: float, sd: float) -> None:
     low, high = central_interval(mean, sd)
 
