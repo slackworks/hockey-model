@@ -49,10 +49,9 @@ from typing import NamedTuple
 PYPROJECT = "pyproject.toml"
 MUTANTS_DIR = "mutants"
 # A changed-code run that passes this many seconds fails with an actionable message.
-# The clean suite runs under mutmut's coverage mapping, which is far slower than pytest
-# alone: 4,073 tests take 1,483 s plainly and passed 3,601 s on 2026-12-08 before this run
-# stopped inside the clean phase (#487). A module of 17 changed functions adds its mutants
-# on top; player_model.toi_state holds 222. A run of five functions took 2,857 s.
+# The clean suite runs once, serially: 3,937 tests in 1,068 s on 2026-12-08, and a first run
+# of that phase passed 3,601 s and was stopped there (#487). The mutants come on top:
+# player_model.toi_state alone holds 222, and a run of five functions took 2,857 s.
 MUTMUT_TIMEOUT_S = 10800
 MUTMUT_COMMAND = ("uv", "run", "mutmut")
 # The full output of a failed run. A push that fails names this file, and git ignores it.

@@ -267,9 +267,22 @@ def test_the_strength_states_keep_their_ratios_and_meet_the_total(
     assert set(scaled) == set(STRENGTHS)
     assert all(math.isfinite(value) and value >= 0.0 for value in scaled.values())
     assert sum(scaled.values()) == pytest.approx(total, abs=1e-6 * max(total, 1.0))
-    if total > 0 and scaled[Series.EV] and scaled[Series.SH]:
-        # A denormal total rounds the scaled values, so the ratio holds to float error.
-        assert scaled[Series.EV] / scaled[Series.SH] == pytest.approx(ev / sh, rel=1e-5)
+
+
+@given(
+    st.floats(min_value=1.0, max_value=3000.0),
+    st.floats(min_value=1.0, max_value=3000.0),
+    st.floats(min_value=1.0, max_value=3000.0),
+    st.floats(min_value=1000.0, max_value=10000.0),
+)
+def test_the_strength_states_keep_their_ratios(
+    ev: float, pp: float, sh: float, total: float
+) -> None:
+    scaled = to_total({Series.EV: ev, Series.PP: pp, Series.SH: sh}, total)
+
+    # The game is in seconds, never near a denormal, where a scaled value holds too few
+    # bits for a ratio to mean anything.
+    assert scaled[Series.EV] / scaled[Series.SH] == pytest.approx(ev / sh)
 
 
 @given(st.integers(min_value=1900, max_value=2100))
