@@ -7,19 +7,23 @@ The pre-registration is in docs/design/strength-rates.md.
 Usage: uv run python3 scripts/research/strength_rates.py --db PATH --out docs/research/NAME
 """
 
-import argparse
-import json
 import sqlite3
-import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
 from hockey_model.backtest.report_notes import MONEYPUCK_LEAK_NOTE
+from hockey_model.backtest.research_run import (
+    code_commit,
+    grid_edges,
+    open_snapshot,
+    report_args,
+    write_files,
+)
+from hockey_model.backtest.research_run import fingerprint as table_fingerprint
 from hockey_model.backtest.strength_eval import AGGREGATE_GRID, STRENGTH_GRID
 from hockey_model.backtest.strength_report import CANDIDATES, evaluate_strength
 from hockey_model.sources.moneypuck import MONEYPUCK_CREDIT
-from hockey_model.store.db import SCHEMA_VERSION
 
 # The tables that the evaluation reads, with the column that dates a row where one exists.
 TABLES = {
@@ -34,13 +38,8 @@ REPOSITORY = Path(__file__).resolve().parents[2]
 
 
 def fingerprint(conn: sqlite3.Connection) -> dict[str, dict[str, Any]]:
-    """Return the row count, and the newest time where one exists, of each table read."""
-    found = {}
-    for table, column in TABLES.items():
-        newest = f"MAX({column})" if column else "NULL"
-        count, last = conn.execute(f"SELECT COUNT(1), {newest} FROM {table}").fetchone()
-        found[table] = {"rows": count, "newest": last}
-    return found
+    """Return the fingerprint of each table that this report reads."""
+    return table_fingerprint(conn, TABLES)
 
 
 # Each of these views groups its whole table again for every read, and the evaluation reads
@@ -58,31 +57,6 @@ def snapshot_views(conn: sqlite3.Connection) -> None:
         conn.execute(f"CREATE TEMP TABLE {view} AS SELECT * FROM main.{view}")
         for number, columns in enumerate(indexes):
             conn.execute(f"CREATE INDEX temp.{view}_{number} ON {view} ({columns})")
-
-
-def code_commit(repository: Path = REPOSITORY) -> str:
-    """Return the commit of the code, with ``-dirty`` when a tracked file differs from it."""
-    command = ["git", "describe", "--always", "--abbrev=12", "--dirty", "--exclude=*"]
-    try:
-        done = subprocess.run(command, cwd=repository, capture_output=True, text=True, check=True)
-    except (OSError, subprocess.CalledProcessError) as exc:
-        reason = getattr(exc, "stderr", None) or str(exc)
-        raise RuntimeError(
-            f"read the code commit of {repository}: {reason.strip()}; run the script from a "
-            "git checkout of hockey-model"
-        ) from exc
-    return done.stdout.strip()
-
-
-def check_schema(conn: sqlite3.Connection) -> None:
-    """Raise unless the store has the schema of this code, whose views the reads trust."""
-    row = conn.execute("SELECT version FROM schema_version").fetchone()
-    found = None if row is None else row[0]
-    if found != SCHEMA_VERSION:
-        raise RuntimeError(
-            f"read the store: it has schema version {found}, and this code reads "
-            f"{SCHEMA_VERSION}; run hockey-model store upgrade"
-        )
 
 
 def _interval(entry: dict[str, Any]) -> str:
@@ -172,19 +146,22 @@ def _setting_lines(settings: dict[str, Any]) -> list[str]:
     return [*lines, ""]
 
 
+FIELDS = ("window", "k_ev", "k_st")
+GRIDS = {"strength": STRENGTH_GRID, "aggregate": AGGREGATE_GRID}
+
+
 def edge_notes(settings: dict[str, Any]) -> list[str]:
     """Return one line for each chosen value that sits at an end of its grid."""
     found = []
-    for name, grid in (("strength", STRENGTH_GRID), ("aggregate", AGGREGATE_GRID)):
-        for field in ("window", "k_ev", "k_st"):
-            values = sorted({getattr(s, field) for s in grid})
-            if name in settings and len(values) > 1:
-                chosen = settings[name][field]
-                if chosen in (values[0], values[-1]):
-                    found.append(
-                        f"- `{name}` chose `{field}` = {chosen:g}, at an end of its grid. "
-                        "A value outside the grid can score better, and this run did not try one."
-                    )
+    for name, values in GRIDS.items():
+        if name not in settings:
+            continue
+        grid = {field: [getattr(s, field) for s in values] for field in FIELDS}
+        for field, chosen in grid_edges(settings[name], grid):
+            found.append(
+                f"- `{name}` chose `{field}` = {chosen:g}, at an end of its grid. "
+                "A value outside the grid can score better, and this run did not try one."
+            )
     return found
 
 
@@ -314,12 +291,9 @@ def markdown(result: dict[str, Any]) -> str:
 
 def run(db: Path) -> dict[str, Any]:
     """Return the evaluation of the store at ``db``, read as one snapshot."""
-    conn = sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True)
+    conn = open_snapshot(db)
     try:
-        check_schema(conn)
-        # One read transaction, so the fingerprint describes the rows that the scores used.
-        conn.execute("BEGIN")
-        found = {"commit": code_commit(), "store": fingerprint(conn)}
+        found = {"commit": code_commit(REPOSITORY), "store": fingerprint(conn)}
         snapshot_views(conn)
         return {**found, **evaluate_strength(conn)}
     finally:
@@ -327,31 +301,16 @@ def run(db: Path) -> dict[str, Any]:
 
 
 def write_report(result: dict[str, Any], out: Path) -> None:
-    """Write ``<out>.json`` and ``<out>.md``. Both texts exist before either file changes."""
-    numbers = json.dumps(result, indent=2, allow_nan=False) + "\n"
-    text = markdown(result)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.parent.joinpath(f"{out.name}.json").write_text(numbers)
-    out.parent.joinpath(f"{out.name}.md").write_text(text)
+    """Write ``<out>.json`` and ``<out>.md``."""
+    write_files(result, markdown(result), out)
 
 
 def main(argv: list[str] | None = None) -> int:
     """Run the evaluation and write both files."""
-    parser = argparse.ArgumentParser(
-        description="Write the research report of the strength rates (#41)."
+    args = report_args(
+        argv, "strength report", "Write the research report of the strength rates (#41)."
     )
-    parser.add_argument("--db", type=Path, required=True, help="the store, opened read-only")
-    parser.add_argument("--out", type=Path, required=True, help="the report path, with no suffix")
-    args = parser.parse_args(argv)
-    if not args.db.is_file():
-        print(f"strength report: no store at {args.db}; give --db a store file", file=sys.stderr)
-        return 2
-    if args.out.suffix or args.out.is_dir():
-        print(
-            f"strength report: --out {args.out} has a suffix or names a folder; give a file "
-            "name with no suffix",
-            file=sys.stderr,
-        )
+    if args is None:
         return 2
     write_report(run(args.db), args.out)
     return 0

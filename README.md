@@ -53,7 +53,43 @@ A bad result raises `ProjectionError` (or `ProbabilityError` for a probability),
 The player, team, and matchup model protocols contain no production model or
 data-source choice. An embedding application supplies those adapters.
 `FixedStatModel` is available for deterministic examples and tests.
-The NHL game win model is the one model that ships (see below).
+Two models read the store: the skater ice time forecast and the NHL game win model (see below).
+
+## Skater ice time forecast
+
+`hockey_model.player_model.exposure` forecasts how long a skater plays in the next game, apart from what the skater does in that time.
+It reads a filled store (see "The store").
+
+```python
+from datetime import UTC, datetime
+from pathlib import Path
+
+from hockey_model.player_model.exposure import fit_toi_model
+from hockey_model.store.db import connect
+
+conn = connect(Path("store.db"))
+model = fit_toi_model(conn, datetime(2026, 12, 1, tzinfo=UTC))
+one = model.forecast(8478402)
+print(one.mean, one.sd, one.games)
+```
+
+- `mean` and `sd` are in seconds. `games` is the count of earlier games that the forecast read.
+- `by_strength` holds `ev` (even strength), `pp` (power play), and `sh` (short-handed), and their means sum to `mean`. It is None when the store holds no usable stints.
+- `team_forecast(roster)` takes the 15 to 19 skaters that you assume to dress for one team, and scales them to the ice time of a team. Use None for a skater whom you cannot name.
+- `expected_toi(conn, nhl_id, cutoff, roster=None)` is the same forecast for one call. It fits a model each time, which takes seconds on a full store.
+- `fit_toi_model` takes the season from the month of the cutoff. Pass `season=` for a game of a season that ran past the usual end, such as the 2019-20 games in September 2020.
+
+Limits:
+
+- Every forecast is conditional on the player dressing. The model does not say who plays.
+- A goalie, and a player that the store does not hold, raise `MissingProjectionError`.
+  The store holds a player only from a boxscore, so a player with no NHL game has no forecast. A roster caller passes `None` for that skater.
+- A fit reads the 2 training seasons before the season of the game, and raises when the store has no game for one of them.
+- The spread of `pp` and `sh` is a poor measure of the doubt about one skater: many skaters play 0 seconds, and one spread serves every role of a position group.
+- The daily report does not publish these forecasts.
+
+The evaluation is exploratory: `docs/research/2026-12-08-toi-forecast.md`.
+The method is in `docs/design/toi-forecast.md`.
 
 ## NHL game win model
 

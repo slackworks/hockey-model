@@ -65,7 +65,8 @@ Paths are in hockey-model at `7af668e`.
 | Team rates by strength | research only. The test did not support them | `docs/design/strength-rates.md:126-133` |
 | Corsi or Fenwick | no code | none |
 | Score distributions | designed, not built | `docs/design/predictive-distributions.md`, #52 |
-| Player forecasts and ice time | designed, not built. `src/hockey_model/player_model/` does not exist | `docs/design/player-forecasts.md`, `docs/design/toi-forecast.md`, #53, #55 |
+| Player forecasts | designed, not built | `docs/design/player-forecasts.md`, #53 |
+| Skater ice time | built after `7af668e`, not published | `src/hockey_model/player_model/exposure.py`, `docs/design/toi-forecast.md`, #55 |
 | Outcome capabilities and shared draws | designed, not built | `docs/design/outcome-contracts.md:9-20`, #83 |
 
 ### What the first consumers need
