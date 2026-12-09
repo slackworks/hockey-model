@@ -583,7 +583,7 @@ The workflow publishes only after the gate passes.
 Release in this order:
 
 1. Rename the `## [Unreleased]` section of `CHANGELOG.md` to `## [X.Y.Z] - YYYY-MM-DD`, and add a new `## [Unreleased]` section above it.
-2. Set `project.version` in `pyproject.toml` to `X.Y.Z`.
+2. Set `project.version` in `pyproject.toml` to `X.Y.Z`, and run `uv lock`. Every PR bumps the version (see `AGENTS.md`), so `X.Y.Z` includes the bump of this PR.
 3. Merge both changes to `main`.
 4. Run `uv run python3 scripts/check_release.py --tag vX.Y.Z` on `main`. It prints the version and says if it is a pre-release.
 5. Tag the merge commit `vX.Y.Z`, and push the tag.

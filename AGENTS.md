@@ -29,6 +29,7 @@ MUST use `uv run python3`, not bare `python3`.
 - Dependencies are pinned to a patch level (`~=`) in `pyproject.toml`. `uv.lock` is committed.
 - GitHub Actions are pinned to a commit SHA with a version comment.
 - Keep line length at 100, functions at 8 complexity or less, and functions at 5 arguments or less.
-- Issues track planned work. Use the `v0.1.0` milestone for the first release.
+- Issues track planned work. All work sits in the `Backlog` milestone. Milestones do not plan versions.
+- The project uses [semantic versioning](https://semver.org/) from 1.0.0. Every PR MUST bump `project.version` in `pyproject.toml` by the severity of its change: a breaking change bumps major, a new feature bumps minor, and a fix bumps patch. Run `uv lock` in the same change. The PR body MUST state the bump. Count the bump from the version on `main` at merge time, so bump again when another PR merges first.
 - The daily report output MUST be updated when anything new becomes available, such as a new input source, a new model, or a new feature. Regenerate the report path and its tests in the same change.
 - Data that no model feature reads joins the daily report when a feature reads it, or with the backfill report of #35 step 4. `store reconcile` returns the counts of the play-by-play and shift dataset until then.
