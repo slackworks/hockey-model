@@ -14,7 +14,7 @@ from hockey_model.sources.espn import (
     INJURIES_PARSER,
     SCOREBOARD_PARSER,
     fetch_injuries,
-    fetch_scoreboard_starters,
+    fetch_scoreboard,
 )
 from hockey_model.sources.http import HttpClient
 from hockey_model.sources.moneypuck import (
@@ -272,7 +272,9 @@ def espn_starters(run: RefreshRun) -> None:
     url = f"{ESPN_BASE}/scoreboard"
 
     def read(client: HttpClient, notes: list[str], stamp: datetime) -> int:
-        reads = [found for day in days for found in fetch_scoreboard_starters(client, day, notes)]
+        boards = [fetch_scoreboard(client, day, notes) for day in days]
+        # A side that names no goalie stores its read too, so a dropped goalie leaves a row.
+        reads = [read for board in boards for read in (*board.starters, *board.names_none)]
         return _write_starters(run, ESPN_STARTERS, reads, stamp)
 
     _read_statuses(run, ESPN_STARTERS, url, Reading(SCOREBOARD_PARSER), read)

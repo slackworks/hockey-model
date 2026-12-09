@@ -133,7 +133,11 @@ The expected goals of one side read both teams, so one team with no earlier game
 It also names `win.interval` when the fit has no coefficient uncertainty.
 A team with no earlier game also gets a `league_default` entry for `inputs.elo_logit`, because its rating is the start rating.
 A `goalie_conflict` entry also says that the newest read of a source no longer gives the goalie that the model used.
+A read that names no goalie counts as one that no longer gives it (#475).
 A note longer than 500 characters is cut.
+
+`state` stays in the entry, so a consumer reads it, and it is out of `content_sha256`.
+A game that moves from `FUT` to its pre-game state therefore adds no build (#478).
 
 Version 1 makes `win`, `expected_goals`, `inputs`, and `goalies`, so the schema requires them. A lost block therefore fails the check.
 A block that arrives later is optional in the schema, so it does not raise `schema_version`.
@@ -153,7 +157,7 @@ A new player model therefore does not change `models.win.version`, which a consu
 | `season`, `game_type` | | The NHL season, and 2 for the regular season or 3 for the playoffs. A backtest filters on them |
 | `as_of` | instant | The inputs are those known at this time. It is the build time, or the start for a late build |
 | `made_after_start` | boolean | The build ran at or after the start |
-| `content_sha256` | hex | The hash of the game entry without `content_sha256`, `as_of`, and each goalie `read_at`, with the age in a stale-source note removed, by `json_sha256` (`src/hockey_model/json_hash.py`) |
+| `content_sha256` | hex | The hash of the game entry without `content_sha256`, `as_of`, `state`, and each goalie `read_at`, with the age in a stale-source note removed, by `json_sha256` (`src/hockey_model/json_hash.py`) |
 | `win.home`, `win.away` | probability | The full game, overtime and shootout included |
 | `win.interval` | probability | Model uncertainty only, at `level` |
 | `expected_goals` | goals | The mean for each side. `basis` is `recent_form` today and `score_model` after #52 |
@@ -162,7 +166,7 @@ A new player model therefore does not change `models.win.version`, which a consu
 | `score.regulation_result` | probability | Home, draw, and away after 60 minutes |
 | `score.regulation`, `score.final` | goals | Distributions of each side, the total, and the margin (home minus away). `final` counts one goal for a shootout win, as in `docs/design/outcome-contracts.md` |
 | `goalies.home[]`, `goalies.away[]` | | Each candidate to start. An empty list has an entry in `missing` that says why |
-| `source`, `read_at` | | The source of the status, and the time of the first read of the unbroken run of reads of that source that gave this goalie and `status`. A later read of the same value does not move it, and a change and a change back starts a new run. A confirmed start keeps the time of the first confirmed read. A `model_guess` has a null `read_at`, because no source was read |
+| `source`, `read_at` | | The source of the status, and the time of the first read of the unbroken run of reads of that source that gave this goalie and `status`. A later read of the same value does not move it, and a change and a change back starts a new run. A read that names no goalie ends the run, because the store keeps it as a read (#475). A confirmed start keeps the time of the first confirmed read. A `model_guess` has a null `read_at`, because no source was read |
 | `start_probability` | probability | Null for every candidate until a start model exists. Then the values of one team sum to 1, or to less when a `no_nhl_id` candidate is left out. They are never scaled up to hide that candidate |
 | `team_win_if_starts` | probability | The win chance of his team when he starts, over the candidates of the other team |
 | `forecast.shots_against`, `saves`, `goals_against` | count | Distributions, when he starts |
@@ -171,6 +175,13 @@ A new player model therefore does not change `models.win.version`, which a consu
 | `forecast.toi`, `skaters[].toi` | seconds | Mean and standard deviation. `ev`, `pp`, and `sh` are the strength states |
 | `skaters[].dress_probability` | probability | The chance that the player plays the game |
 | `skaters[].stats` | count | One distribution for each stat, for this opponent and venue, when the player dresses |
+
+### The score day
+
+`score_day` names the newest good read of the score day before the build, or null when no read of it worked.
+A build of a day that nobody read has no game, and without this block it looks like a day with no game (#473).
+The daily report writes the same block, so one rule serves both.
+The publish step of #453 refuses an empty build unless the block is present.
 
 ### Later blocks: team context
 

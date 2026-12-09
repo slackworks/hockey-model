@@ -49,13 +49,16 @@ class _Goalies:
         codes = franchise_codes(self._team_code)
         return [p for p in self.league if p.team_code in codes]
 
-    def find(self, name: str, *, league: bool = True) -> tuple[Player | None, str, bool]:
+    def find(self, name: str | None, *, league: bool = True) -> tuple[Player | None, str, bool]:
         """Return the goalie that ``name`` means, or ``None``, the reason, and ambiguity.
 
         A goalie that was traded may not have played for the new team yet, so a name
         that matches nobody on the team is looked up in the whole league, unless
-        ``league`` is false. Two matches are never resolved by a guess.
+        ``league`` is false. Two matches are never resolved by a guess. A read that named no
+        goalie matches nobody.
         """
+        if name is None:
+            return None, "the read names no goalie", False
         if name_key(name) is None:
             return None, f"goalie name {name!r} has no first name or initial and a surname", False
         for pool in (self.team, self.league) if league else (self.team,):
@@ -94,42 +97,58 @@ def _start_from(read: StarterReadRow, player: Player) -> GoalieStart:
     return GoalieStart(player, read.status, source, read.fetched_at)
 
 
-def _first_confirmed(
-    kept: GoalieStart | None,
-    read: StarterReadRow,
-    player: Player,
-    team: str,
-    notes: list[MissingInput],
-) -> GoalieStart:
-    """Keep the first confirmed start, and note a later confirmation of another goalie."""
-    if kept is None:
-        return _start_from(read, player)
-    if player.canonical_id != kept.player.canonical_id:
-        text = (
-            f"{kept.player.full_name} was confirmed first ({kept.source.value}, "
-            f"{iso_utc(kept.read_at)}) and is used; {player.full_name} was confirmed later "
-            f"({read.source}, {iso_utc(read.fetched_at)})"
-        )
-        notes.append(MissingInput(MissingKind.GOALIE_CONFLICT, team, text))
-    return kept
+def _first_of_each(seen: list[GoalieStart]) -> list[GoalieStart]:
+    """Return the first start of each goalie, in read order.
+
+    Every refresh reads each source again. A note that takes its goalies and times from these
+    starts therefore stays the same while the sources say the same thing (#472).
+    """
+    first: dict[str, GoalieStart] = {}
+    for start in seen:
+        first.setdefault(start.player.canonical_id, start)
+    return list(first.values())
 
 
-def _newest_likely(
-    kept: GoalieStart | None,
-    read: StarterReadRow,
-    player: Player,
-    team: str,
-    conflicts: list[MissingInput],
-) -> GoalieStart:
-    """Return the start of the newest likely read, and note when it replaces another goalie."""
-    if kept is not None and player.canonical_id != kept.player.canonical_id:
-        text = (
-            f"{kept.player.full_name} was likely ({kept.source.value}, {iso_utc(kept.read_at)}); "
-            f"{player.full_name} is likely later ({read.source}, {iso_utc(read.fetched_at)}) "
-            "and is used"
+def _said(start: GoalieStart) -> str:
+    return f"({start.source}, {iso_utc(start.read_at)})"
+
+
+def _confirmed_start(seen: list[GoalieStart], team: str) -> tuple[GoalieStart, list[MissingInput]]:
+    """Use the first confirmed goalie, with one note for each other confirmed goalie."""
+    kept, *others = _first_of_each(seen)
+    notes = [
+        MissingInput(
+            MissingKind.GOALIE_CONFLICT,
+            team,
+            f"{kept.player.full_name} was confirmed first {_said(kept)} and is used; "
+            f"{other.player.full_name} was confirmed later {_said(other)}",
         )
-        conflicts.append(MissingInput(MissingKind.GOALIE_CONFLICT, team, text))
-    return _start_from(read, player)
+        for other in others
+    ]
+    return kept, notes
+
+
+def _likely_start(seen: list[GoalieStart], team: str) -> tuple[GoalieStart, list[MissingInput]]:
+    """Use the goalie of the newest likely read, with one note for each other likely goalie."""
+    newest = seen[-1]
+    used = next(
+        start
+        for start in _first_of_each(seen)
+        if start.player.canonical_id == newest.player.canonical_id
+    )
+    notes = [
+        MissingInput(
+            MissingKind.GOALIE_CONFLICT,
+            team,
+            f"{other.player.full_name} was likely {_said(other)}; "
+            f"{used.player.full_name} is likely {_said(used)} and is used",
+        )
+        for other in _first_of_each(seen)
+        if other is not used
+    ]
+    unconfirmed = f"{used.player.full_name} is likely, not confirmed"
+    notes.append(MissingInput(MissingKind.GOALIE_UNCONFIRMED, team, unconfirmed))
+    return newest, notes
 
 
 def _from_reads(
@@ -138,29 +157,27 @@ def _from_reads(
     """Pick the earliest confirmed read, else the newest likely read.
 
     A conflict between likely reads shows only when no read is confirmed, because a confirmed
-    read decides the start.
+    read decides the start. A read that names no goalie names no starter, so it is skipped.
     """
-    notes: list[MissingInput] = []
-    conflicts: list[MissingInput] = []
-    confirmed: GoalieStart | None = None
-    likely: GoalieStart | None = None
+    # A dict keeps one note for each unmatched name, in the order that the names arrived.
+    unmatched: dict[MissingInput, None] = {}
+    confirmed: list[GoalieStart] = []
+    likely: list[GoalieStart] = []
     for read in reads:
-        if read.status is StarterStatus.UNKNOWN:
+        if read.goalie_name is None or read.status is StarterStatus.UNKNOWN:
             continue
         player, why, _ = goalies.find(read.goalie_name)
         if player is None:
-            notes.append(_unknown(team, why))
+            unmatched[_unknown(team, why)] = None
         elif read.status is StarterStatus.CONFIRMED:
-            confirmed = _first_confirmed(confirmed, read, player, team, notes)
-        elif read.status is StarterStatus.LIKELY:
-            likely = _newest_likely(likely, read, player, team, conflicts)
-    if confirmed is not None:
-        return confirmed, notes
-    notes.extend(conflicts)
-    if likely is not None:
-        note = f"{likely.player.full_name} is likely, not confirmed"
-        notes.append(MissingInput(MissingKind.GOALIE_UNCONFIRMED, team, note))
-    return likely, notes
+            confirmed.append(_start_from(read, player))
+        else:
+            likely.append(_start_from(read, player))
+    if not confirmed and not likely:
+        return None, list(unmatched)
+    pick, seen = (_confirmed_start, confirmed) if confirmed else (_likely_start, likely)
+    start, notes = pick(seen, team)
+    return start, [*unmatched, *notes]
 
 
 def reported_since(
@@ -204,6 +221,11 @@ def withdrawn_note(
     if not mine:
         return None
     newest = mine[-1]
+    if newest.goalie_name is None:
+        return (
+            f"{start.player.full_name} is used as {start.status.value}, and the newest read of "
+            f"{start.source.value} names no goalie"
+        )
     player, _, _ = _Goalies(catalog, team).find(newest.goalie_name)
     same = player is not None and player.canonical_id == start.player.canonical_id
     if same and newest.status is start.status:
@@ -269,8 +291,12 @@ def _guess(
     ranked = sorted(here, key=lambda nhl_id: (-counts[nhl_id], -order[nhl_id]))
     notes = [*notes, *member_notes]
     if not ranked:
-        if counts:
-            notes.append(_unknown(team, "every goalie with a recent start is out or has left"))
+        why = (
+            "every goalie with a recent start is out or has left"
+            if counts
+            else "the store has no goalie start for the team"
+        )
+        notes.append(_unknown(team, why))
         return None, notes
     player = goalies.catalog.resolve(ranked[0])
     return GoalieStart(player, StarterStatus.UNKNOWN, StarterSource.MODEL_GUESS, as_of), notes
@@ -333,15 +359,20 @@ def resolve_goalie(
             return started, (MissingInput(MissingKind.LATE_RUN, team, note),)
     goalies = _Goalies(catalog, team)
     notes: list[MissingInput] = []
+    reads: list[StarterReadRow] = []
     if use_reads:
-        chosen, notes = _from_reads(
-            starter_reads_before(conn, game.game_id, team, as_of), goalies, team
-        )
+        reads = starter_reads_before(conn, game.game_id, team, as_of)
+        chosen, notes = _from_reads(reads, goalies, team)
         if chosen is not None:
             return chosen, tuple(notes)
-    guessed, injury_notes = _guess(conn, goalies, team, as_of)
-    notes = [*notes, *injury_notes]
-    why = "no source names the starter; the goalie with the most recent starts is used"
+    guessed, guess_notes = _guess(conn, goalies, team, as_of)
+    notes = [*notes, *guess_notes]
     if guessed is None:
-        why = "no source names the starter, and the store has no goalie start for the team"
+        return None, tuple(notes)
+    why = "no source names the starter; the goalie with the most recent starts is used"
+    if any(read.goalie_name is not None for read in reads):
+        why = (
+            "no source names a starter that this code can use; "
+            "the goalie with the most recent starts is used"
+        )
     return guessed, (*notes, _unknown(team, why))

@@ -8,9 +8,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from hockey_model.report_fields import NO_GAMES_LINE, NO_SCORE_DAY_LINE
 from hockey_model.report_schema import check_report, read_json_object
-
-NO_GAMES = "No games start on this day."
 
 
 def _percent(value: float) -> str:
@@ -48,7 +47,9 @@ def release_summary(report: Mapping[str, Any]) -> list[str]:
     """
     games = report["games"]
     if not games:
-        return [NO_GAMES]
+        # An older report holds no block, and only an explicit null says that the day was unread.
+        unread = "score_day" in report and report["score_day"] is None
+        return [NO_SCORE_DAY_LINE if unread else NO_GAMES_LINE]
     model = report.get("model")
     features = None if model is None else list(model["features"])
     header = (

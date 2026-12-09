@@ -34,9 +34,17 @@
     "credits": {"type": "array", "items": {"type": "string"}},
     "limitations": {"type": "array", "items": {"type": "string"}},
     "training_gaps": {"type": "array", "items": {"type": "string"}},
+    "score_day": {"$ref": "#/$defs/score_day"},
     "games": {"type": "array", "items": {"$ref": "#/$defs/game"}}
   },
   "$defs": {
+    "score_day": {
+      "type": ["object", "null"],
+      "description": "The newest good read of the score day before this build, or null when none worked. docs/design/model-report.md says why the reports carry it.",
+      "additionalProperties": false,
+      "required": ["read_at"],
+      "properties": {"read_at": {"$ref": "#/$defs/instant"}}
+    },
     "date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "format": "date"},
     "instant": {
       "type": "string",

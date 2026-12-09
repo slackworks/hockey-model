@@ -11,6 +11,7 @@ from hypothesis import strategies as st
 from report_script_support import report_game, valid_report
 
 from hockey_model.cli import main
+from hockey_model.report_fields import NO_GAMES_LINE, NO_SCORE_DAY_LINE
 from hockey_model.report_summary import release_summary
 
 
@@ -19,6 +20,18 @@ def _report(*games: dict[str, Any], features: list[str] | None = None) -> dict[s
     if features is not None:
         report["model"] = {"features": features, "fit_sha256": "b" * 64, "code_sha": None}
     return report
+
+
+def test_a_day_that_was_never_read_says_so() -> None:
+    report = _report()
+    report["score_day"] = None
+    assert release_summary(report) == [NO_SCORE_DAY_LINE]
+
+
+def test_a_report_from_before_the_block_keeps_the_plain_line() -> None:
+    report = _report()
+    assert "score_day" not in report
+    assert release_summary(report) == [NO_GAMES_LINE]
 
 
 def test_the_summary_names_the_favorite_with_a_whole_percent_and_its_range() -> None:

@@ -63,9 +63,9 @@ def test_a_refresh_names_the_parser_of_every_source_it_reads(conn: sqlite3.Conne
         for (source,) in conn.execute("SELECT DISTINCT source FROM observations")
     }
     assert recorded == {
-        "daily_faceoff": {"daily_faceoff:2"},
+        "daily_faceoff": {"daily_faceoff:3"},
         "espn_injuries": {"espn_injuries:2"},
-        "espn_starters": {"espn_scoreboard:2"},
+        "espn_starters": {"espn_scoreboard:3"},
         "moneypuck": {"moneypuck_team:1", "moneypuck_goalie:1"},
         "nhl_boxscores": {BOXSCORE_PARSER},
         "nhl_scores": {"nhl_score:2"},

@@ -26,8 +26,11 @@ from hockey_model.json_hash import json_sha256
 from hockey_model.model_version import model_version
 from hockey_model.models import GameModel
 from hockey_model.report_fields import (
+    NO_GAMES_LINE,
+    NO_SCORE_DAY_LINE,
     degraded_json,
     missing_json,
+    score_day_json,
     skipped_reason,
     training_json,
     without_age,
@@ -36,7 +39,7 @@ from hockey_model.report_interval import away_interval, interval_json, interval_
 from hockey_model.report_schema import SCHEMA_VERSION, check_report
 from hockey_model.sources.nhl import GameRow
 from hockey_model.store.fits import FitArtifact
-from hockey_model.store.reads import games_on_day
+from hockey_model.store.reads import games_on_day, score_day_read_at
 from hockey_model.store.staleness import OLD_GAP_MEASURED_SHIFT_PP, training_gaps
 from hockey_model.store.timestamps import iso_utc
 from hockey_model.utc import require_utc
@@ -77,6 +80,8 @@ class DailyReport:
     model: ModelIdentity | None = None
     # Source gaps in older training days. They change no prediction, so they sit in the footer.
     footer_gaps: tuple[str, ...] = ()
+    # The newest good read of the score day before ``generated_at``, or None when none worked.
+    score_day: datetime | None = None
 
 
 def _provenance_summary(provenance: Mapping[str, Any]) -> dict[str, Any]:
@@ -146,7 +151,10 @@ def build_report(
     require_utc(now, "daily report now")
     lines = tuple(_predict_line(row, model, now, level) for row in games_on_day(conn, day))
     gaps = tuple(training_gaps(conn, now))
-    return DailyReport(day, now.astimezone(UTC), level, lines, footer_gaps=gaps)
+    score_day = score_day_read_at(conn, day, now)
+    return DailyReport(
+        day, now.astimezone(UTC), level, lines, footer_gaps=gaps, score_day=score_day
+    )
 
 
 def _credits(report: DailyReport) -> list[str]:
@@ -206,7 +214,8 @@ def inputs_sha256(report: DailyReport) -> str:
     ``training``. It leaves out ``generated_at``, the fit artifact and its provenance, the
     fixed ``limitations``, and the age in a stale-source note. A source
     read that changes no covered value, such as a fresh read of the same starter, does not
-    change the hash.
+    change the hash. A day with no game covers whether a good score-day read happened, and not
+    its time, so the report publishes again when a failed read works.
     """
     values = {
         "schema_version": SCHEMA_VERSION,
@@ -217,6 +226,10 @@ def inputs_sha256(report: DailyReport) -> str:
         "model": _fingerprint_model(report.model),
         "training_gaps": list(report.footer_gaps),
     }
+    if not report.lines:
+        # The Markdown says which of two reasons gave the day no game, so the reason is a covered
+        # value. Only the presence of a good read counts: the time moves on every refresh (#473).
+        values["score_day_read"] = report.score_day is not None
     return json_sha256(values)
 
 
@@ -227,6 +240,7 @@ def report_json(report: DailyReport) -> dict[str, Any]:
         "date": report.day.isoformat(),
         "generated_at": iso_utc(report.generated_at),
         "inputs_sha256": inputs_sha256(report),
+        "score_day": score_day_json(report.score_day),
         "level": report.level,
         "games": [_line_json(line) for line in report.lines],
         "credits": _credits(report),
@@ -302,6 +316,11 @@ def _model_line(model: ModelIdentity, features: str) -> str:
     return f"Model: {features}; fit {model.fit_sha256[:12]}; code {code[:12]}; {saved}."
 
 
+def _no_games_line(score_day: datetime | None) -> str:
+    """Return the line of a day with no game, which says why the store holds none."""
+    return NO_SCORE_DAY_LINE if score_day is None else NO_GAMES_LINE
+
+
 def report_markdown(report: DailyReport) -> str:
     """Return the Markdown copy of the report, one table row per game."""
     out = [
@@ -311,7 +330,7 @@ def report_markdown(report: DailyReport) -> str:
         "",
     ]
     if not report.lines:
-        out.append("No games start on this day.")
+        out.append(_no_games_line(report.score_day))
     else:
         out.append("| Game | Start (UTC) | State | Home win | Away win | Notes |")
         out.append("| --- | --- | --- | --- | --- | --- |")

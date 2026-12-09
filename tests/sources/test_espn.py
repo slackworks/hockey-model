@@ -11,9 +11,9 @@ from hockey_model.sources.espn import (
     KNOWN_INJURY_STATUSES,
     OUT_STATUSES,
     fetch_injuries,
-    fetch_scoreboard_starters,
+    fetch_scoreboard,
     parse_injuries,
-    parse_scoreboard_starters,
+    parse_scoreboard,
 )
 from hockey_model.sources.http import HttpClient
 from hockey_model.sources.shape_errors import SourceParseError, SourceShapeError
@@ -26,8 +26,13 @@ def load(name: str) -> dict:
     return json.loads((FIXTURES / name).read_text())
 
 
+def starters(payload: object, notes: list[str] | None = None) -> list:
+    """Return the probable starters of a scoreboard, and leave out its sides that name none."""
+    return parse_scoreboard(payload, notes).starters
+
+
 def reads_by_team(payload: dict) -> dict:
-    return {r.team: r for r in parse_scoreboard_starters(payload)}
+    return {r.team: r for r in starters(payload)}
 
 
 def test_scoreboard_maps_confirmed_and_expected() -> None:
@@ -51,7 +56,7 @@ def test_scoreboard_reads_start_time() -> None:
 
 
 def test_scoreboard_reads_both_sides_of_every_game() -> None:
-    assert len(parse_scoreboard_starters(load(SCOREBOARD))) == 22
+    assert len(starters(load(SCOREBOARD))) == 22
 
 
 def test_scoreboard_skips_a_started_game() -> None:
@@ -59,21 +64,44 @@ def test_scoreboard_skips_a_started_game() -> None:
     payload["events"][0]["status"]["type"]["state"] = "in"
     teams = set(reads_by_team(payload))
     assert "TOR" not in teams
-    assert len(parse_scoreboard_starters(payload)) == 20
+    assert len(starters(payload)) == 20
 
 
 def test_scoreboard_game_without_probables_gives_no_read() -> None:
     payload = load(SCOREBOARD)
     for competitor in payload["events"][0]["competitions"][0]["competitors"]:
         del competitor["probables"]
-    assert len(parse_scoreboard_starters(payload)) == 20
+    assert len(starters(payload)) == 20
+
+
+def test_scoreboard_names_the_sides_that_name_no_goalie() -> None:
+    payload = load(SCOREBOARD)
+    for competitor in payload["events"][0]["competitions"][0]["competitors"]:
+        del competitor["probables"]
+    found = parse_scoreboard(payload)
+    assert len(found.starters) == 20
+    assert sorted(read.team for read in found.names_none) == ["TOR", "UTA"]
+    assert all(read.goalie_name is None for read in found.names_none)
+
+
+def test_scoreboard_names_a_missing_probables_key() -> None:
+    payload = load(SCOREBOARD)
+    for competitor in payload["events"][0]["competitions"][0]["competitors"]:
+        del competitor["probables"]
+    notes: list[str] = []
+    parse_scoreboard(payload, notes)
+    # The read still stores that both sides named no goalie, and the note says why it may be
+    # wrong: ESPN may have moved the key for this event only.
+    assert len(notes) == 1
+    assert "no 'probables' key for" in notes[0]
+    assert "TOR, UTA" in notes[0]
 
 
 def test_scoreboard_ignores_other_probables() -> None:
     payload = load(SCOREBOARD)
     competitor = payload["events"][0]["competitions"][0]["competitors"][0]
     competitor["probables"][0]["name"] = "probablePitcher"
-    assert len(parse_scoreboard_starters(payload)) == 21
+    assert len(starters(payload)) == 21
 
 
 def test_scoreboard_reads_unknown_status_with_a_note() -> None:
@@ -81,7 +109,7 @@ def test_scoreboard_reads_unknown_status_with_a_note() -> None:
     competitor = payload["events"][0]["competitions"][0]["competitors"][0]
     competitor["probables"][0]["status"]["name"] = "Scratched"
     notes: list[str] = []
-    reads = parse_scoreboard_starters(payload, notes)
+    reads = starters(payload, notes)
     # One unnamed status must not drop the other 21 starters on the page (#325).
     assert len(reads) == 22
     # The read is kept and stored as unknown, and the label is named in a note.
@@ -89,6 +117,7 @@ def test_scoreboard_reads_unknown_status_with_a_note() -> None:
     assert len(unknown) == 1
     assert len(notes) == 1
     assert "Scratched" in notes[0]
+    assert unknown[0].goalie_name is not None
     assert unknown[0].goalie_name in notes[0]
 
 
@@ -97,20 +126,20 @@ def test_scoreboard_rejects_missing_athlete() -> None:
     competitor = payload["events"][0]["competitions"][0]["competitors"][0]
     del competitor["probables"][0]["athlete"]
     with pytest.raises(SourceParseError, match="athlete"):
-        parse_scoreboard_starters(payload)
+        starters(payload)
 
 
 def test_scoreboard_rejects_unknown_team() -> None:
     payload = load(SCOREBOARD)
     payload["events"][0]["competitions"][0]["competitors"][0]["team"]["abbreviation"] = "ZZZ"
     with pytest.raises(SourceShapeError, match="ZZZ"):
-        parse_scoreboard_starters(payload)
+        starters(payload)
 
 
 @pytest.mark.parametrize("payload", [[], {}, {"events": {}}, {"events": [1]}])
 def test_scoreboard_rejects_wrong_top_shape(payload: object) -> None:
     with pytest.raises(SourceParseError):
-        parse_scoreboard_starters(payload)
+        starters(payload)
 
 
 def test_injuries_read_team_player_status_and_return_date() -> None:
@@ -209,7 +238,7 @@ class FakeClient(HttpClient):
 def test_fetch_scoreboard_uses_dated_url() -> None:
     url = "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard?dates=20261103"
     client = FakeClient({url: (FIXTURES / SCOREBOARD).read_bytes()})
-    assert len(fetch_scoreboard_starters(client, date(2026, 11, 3))) == 22
+    assert len(fetch_scoreboard(client, date(2026, 11, 3)).starters) == 22
     assert client.urls == [url]
 
 
@@ -230,14 +259,14 @@ def test_scoreboard_rejects_a_probable_with_no_name() -> None:
     competitor = payload["events"][0]["competitions"][0]["competitors"][0]
     del competitor["probables"][0]["name"]
     with pytest.raises(SourceParseError, match="'name'"):
-        parse_scoreboard_starters(payload)
+        starters(payload)
 
 
 def test_scoreboard_rejects_an_event_with_no_competitions() -> None:
     payload = load(SCOREBOARD)
     payload["events"][0]["competitions"] = []
     with pytest.raises(SourceParseError, match="empty 'competitions'"):
-        parse_scoreboard_starters(payload)
+        starters(payload)
 
 
 @pytest.mark.parametrize("value", [20261103, 1.5, True, ["2026-11-03"]])
@@ -252,7 +281,7 @@ def test_scoreboard_game_with_an_empty_probables_list_gives_no_read() -> None:
     payload = load(SCOREBOARD)
     for competitor in payload["events"][0]["competitions"][0]["competitors"]:
         competitor["probables"] = []
-    assert len(parse_scoreboard_starters(payload)) == 20
+    assert len(starters(payload)) == 20
 
 
 @pytest.mark.parametrize("value", [None, "none", {}, 3])
@@ -260,7 +289,7 @@ def test_scoreboard_probables_that_are_not_a_list_raise(value: object) -> None:
     payload = load(SCOREBOARD)
     payload["events"][0]["competitions"][0]["competitors"][0]["probables"] = value
     with pytest.raises(SourceParseError, match="probables must be a list"):
-        parse_scoreboard_starters(payload)
+        starters(payload)
 
 
 def test_scoreboard_with_no_probables_key_anywhere_raises() -> None:
@@ -269,7 +298,7 @@ def test_scoreboard_with_no_probables_key_anywhere_raises() -> None:
         for competitor in event["competitions"][0]["competitors"]:
             competitor.pop("probables", None)
     with pytest.raises(SourceParseError, match="probables"):
-        parse_scoreboard_starters(payload)
+        starters(payload)
 
 
 def test_scoreboard_with_only_started_games_gives_no_read() -> None:
@@ -278,4 +307,4 @@ def test_scoreboard_with_only_started_games_gives_no_read() -> None:
         event["status"]["type"]["state"] = "in"
         for competitor in event["competitions"][0]["competitors"]:
             competitor.pop("probables", None)
-    assert parse_scoreboard_starters(payload) == []
+    assert starters(payload) == []

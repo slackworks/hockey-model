@@ -17,7 +17,7 @@ SOURCE = "daily_faceoff"
 STARTERS_URL = "https://www.dailyfaceoff.com/starting-goalies"
 # The parser name that an archived payload records. Change the version when a parser change can
 # change a parsed row. The parser took version 2 with the unnamed-status handling (#325).
-PARSER = "daily_faceoff:2"
+PARSER = "daily_faceoff:3"
 _NEXT_DATA = re.compile(r'<script[^>]*id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.DOTALL)
 # A goalie that the page names without a strength is the page's projection only.
 _STATUS_MAP = {
@@ -40,27 +40,25 @@ def _page_games(html: str) -> list[object]:
     return as_list(SOURCE, field(SOURCE, page, "data", "pageProps"), "pageProps data")
 
 
-def _side_read(
-    game: Mapping[str, object], side: str, where: str, notes: list[str]
-) -> StarterRead | None:
+def _side_read(game: Mapping[str, object], side: str, where: str, notes: list[str]) -> StarterRead:
     """Return the read of one side, and a note when its status is one that this code does not name.
 
     A status that this code does not name becomes ``UNKNOWN`` and adds a note, so one new label
     never fails the whole page read (#325). The read is kept and stored, and the model skips it,
     because an unnamed label is not a confidence that this code can act on.
+
+    A null name is a read that worked and named no goalie. It keeps the null name, so the model
+    can tell a page that dropped the goalie apart from a page that nobody read (#475). A page
+    that names no goalie gives no confidence, so such a read is ``UNKNOWN`` whatever the label.
     """
     name = field(SOURCE, game, f"{side}GoalieName", where)
     label = field(SOURCE, game, f"{side}NewsStrengthName", where)
-    if name is None:
-        return None
-    if not isinstance(name, str) or not name:
+    if name is not None and (not isinstance(name, str) or not name):
         raise SourceParseError(SOURCE, f"{where} {side}GoalieName must be a string, got {name!r}")
     status = _STATUS_MAP.get(label) if label is None or isinstance(label, str) else None
     if status is None:
-        notes.append(
-            f"{SOURCE} starters: {name} ({where}) has status {label!r}, which is not named"
-        )
-        status = StarterStatus.UNKNOWN
+        who = name if isinstance(name, str) else f"the {side} goalie"
+        notes.append(f"{SOURCE} starters: {who} ({where}) has status {label!r}, which is not named")
     abbrev = field(SOURCE, game, f"{side}TeamAbbreviation", where)
     if not isinstance(abbrev, str):
         raise SourceParseError(SOURCE, f"{where} {side}TeamAbbreviation must be a string")
@@ -68,13 +66,15 @@ def _side_read(
         utc_field(SOURCE, game, "dateGmt", where),
         from_daily_faceoff(abbrev),
         name,
-        status,
+        StarterStatus.UNKNOWN if name is None or status is None else status,
         StarterSource.DAILY_FACEOFF,
     )
 
 
 def parse_starters(html: str, notes: list[str] | None = None) -> list[StarterRead]:
-    """Return the starting goalie reads of the page. A side with no goalie name is skipped.
+    """Return the starting goalie reads of the page, one for each side of each game.
+
+    A side that names no goalie gives a read with a null name.
 
     ``notes`` collects one line for each status that this code does not name, so the caller
     can report it. A status never stops the read (#325).
@@ -85,9 +85,7 @@ def parse_starters(html: str, notes: list[str] | None = None) -> list[StarterRea
         game = as_mapping(SOURCE, raw, "a page game")
         where = f"game at {game.get('dateGmt', '?')}"
         for side in _SIDES:
-            read = _side_read(game, side, where, found)
-            if read is not None:
-                reads.append(read)
+            reads.append(_side_read(game, side, where, found))
     if notes is not None:
         # The read succeeded, so a note never hides a failure. It only names an unknown status.
         notes.extend(found)

@@ -37,13 +37,14 @@ from hockey_model.json_schema import packaged_schema, validate_json
 from hockey_model.report_fields import (
     degraded_json,
     missing_json,
+    score_day_json,
     skipped_reason,
     training_json,
     without_age,
 )
 from hockey_model.report_interval import interval_json
 from hockey_model.sources.nhl import GameRow
-from hockey_model.store.reads import games_on_day, player_catalog
+from hockey_model.store.reads import games_on_day, player_catalog, score_day_read_at
 from hockey_model.store.staleness import training_gaps
 from hockey_model.store.timestamps import iso_utc
 from hockey_model.utc import require_utc
@@ -193,9 +194,11 @@ def game_content_sha256(entry: Mapping[str, Any]) -> str:
     """Return the ``content_sha256`` of a game entry: its hash without the times of a build.
 
     It leaves out ``content_sha256``, ``as_of``, each goalie ``read_at``, and the age in a
-    stale-source note, so two builds with the same numbers give the same hash.
+    stale-source note, so two builds with the same numbers give the same hash. It also leaves
+    out ``state``, which is the state of the schedule and not a number of the forecast, so a
+    game that moves from ``FUT`` to its pre-game state adds no build (#478).
     """
-    hashed = {key: value for key, value in entry.items() if key != "as_of"}
+    hashed = {key: value for key, value in entry.items() if key not in ("as_of", "state")}
     hashed["missing"] = without_age(entry["missing"])
     if entry["goalies"] is not None:
         hashed["goalies"] = {
@@ -261,6 +264,7 @@ def build_model_report(
         "credits": sorted(credits),
         "limitations": [MONEYPUCK_LEAK_NOTE],
         "training_gaps": list(training_gaps(conn, now)),
+        "score_day": score_day_json(score_day_read_at(conn, day, now)),
         "games": games,
     }
 

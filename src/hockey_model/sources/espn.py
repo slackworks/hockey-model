@@ -7,6 +7,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
+from typing import NamedTuple
 
 from hockey_model.game import StarterSource, StarterStatus
 from hockey_model.sources.http import HttpClient
@@ -28,7 +29,7 @@ EVENT_ID = re.compile(r"[0-9]{1,12}")
 ESPN_BASE = "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl"
 # The parser name that an archived payload records. Change the version when a parser change can
 # change a parsed row. Both parsers took version 2 with the unnamed-status handling (#325).
-SCOREBOARD_PARSER = "espn_scoreboard:2"
+SCOREBOARD_PARSER = "espn_scoreboard:3"
 INJURIES_PARSER = "espn_injuries:2"
 PROBABLE_GOALIE = "probableStartingGoalie"
 # ESPN writes the morning status as "Expected" and the confirmed status as "Confirmed".
@@ -87,41 +88,59 @@ def _starter(
     return name, StarterStatus.UNKNOWN
 
 
+class ScoreboardGoalies(NamedTuple):
+    """The probable starters of a scoreboard, and the sides that name no goalie.
+
+    A side in ``names_none`` is a good read that names no goalie. The store keeps it, so the
+    model can tell a source that dropped its goalie apart from a source that nobody read (#475).
+    """
+
+    starters: list[StarterRead]
+    names_none: list[StarterRead]
+
+
 def _event_reads(
     event: Mapping[str, object], notes: list[str]
-) -> tuple[list[StarterRead], int, int]:
-    """Return the reads of one event, its pregame competitors, and those with no ``probables``."""
+) -> tuple[list[StarterRead], list[StarterRead], list[str]]:
+    """Return the reads of one event, its sides that name none, and its keyless teams."""
     where = f"event {event.get('id', '?')}"
     status = as_mapping(SOURCE, field(SOURCE, event, "status", where), f"{where} status")
     kind = as_mapping(SOURCE, field(SOURCE, status, "type", where), f"{where} status type")
     # ESPN overwrites the morning status once the game starts, so only a pregame read counts.
     if str_field(SOURCE, kind, "state", f"{where} status type") != "pre":
-        return [], 0, 0
+        return [], [], []
     start = utc_field(SOURCE, event, "date", where)
     competitions = as_list(SOURCE, field(SOURCE, event, "competitions", where), f"{where} games")
     if not competitions:
         raise SourceParseError(SOURCE, f"{where} has an empty 'competitions' list")
     competition = as_mapping(SOURCE, competitions[0], f"{where} game")
     reads: list[StarterRead] = []
+    names_none: list[StarterRead] = []
     competitors = as_list(SOURCE, field(SOURCE, competition, "competitors", where), where)
-    keyless = 0
+    keyless: list[str] = []
     for raw in competitors:
         competitor = as_mapping(SOURCE, raw, f"{where} competitor")
         team = _team_code(competitor, where)
         # A missing key on one competitor reads as no goalie (#70). A key that is present must be
-        # a list. parse_scoreboard_starters refuses a page where no competitor has the key.
-        keyless += "probables" not in competitor
+        # a list. parse_scoreboard refuses a page where no competitor has the key.
+        if "probables" not in competitor:
+            keyless.append(team)
+        named = False
         for item in as_list(SOURCE, competitor.get("probables", []), f"{where} {team} probables"):
             probable = as_mapping(SOURCE, item, f"{where} {team} probable")
             if field(SOURCE, probable, "name", f"{where} {team} probable") != PROBABLE_GOALIE:
                 continue
             name, goalie_status = _starter(probable, f"{where} {team}", notes)
             reads.append(StarterRead(start, team, name, goalie_status, StarterSource.ESPN))
-    return reads, len(competitors), keyless
+            named = True
+        if not named:
+            none = StarterRead(start, team, None, StarterStatus.UNKNOWN, StarterSource.ESPN)
+            names_none.append(none)
+    return reads, names_none, keyless
 
 
-def parse_scoreboard_starters(payload: object, notes: list[str] | None = None) -> list[StarterRead]:
-    """Return the probable starting goalies of the games that have not started.
+def parse_scoreboard(payload: object, notes: list[str] | None = None) -> ScoreboardGoalies:
+    """Return the probable starters of the scoreboard, and the sides that name no goalie.
 
     ``notes`` collects one line for each status that this code does not name, so the caller
     can report it. A status never stops the read (#325).
@@ -131,26 +150,34 @@ def parse_scoreboard_starters(payload: object, notes: list[str] | None = None) -
     """
     top = as_mapping(SOURCE, payload, "the scoreboard")
     events = as_list(SOURCE, field(SOURCE, top, "events", "the scoreboard"), "scoreboard events")
-    reads: list[StarterRead] = []
+    starters: list[StarterRead] = []
+    names_none: list[StarterRead] = []
     found: list[str] = []
-    competitors = keyless = 0
+    keyless: list[str] = []
     for raw in events:
-        event_reads, event_competitors, event_keyless = _event_reads(
+        event_reads, event_none, event_keyless = _event_reads(
             as_mapping(SOURCE, raw, "a scoreboard event"), found
         )
-        reads += event_reads
-        competitors += event_competitors
+        starters += event_reads
+        names_none += event_none
         keyless += event_keyless
-    if competitors and keyless == competitors:
+    if keyless and len(keyless) == len(starters) + len(names_none):
         raise SourceParseError(
             SOURCE,
-            f"none of the {competitors} pregame competitors on the scoreboard has a 'probables' "
-            "key; ESPN may have moved the goalie list, so update espn.py",
+            f"none of the {len(keyless)} pregame competitors on the scoreboard has a "
+            "'probables' key; ESPN may have moved the goalie list, so update espn.py",
+        )
+    if keyless:
+        # The side still stores a read that names no goalie. The note says that the key is
+        # absent, because ESPN may have moved the list for one event only.
+        found.append(
+            f"{SOURCE} starters: no 'probables' key for {', '.join(keyless)}; "
+            "the goalie list may have moved"
         )
     if notes is not None:
         # The read succeeded, so a note never hides a failure. It only names an unknown status.
         notes.extend(found)
-    return reads
+    return ScoreboardGoalies(starters, names_none)
 
 
 def _return_date(entry: Mapping[str, object], where: str) -> date | None:
@@ -208,16 +235,16 @@ def parse_injuries(payload: object, notes: list[str] | None = None) -> list[Inju
     return reads
 
 
-def fetch_scoreboard_starters(
+def fetch_scoreboard(
     client: HttpClient, day: date, notes: list[str] | None = None
-) -> list[StarterRead]:
-    """Fetch the ESPN scoreboard for one day and return its probable starting goalies.
+) -> ScoreboardGoalies:
+    """Fetch the ESPN scoreboard for one day, with its starters and its sides that name none.
 
     ``notes`` collects one line for each status that this code does not name, so the caller
     can report it. A status never stops the read (#325).
     """
     url = f"{ESPN_BASE}/scoreboard?dates={day:%Y%m%d}"
-    return parse_scoreboard_starters(get_json(client, SOURCE, url), notes)
+    return parse_scoreboard(get_json(client, SOURCE, url), notes)
 
 
 def fetch_injuries(client: HttpClient, notes: list[str] | None = None) -> list[InjuryRead]:

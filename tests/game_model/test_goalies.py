@@ -17,6 +17,7 @@ from hockey_model.game import (
 )
 from hockey_model.game_model import goalies
 from hockey_model.game_model.goalies import STARTER_WINDOW, resolve_goalie
+from hockey_model.identity import Catalog
 from hockey_model.store.reads import StarterReadRow
 from hockey_model.types import Player, Slot
 
@@ -134,7 +135,7 @@ def test_resolve_likely_reports_unconfirmed(season: sqlite3.Connection) -> None:
     assert start.status is StarterStatus.LIKELY
     assert kinds(missing) == [MissingKind.GOALIE_CONFLICT, MissingKind.GOALIE_UNCONFIRMED]
     assert "J. Woll was likely (espn, 2026-01-19T12:00" in missing[0].note
-    assert "C. Ingram is likely later (daily_faceoff, 2026-01-19T13:00" in missing[0].note
+    assert "C. Ingram is likely (daily_faceoff, 2026-01-19T13:00" in missing[0].note
 
 
 def test_two_likely_reads_of_the_same_goalie_are_not_a_conflict(season: sqlite3.Connection) -> None:
@@ -208,6 +209,16 @@ def test_resolve_guess_counts_only_the_window(store: sqlite3.Connection) -> None
     assert names(start) == "J. Woll"
 
 
+def test_a_guess_with_every_goalie_out_says_why_once(season: sqlite3.Connection) -> None:
+    for name in ("Connor Ingram", "Joseph Woll"):
+        add_injury(season, "TOR", name, "Injured Reserve", "2026-01-19T10:00")
+    start, missing = resolve_goalie(season, game(), "TOR", AS_OF, use_reads=True)
+    assert start is None
+    assert kinds(missing) == [MissingKind.GOALIE_UNKNOWN]
+    assert "out or has left" in missing[0].note
+    assert "no goalie start" not in missing[0].note
+
+
 def test_resolve_unknown_name_reports_name(season: sqlite3.Connection) -> None:
     add_starter_read(
         season, 100, "TOR", "espn", "Nobody Here", "confirmed", fetched_at="2026-01-19T14:00"
@@ -216,6 +227,24 @@ def test_resolve_unknown_name_reports_name(season: sqlite3.Connection) -> None:
     assert names(start) == "C. Ingram"
     assert kinds(missing) == [MissingKind.GOALIE_UNKNOWN, MissingKind.GOALIE_UNKNOWN]
     assert "Nobody Here" in missing[0].note
+
+
+def test_a_read_with_no_goalie_name_adds_no_note(season: sqlite3.Connection) -> None:
+    add_starter_read(season, 100, "TOR", "espn", None, "unknown", fetched_at="2026-01-19T14:00")
+    start, missing = resolve_goalie(season, game(), "TOR", AS_OF, use_reads=True)
+    assert names(start) == "C. Ingram"
+    assert kinds(missing) == [MissingKind.GOALIE_UNKNOWN]
+    assert "can use" not in missing[0].note
+
+
+def test_an_unusable_name_says_that_a_source_spoke(season: sqlite3.Connection) -> None:
+    add_starter_read(
+        season, 100, "TOR", "espn", "Nobody Here", "confirmed", fetched_at="2026-01-19T14:00"
+    )
+    start, missing = resolve_goalie(season, game(), "TOR", AS_OF, use_reads=True)
+    assert names(start) == "C. Ingram"
+    # The guess still runs, and the note must not say that no source named anyone.
+    assert any("can use" in note.note for note in missing)
 
 
 def test_resolve_two_matching_goalies_is_unknown(season: sqlite3.Connection) -> None:
@@ -343,24 +372,35 @@ def test_a_stale_injury_list_adds_a_note_to_the_guess(season: sqlite3.Connection
 
 
 _PLAYERS = [
-    Player(f"nhl:{i}", None, i + 1, f"Goalie {i}", frozenset({Slot.G}), "TOR") for i in range(4)
+    Player(f"nhl:{i}", None, i + 1, name, frozenset({Slot.G}), "TOR")
+    for i, name in enumerate(("Al Ash", "Bo Birch", "Cy Cedar", "Di Doyle"))
 ]
+_NAMES = [p.full_name for p in _PLAYERS] + ["Nobody Here"]
+_READS = st.lists(
+    st.tuples(
+        st.sampled_from([StarterSource.ESPN, StarterSource.DAILY_FACEOFF]),
+        st.sampled_from(_NAMES),
+        st.sampled_from(list(StarterStatus)),
+    ),
+    max_size=8,
+)
 
 
-@settings(max_examples=100, deadline=None)
-@given(choices=st.lists(st.integers(min_value=0, max_value=3), min_size=1, max_size=8))
-def test_the_first_confirmed_goalie_is_kept_and_each_other_goalie_gets_one_note(
-    choices: list[int],
+def _resolved(values: list[tuple[StarterSource, str, StarterStatus]]):
+    reads = [
+        StarterReadRow(source, name, status, utc("2026-01-19T00:00") + timedelta(minutes=number))
+        for number, (source, name, status) in enumerate(values)
+    ]
+    return goalies._from_reads(reads, goalies._Goalies(Catalog(_PLAYERS), "TOR"), "TOR")
+
+
+@settings(max_examples=200, deadline=None)
+@given(values=_READS)
+def test_a_second_round_of_the_same_reads_changes_no_note(
+    values: list[tuple[StarterSource, str, StarterStatus]],
 ) -> None:
-    kept = None
-    notes: list = []
-    for number, choice in enumerate(choices):
-        stamp = utc("2026-01-19T00:00") + timedelta(minutes=number)
-        read = StarterReadRow(
-            StarterSource.ESPN, f"Goalie {choice}", StarterStatus.CONFIRMED, stamp
-        )
-        kept = goalies._first_confirmed(kept, read, _PLAYERS[choice], "TOR", notes)
-    assert kept is not None
-    assert kept.player is _PLAYERS[choices[0]]
-    assert len(notes) == sum(1 for choice in choices[1:] if choice != choices[0])
-    assert {n.kind for n in notes} <= {MissingKind.GOALIE_CONFLICT}
+    once, notes_once = _resolved(values)
+    twice, notes_twice = _resolved(values * 2)
+    assert notes_twice == notes_once
+    assert names(twice) == names(once)
+    assert len(notes_once) == len(set(notes_once))

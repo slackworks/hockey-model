@@ -14,7 +14,7 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from hockey_model.sources.daily_faceoff import parse_starters
-from hockey_model.sources.espn import parse_injuries, parse_scoreboard_starters
+from hockey_model.sources.espn import parse_injuries, parse_scoreboard
 from hockey_model.sources.moneypuck import parse_goalie_games, parse_team_games
 from hockey_model.sources.nhl import parse_boxscore, parse_score_day
 from hockey_model.sources.payload import utc_field
@@ -77,7 +77,7 @@ def test_nhl_parsers_reject_any_json_with_a_named_error(value: object) -> None:
 
 @given(JSON_VALUES)
 def test_espn_parsers_reject_any_json_with_a_named_error(value: object) -> None:
-    only_named_errors(parse_scoreboard_starters, value)
+    only_named_errors(parse_scoreboard, value)
     only_named_errors(parse_injuries, value)
 
 
@@ -87,7 +87,7 @@ def test_a_changed_fixture_never_escapes_as_an_unnamed_error(data: st.DataObject
     cases = [
         (parse_score_day, "nhl/score_2026-01-10.json"),
         (parse_boxscore, "nhl/boxscore_2025020709.json"),
-        (parse_scoreboard_starters, "espn/scoreboard_20261103.json"),
+        (parse_scoreboard, "espn/scoreboard_20261103.json"),
         (parse_injuries, "espn/injuries.json"),
     ]
     parse, name = data.draw(st.sampled_from(cases))

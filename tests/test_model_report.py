@@ -3,17 +3,25 @@
 import json
 import sqlite3
 from copy import deepcopy
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
-from seeding import add_game, add_goalie, add_starter_read, add_team_form, artifact, utc
+from seeding import (
+    FETCHED,
+    add_game,
+    add_goalie,
+    add_starter_read,
+    add_team_form,
+    artifact,
+    utc,
+)
 
 from hockey_model import cli
-from hockey_model.daily_report import build_report, report_json
+from hockey_model.daily_report import build_report, inputs_sha256, report_json
 from hockey_model.game import (
     GoalieStart,
     MissingKind,
@@ -36,7 +44,9 @@ from hockey_model.model_report import (
     model_report_file,
     write_model_report,
 )
+from hockey_model.sources.nhl import score_day_url
 from hockey_model.store.db import connect
+from hockey_model.store.source_reads import SCORES, record_read
 from hockey_model.types import HockeyModelError, Player, Slot
 
 DAY = date(2026, 1, 20)
@@ -292,7 +302,7 @@ def test_the_content_hash_is_the_hash_of_the_entry(store: sqlite3.Connection) ->
     _seed(store)
     game = _only_game(_build(store))
     hashed = deepcopy(game)
-    del hashed["content_sha256"], hashed["as_of"]
+    del hashed["content_sha256"], hashed["as_of"], hashed["state"]
     for side in hashed["goalies"].values():
         for goalie in side:
             del goalie["read_at"]
@@ -323,6 +333,7 @@ def _entry(**changes: Any) -> dict[str, Any]:
         "game_id": 1,
         "as_of": "t1",
         "content_sha256": "0",
+        "state": "FUT",
         "win": {"home": 0.5},
         "goalies": {"home": [goalie], "away": []},
         "missing": [{"kind": "stale_source", "team": None, "note": "espn: read 3 hours old"}],
@@ -339,6 +350,21 @@ def test_the_content_hash_ignores_ages_and_read_times(age: int, stamp: str) -> N
         missing=[{"kind": "stale_source", "team": None, "note": f"espn: read {age} hours old"}],
     )
     assert game_content_sha256(changed) == game_content_sha256(_entry())
+
+
+@pytest.mark.parametrize("state", ["PRE", "LIVE", "OFF"])
+def test_the_content_hash_ignores_the_game_state(state: str) -> None:
+    assert game_content_sha256(_entry(state=state)) == game_content_sha256(_entry())
+
+
+def test_a_game_state_change_alone_keeps_the_content_hash(store: sqlite3.Connection) -> None:
+    _seed(store)
+    before = _only_game(_build(store))
+    # A newer read of the schedule moves the game to its pre-game state.
+    add_game(store, 10, START, "TOR", "BOS", state="PRE", fetched_at=FETCHED + timedelta(hours=1))
+    after = _only_game(_build(store, now=utc("2026-01-20T13:00")))
+    assert (before["state"], after["state"]) == ("FUT", "PRE")
+    assert after["content_sha256"] == before["content_sha256"]
 
 
 @pytest.mark.parametrize(
@@ -394,7 +420,22 @@ def _defs(file_name: str) -> dict[str, Any]:
     return packaged_schema(file_name)["$defs"]
 
 
-@pytest.mark.parametrize("name", ["instant", "sha256"])
+def test_a_day_that_was_never_read_says_so(store: sqlite3.Connection) -> None:
+    _seed(store)
+    report = _build(store)
+    assert report["score_day"] is None
+    check_model_report(report)
+
+
+def test_a_good_score_read_of_the_day_is_named(store: sqlite3.Connection) -> None:
+    _seed(store)
+    record_read(store, SCORES, score_day_url(DAY), utc("2026-01-20T11:00"))
+    report = _build(store)
+    assert report["score_day"] == {"read_at": "2026-01-20T11:00:00.000000+00:00"}
+    check_model_report(report)
+
+
+@pytest.mark.parametrize("name", ["instant", "sha256", "score_day"])
 def test_shared_definitions_equal_those_of_the_daily_report(name: str) -> None:
     assert _defs(MODEL_REPORT_SCHEMA_FILE)[name] == _defs("daily_report.schema.json")[name]
 
@@ -474,6 +515,33 @@ def test_a_source_that_withdraws_its_goalie_is_flagged(
     assert _only_game(_build(store))["content_sha256"] == game["content_sha256"]
 
 
+def test_a_read_that_names_no_goalie_ends_the_run(store: sqlite3.Connection) -> None:
+    _seed(store)
+    _read(store, "Toronto Keeper", "likely", 8, "daily_faceoff")
+    add_starter_read(
+        store, 10, "TOR", "daily_faceoff", None, "unknown", fetched_at="2026-01-20T09:00"
+    )
+    _read(store, "Toronto Keeper", "likely", 10, "daily_faceoff")
+    (goalie,) = _only_game(_build(store))["goalies"]["home"]
+    assert goalie["read_at"] == "2026-01-20T10:00:00.000000+00:00"
+
+
+def test_a_source_that_drops_its_goalie_is_flagged(store: sqlite3.Connection) -> None:
+    _seed(store)
+    _read(store, "Toronto Keeper", "likely", 8, "daily_faceoff")
+    before = _only_game(_build(store))
+    add_starter_read(
+        store, 10, "TOR", "daily_faceoff", None, "unknown", fetched_at="2026-01-20T09:00"
+    )
+    game = _only_game(_build(store))
+    (goalie,) = game["goalies"]["home"]
+    assert goalie["read_at"] == "2026-01-20T08:00:00.000000+00:00"
+    assert "goalie_conflict" not in _kinds(before, "TOR")
+    assert "goalie_conflict" in _kinds(game, "TOR")
+    dropped = next(m["note"] for m in game["missing"] if m["kind"] == "goalie_conflict")
+    assert "names no goalie" in dropped
+
+
 def test_a_postponed_game_built_after_its_start_is_late(store: sqlite3.Connection) -> None:
     add_game(store, 10, START, "TOR", "BOS", state="PPD")
     game = _only_game(_build(store, now=utc("2026-01-21T03:00")))
@@ -527,3 +595,32 @@ def test_a_file_name_refuses_a_value_that_is_not_a_time(changes: dict[str, str])
     report = {"date": "2026-01-20", "generated_at": "2026-01-20T12:00:00.000000+00:00"}
     with pytest.raises(ValueError):
         model_report_file({**report, **changes})
+
+
+@pytest.mark.parametrize(
+    ("status", "names"),
+    [
+        ("confirmed", ("Toronto Keeper", "Other Keeper")),
+        ("likely", ("Toronto Keeper", "Other Keeper")),
+        ("likely", ("Nobody Here", "Nobody Here")),
+    ],
+    ids=["two confirmed goalies", "two likely goalies", "one unknown name"],
+)
+def test_a_repeated_read_adds_no_note_and_changes_no_hash(
+    store: sqlite3.Connection, status: str, names: tuple[str, str]
+) -> None:
+    _seed(store)
+    add_goalie(store, 2, "TOR", 32, "Other Keeper", started=False)
+    model = NhlGameModel(store, artifact(ELO_ONLY))
+
+    def round_of_reads(hour: int) -> tuple[dict[str, Any], str]:
+        _read(store, names[0], status, hour, "espn")
+        _read(store, names[1], status, hour + 1, "daily_faceoff")
+        daily = inputs_sha256(build_report(store, model, DAY, now=NOW))
+        return _only_game(_build(store)), daily
+
+    first, first_daily = round_of_reads(7)
+    second, second_daily = round_of_reads(9)
+    assert second["missing"] == first["missing"]
+    assert second["content_sha256"] == first["content_sha256"]
+    assert second_daily == first_daily
