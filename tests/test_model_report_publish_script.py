@@ -284,6 +284,60 @@ def test_an_index_larger_than_an_argument_still_takes_a_build(fakes: Path, tmp_p
     assert len(_uploaded_index(tmp_path)["builds"]) == len(builds) + 1
 
 
+def _tamper_entry(out: Path, change: dict[str, Any]) -> None:
+    """Change entry.json, and sum it again, as a build job that was taken over could."""
+    path = out / "entry.json"
+    path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), **change}))
+    names = ["entry.json", *(p.name for p in out.glob("model-report-*.json"))]
+    sums = [f"{hashlib.sha256((out / n).read_bytes()).hexdigest()}  {n}\n" for n in names]
+    (out / "SHA256SUMS").write_text("".join(sums), encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"games": []},
+        {"sha256": "f" * 64},
+        {"generated_at": "2026-11-04T23:59:59.000000+00:00"},
+        {"code_sha": "0" * 40},
+        {"extra": "field"},
+        {"header_sha256": "not a hash"},
+    ],
+)
+def test_an_entry_that_does_not_describe_the_report_stops_the_publish(
+    fakes: Path, tmp_path: Path, change: dict[str, Any]
+) -> None:
+    out = _handoff(tmp_path, model_report(model_game()))
+    _tamper_entry(out, change)
+    result = _publish(fakes, tmp_path)
+    assert result.returncode == 1
+    assert "entry.json" in result.stderr
+    assert _writes(tmp_path) == []
+
+
+def test_the_entry_is_made_from_the_report_and_the_header_hash(fakes: Path, tmp_path: Path) -> None:
+    report = model_report(model_game(1, start_utc=PAST), model_game(2))
+    _handoff(tmp_path, report)
+    assert _publish(fakes, tmp_path).returncode == 0
+    data = _uploaded(tmp_path, _name(report))
+    assert _uploaded_index(tmp_path)["builds"] == [index_entry(json.loads(data), data)]
+
+
+def test_an_index_that_fails_the_schema_rules_stops_the_publish(
+    fakes: Path, tmp_path: Path
+) -> None:
+    """A bad index on the release would make every later build of the day fail."""
+    env, index = _release(tmp_path, model_report(model_game()))
+    assert index is not None
+    bad = {**index, "builds": [{**index["builds"][0], "code_sha": "not a commit"}]}
+    (tmp_path / "remote" / _INDEX).write_text(json.dumps(bad), encoding="utf-8")
+    _handoff(tmp_path, model_report(model_game(expected_goals=None), generated_at=LATER), index)
+    result = _publish(fakes, tmp_path, **env)
+    assert result.returncode == 1
+    assert "not an index" in result.stderr
+    assert _writes(tmp_path) == []
+
+
 def test_a_changed_byte_stops_the_publish(fakes: Path, tmp_path: Path) -> None:
     report = model_report(model_game())
     out = _handoff(tmp_path, report)

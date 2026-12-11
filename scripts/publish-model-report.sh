@@ -90,6 +90,21 @@ fail() {
   exit 1
 }
 
+# The index entry of a report file, made from the file, so an entry cannot contradict it.
+# $1 is the file, $2 its SHA-256, and $3 its header_sha256, which jq cannot compute.
+entry_of() {
+  jq -c --arg sha "$2" --arg header "$3" '{
+    file: ("model-report-" + .date + "-" + .generated_at[11:13] + .generated_at[14:16]
+      + .generated_at[17:19] + "Z.json"),
+    sha256: $sha,
+    generated_at,
+    schema_version,
+    code_sha: .models.win.code_sha,
+    header_sha256: $header,
+    games: [.games[] | {game_id, content_sha256, as_of, made_after_start, start_utc}]
+  }' "$1"
+}
+
 tag="model-reports-$day"
 index_name="index-$day.json"
 upload_dir="$report_dir/upload"
@@ -122,6 +137,14 @@ if [[ -f "$report_dir/entry.json" ]]; then
     fail "$name is not a model report of $day."
   jq -e '(.games | length) > 0 or .score_day != null' "$report" >/dev/null ||
     fail "$name holds no game and no score_day read, so the games of the day may be missing."
+  # The build job made entry.json, so the job takes only the header hash from it, and checks that
+  # the rest equals what the report says.
+  header="$(jq -er '.header_sha256 | select(type == "string" and test("^[0-9a-f]{64}\\z"))' \
+    "$report_dir/entry.json")" || fail "entry.json has no header_sha256 of 64 hex digits."
+  report_sha="$(sha256sum "$report" | cut -d ' ' -f 1)" || fail "cannot hash $name."
+  derived="$(entry_of "$report" "$report_sha" "$header")" || fail "cannot read $name."
+  jq -e --argjson derived "$derived" '. == $derived' "$report_dir/entry.json" >/dev/null ||
+    fail "entry.json does not describe $name; it must hold exactly the file, hash, time, commit, and games of the report."
 fi
 
 # Read the release: set answer, assets, current (the index to add to, or empty), and repair.
@@ -152,9 +175,12 @@ if [[ "$answer" == "published" ]]; then
     fail "$tag holds report files that its index does not list: ${unlisted//$'\n'/ }. Run the workflow again; the build rebuilds the index."
   fi
 fi
+# model-index-valid.jq holds the rules of model_report_index.schema.json.
 if [[ -n "$current" ]]; then
-  jq -e --arg day "$day" '.date == $day and (.builds | type == "array" and length > 0)' \
-    "$current" >/dev/null || fail "$current is not an index of $day."
+  jq -e --arg day "$day" '.date == $day' "$current" >/dev/null ||
+    fail "$current is not an index of $day."
+  jq -e -f "$here/model-index-valid.jq" "$current" >/dev/null ||
+    fail "$current is not an index of $day that follows model_report_index.schema.json."
 fi
 
 # Run one release write with the token. A failure stops the script and names the step.
@@ -204,9 +230,7 @@ else
   cp "$report" "$upload_dir/$name"
 fi
 sha="$(sha256sum "$upload_dir/$name" | cut -d ' ' -f 1)" || fail "cannot hash $name."
-entry="$(jq -c --arg sha "$sha" --argjson kept "$kept" \
-  '.sha256 = $sha | .games |= map(select(.game_id | IN($kept[])))' "$report_dir/entry.json")" ||
-  fail "cannot write the index entry of $name."
+entry="$(entry_of "$upload_dir/$name" "$sha" "$header")" || fail "cannot write the index entry of $name."
 
 # Compare with the newest build once more: another run can publish after this build compared.
 if [[ -n "$current" ]]; then
@@ -240,6 +264,8 @@ else
   jq -nS --arg day "$day" --argjson entry "$entry" "$merge" \
     >"$upload_dir/$index_name" || fail "cannot add $name to the index."
 fi
+jq -e -f "$here/model-index-valid.jq" "$upload_dir/$index_name" >/dev/null ||
+  fail "the new index breaks the rules of model_report_index.schema.json."
 
 # A name that the release holds with the same bytes is a retry. Other bytes stop the run.
 on_release=false
