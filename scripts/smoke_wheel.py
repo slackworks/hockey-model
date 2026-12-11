@@ -192,6 +192,26 @@ def _check_model_report(work: Path, cli: str, env: dict[str, str]) -> None:
     if not isinstance(games, list) or len(games) != 1:
         raise SmokeError(f"check the model report: want one game, got {games!r}")
     _field(games[0], "content_sha256", "the game of the model report")
+    _check_model_publish(work, cli, env, path)
+
+
+def _check_model_publish(work: Path, cli: str, env: dict[str, str], report: Path) -> None:
+    """Prepare the publish of the model report, which reads the index schema from the wheel."""
+    out = work / "model-publish"
+    command = [cli, "model-report-prepare", "--report", str(report), "--out-dir", str(out)]
+    printed = _parse_json(_run(command, cwd=work, env=env))
+    if _field(printed, "publish", "the model-report-prepare output") is not True:
+        raise SmokeError(f"prepare the model report: want a first build, got {printed!r}")
+    entry = _parse_json((out / "entry.json").read_text(encoding="utf-8"))
+    if _field(entry, "file", "the index entry") != report.name:
+        raise SmokeError(f"prepare the model report: the entry names another file, {entry!r}")
+    # The index schema is read when an index is checked, so rebuild one from the file.
+    index = work / "model-index.json"
+    command = [cli, "model-report-reindex", "--date", SCHEDULED_DAY]
+    command += ["--files-dir", str(report.parent), "--out", str(index)]
+    rebuilt = _parse_json(_run(command, cwd=work, env=env))
+    if _field(rebuilt, "builds", "the model-report-reindex output") != 1:
+        raise SmokeError(f"rebuild the model report index: want one build, got {rebuilt!r}")
 
 
 def _locked_requirements(work: Path, env: dict[str, str]) -> Path:
