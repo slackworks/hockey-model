@@ -222,16 +222,24 @@ if [[ -n "$current" ]]; then
       or any($newest.games[]; .start_utc > $now and (.game_id | IN($ids[]) | not))' \
     "$current")" || fail "cannot compare $name with the index of $tag."
   [[ "$changed" == "true" ]] || skip "$name holds the numbers of the newest build."
-  builds="$(jq -c '.builds' "$current")" || fail "cannot read the builds of the index of $tag."
-else
-  builds='[]'
 fi
 
-jq -nS --arg day "$day" --argjson entry "$entry" --argjson builds "$builds" '{
+# The index goes in as a file, not as an argument: Linux caps one argument at 128 KiB, and the
+# index of a busy day can pass that. An empty input has no builds. The text is a jq program,
+# so $day and $entry are jq variables.
+# shellcheck disable=SC2016
+merge='{
   schema_version: 1,
   date: $day,
-  builds: ([$builds[] | select(.file != $entry.file)] + [$entry] | sort_by(.generated_at, .file))
-}' >"$upload_dir/$index_name" || fail "cannot add $name to the index."
+  builds: ([.builds[]? | select(.file != $entry.file)] + [$entry] | sort_by(.generated_at, .file))
+}'
+if [[ -n "$current" ]]; then
+  jq -S --arg day "$day" --argjson entry "$entry" "$merge" "$current" \
+    >"$upload_dir/$index_name" || fail "cannot add $name to the index."
+else
+  jq -nS --arg day "$day" --argjson entry "$entry" "$merge" \
+    >"$upload_dir/$index_name" || fail "cannot add $name to the index."
+fi
 
 # A name that the release holds with the same bytes is a retry. Other bytes stop the run.
 on_release=false

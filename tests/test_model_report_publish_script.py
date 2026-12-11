@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 from model_report_support import (
+    AHEAD,
     DAY,
     LATER,
     PAST,
@@ -28,6 +29,7 @@ from hockey_model.model_report_publish import prepare_publish
 
 _INDEX = f"index-{DAY}.json"
 _LATEST = "2026-11-04T22:20:13.000000+00:00"
+GENERATED_AT = "2026-11-04T20:20:13.000000+00:00"
 
 
 def _handoff(
@@ -218,7 +220,7 @@ def test_a_game_that_started_early_did_not_leave_the_day(fakes: Path, tmp_path: 
         "[.builds[].games[].game_id] | unique",
         ".games | length",
         "length",
-        ".builds",
+        "{\n  schema_version",
     ],
 )
 def test_a_jq_failure_names_the_step_and_publishes_nothing(
@@ -230,7 +232,7 @@ def test_a_jq_failure_names_the_step_and_publishes_nothing(
     shim.write_text(
         "#!/usr/bin/env bash\n"
         'for arg in "$@"; do\n'
-        '  if [[ "$arg" == "$FAKE_JQ_FAIL" ]]; then echo "jq boom" >&2; exit 5; fi\n'
+        '  if [[ "$arg" == "$FAKE_JQ_FAIL"* ]]; then echo "jq boom" >&2; exit 5; fi\n'
         "done\n"
         f'exec "{real}" "$@"\n',
         encoding="utf-8",
@@ -243,6 +245,43 @@ def test_a_jq_failure_names_the_step_and_publishes_nothing(
     assert result.returncode == 1
     assert "Nothing was published" in result.stderr
     assert _writes(tmp_path) == []
+
+
+def test_an_index_larger_than_an_argument_still_takes_a_build(fakes: Path, tmp_path: Path) -> None:
+    """Linux caps one argument at 128 KiB, and an index of a busy day can pass that."""
+    games = [
+        {
+            "game_id": game_id,
+            "content_sha256": f"{game_id:064x}",
+            "as_of": GENERATED_AT,
+            "made_after_start": False,
+            "start_utc": AHEAD,
+        }
+        for game_id in range(1, 61)
+    ]
+    builds = [
+        {
+            "file": f"model-report-{DAY}-{n // 60:02d}{n % 60:02d}00Z.json",
+            "sha256": f"{n:064x}",
+            "generated_at": f"{DAY}T{n // 60:02d}:{n % 60:02d}:00.000000+00:00",
+            "schema_version": 1,
+            "code_sha": None,
+            "header_sha256": "0" * 64,
+            "games": games,
+        }
+        for n in range(1, 300)
+    ]
+    index = {"schema_version": 1, "date": DAY, "builds": builds}
+    remote = tmp_path / "remote"
+    remote.mkdir()
+    (remote / _INDEX).write_text(json.dumps(index), encoding="utf-8")
+    assert (remote / _INDEX).stat().st_size > 2_000_000
+    env = {"FAKE_RELEASES": f"{TAG}\n", "FAKE_ASSETS": _INDEX, "FAKE_REMOTE_DIR": str(remote)}
+    report = model_report(model_game(1, expected_goals=None), generated_at=_LATEST)
+    _handoff(tmp_path, report)
+    result = _publish(fakes, tmp_path, **env)
+    assert result.returncode == 0, result.stderr
+    assert len(_uploaded_index(tmp_path)["builds"]) == len(builds) + 1
 
 
 def test_a_changed_byte_stops_the_publish(fakes: Path, tmp_path: Path) -> None:
