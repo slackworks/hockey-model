@@ -322,7 +322,11 @@ No later trigger would repair it, and a failed index upload leaves such a releas
 The daily report skips a run whose own numbers did not change, and it publishes nothing after the first puck drop (`scripts/daily-report.sh`, `src/hockey_model/report_gate.py`).
 The model report therefore has its own gate output, its own change check, and its own completion marker.
 A skip or a failure of the daily report does not skip it.
-A publish that waits and is replaced loses nothing, because the next run compares its build with the release.
+A publish that waits and is replaced loses its numbers only for a game that starts before the next build.
+That game gets a late entry with `made_after_start` true, under rule 6, and the numbers of the replaced build are not published.
+Any other number is made again at the next run, because that run compares its build with the release.
+A build that read an index before another publish landed can call its own numbers unchanged and write no file.
+The next hourly run compares with the real newest build and publishes the difference, so the stale numbers stand for one hour at most, and no number in the release is wrong.
 
 ### The workflow and its token
 

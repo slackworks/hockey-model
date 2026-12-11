@@ -249,7 +249,10 @@ skip() {
 
 [[ -n "$report" ]] || skip "The build of $day adds nothing."
 
-# The instants of a report have one fixed shape, so they compare as text.
+# The instants of a report have one fixed shape, so they compare as text. The build compared
+# with its own clock (generated_at), and this job compares with the clock of the upload, because
+# time has passed. The two answers agree when no game starts in between, and then the job's
+# answer is the later and the right one.
 now="$(date -u +%Y-%m-%dT%H:%M:%S.000000+00:00)"
 published_ids='[]'
 if [[ -n "$current" ]]; then
