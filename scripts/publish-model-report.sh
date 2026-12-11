@@ -214,10 +214,13 @@ entry="$(jq -c --arg sha "$sha" --argjson kept "$kept" \
 
 # Compare with the newest build once more: another run can publish after this build compared.
 if [[ -n "$current" ]]; then
-  changed="$(jq --argjson entry "$entry" --arg now "$now" '
+  # A game that the build lists but this run leaves out has not left the day, so $ids holds the
+  # games of the whole build.
+  built_ids="$(jq -c '[.games[].game_id]' "$report_dir/entry.json")" ||
+    fail "cannot read the games of entry.json."
+  changed="$(jq --argjson entry "$entry" --argjson ids "$built_ids" --arg now "$now" '
     (.builds | max_by(.generated_at)) as $newest
     | [$newest.games[] | [.game_id, .content_sha256]] as $pairs
-    | [$entry.games[].game_id] as $ids
     | $entry.header_sha256 != $newest.header_sha256
       or any($entry.games[]; [.game_id, .content_sha256] as $pair | ($pairs | any(. == $pair)) | not)
       or any($newest.games[]; .start_utc > $now and (.game_id | IN($ids[]) | not))' \

@@ -200,6 +200,17 @@ def test_the_build_is_compared_with_the_release_again(
     assert bool(_writes(tmp_path)) is published
 
 
+def test_a_game_that_started_early_did_not_leave_the_day(fakes: Path, tmp_path: Path) -> None:
+    """The build still lists the game, so nothing left, even when the upload removes its entry."""
+    report = model_report(model_game(1), model_game(2, start_utc=PAST), generated_at=_LATEST)
+    _handoff(tmp_path, report)
+    # The newest build knows game 2 under its old start, which is still ahead.
+    env, _ = _release(tmp_path, model_report(model_game(1), model_game(2), generated_at=LATER))
+    result = _publish(fakes, tmp_path, **env)
+    assert result.returncode == 0, result.stderr
+    assert _writes(tmp_path) == []
+
+
 def test_a_changed_byte_stops_the_publish(fakes: Path, tmp_path: Path) -> None:
     report = model_report(model_game())
     out = _handoff(tmp_path, report)
