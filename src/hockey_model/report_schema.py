@@ -6,7 +6,7 @@ beside this module and ship in the wheel. ``docs/design/report-contract.md`` say
 """
 
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -61,6 +61,20 @@ def index_entry(report: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def merged_builds(
+    builds: Sequence[Mapping[str, Any]], entry: Mapping[str, Any]
+) -> list[Mapping[str, Any]]:
+    """Return ``builds`` with ``entry`` added, oldest first.
+
+    An entry of the same file name is replaced, and no other build is dropped. The daily report
+    index and the model report index share this rule.
+    """
+    merged = [build for build in builds if build["file"] != entry["file"]]
+    merged.append(entry)
+    merged.sort(key=lambda build: (build["generated_at"], build["file"]))
+    return merged
+
+
 def add_build(index: Mapping[str, Any] | None, report: Mapping[str, Any]) -> dict[str, Any]:
     """Return the index of a day with the build of ``report`` added.
 
@@ -70,7 +84,7 @@ def add_build(index: Mapping[str, Any] | None, report: Mapping[str, Any]) -> dic
     """
     check_report(report)
     entry = index_entry(report)
-    builds: list[dict[str, Any]] = []
+    builds: Sequence[Mapping[str, Any]] = []
     if index is not None:
         check_index(index)
         if index["date"] != report["date"]:
@@ -78,10 +92,12 @@ def add_build(index: Mapping[str, Any] | None, report: Mapping[str, Any]) -> dic
                 f"index of {index['date']} cannot take a build of {report['date']}; "
                 "pass the index of the same day"
             )
-        builds = [b for b in index["builds"] if b["file"] != entry["file"]]
-    builds.append(entry)
-    builds.sort(key=lambda build: (build["generated_at"], build["file"]))
-    result = {"schema_version": SCHEMA_VERSION, "date": report["date"], "builds": builds}
+        builds = index["builds"]
+    result = {
+        "schema_version": SCHEMA_VERSION,
+        "date": report["date"],
+        "builds": merged_builds(builds, entry),
+    }
     check_index(result)
     return result
 

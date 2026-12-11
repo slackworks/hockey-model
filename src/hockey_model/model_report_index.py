@@ -14,6 +14,7 @@ from typing import Any
 from hockey_model.json_hash import json_sha256
 from hockey_model.json_schema import packaged_schema, read_json_object, validate_json
 from hockey_model.model_report import check_model_report, model_report_file
+from hockey_model.report_schema import merged_builds
 from hockey_model.types import HockeyModelError
 
 MODEL_REPORT_INDEX_SCHEMA_FILE = "model_report_index.schema.json"
@@ -58,7 +59,7 @@ def add_build(
 
     An entry of the same file name is replaced. No other build is dropped.
     """
-    builds: list[Mapping[str, Any]] = []
+    builds: Sequence[Mapping[str, Any]] = []
     if index is not None:
         check_model_report_index(index)
         if index["date"] != day:
@@ -66,10 +67,12 @@ def add_build(
                 f"model report index of {index['date']} cannot take a build of {day}; "
                 "pass the index of the same day"
             )
-        builds = [b for b in index["builds"] if b["file"] != entry["file"]]
-    builds.append(entry)
-    builds.sort(key=lambda build: (build["generated_at"], build["file"]))
-    result = {"schema_version": INDEX_SCHEMA_VERSION, "date": day, "builds": builds}
+        builds = index["builds"]
+    result = {
+        "schema_version": INDEX_SCHEMA_VERSION,
+        "date": day,
+        "builds": merged_builds(builds, entry),
+    }
     check_model_report_index(result)
     return result
 
