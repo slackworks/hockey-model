@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Index of the model report builds of one game day",
+  "description": "The index-YYYY-MM-DD.json asset of a model-reports-YYYY-MM-DD release. It lists every build of one day, oldest first. docs/design/model-report.md gives the meaning of each field.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "date", "builds"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "format": "date"},
+    "builds": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/build"}}
+  },
+  "$defs": {
+    "instant": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}\\+00:00$"
+    },
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "build": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "file",
+        "sha256",
+        "generated_at",
+        "schema_version",
+        "code_sha",
+        "header_sha256",
+        "games"
+      ],
+      "properties": {
+        "file": {
+          "type": "string",
+          "pattern": "^model-report-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6}Z\\.json$"
+        },
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "generated_at": {"$ref": "#/$defs/instant"},
+        "schema_version": {"type": "integer", "minimum": 1},
+        "code_sha": {"type": ["string", "null"], "pattern": "^[0-9a-f]{40}$"},
+        "header_sha256": {"$ref": "#/$defs/sha256"},
+        "games": {"type": "array", "items": {"$ref": "#/$defs/game"}}
+      }
+    },
+    "game": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["game_id", "content_sha256", "as_of", "made_after_start", "start_utc"],
+      "properties": {
+        "game_id": {"type": "integer", "minimum": 1},
+        "content_sha256": {"$ref": "#/$defs/sha256"},
+        "as_of": {"$ref": "#/$defs/instant"},
+        "made_after_start": {"type": "boolean"},
+        "start_utc": {"$ref": "#/$defs/instant"}
+      }
+    }
+  }
+}
