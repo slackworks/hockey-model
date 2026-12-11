@@ -41,6 +41,7 @@ def _decide(args: argparse.Namespace) -> tuple[object, int]:
         dry_run=args.dry_run,
         games=args.games,
         published=published,
+        complete=args.complete == "true",
     )
     return asdict(decision), 0
 
@@ -97,6 +98,12 @@ def _add_decide(parser: argparse.ArgumentParser) -> None:
         default="unknown",
         help="whether the day has a release. With unknown, check lookup_needed in the answer:"
         " when it is true, read the release and ask again",
+    )
+    parser.add_argument(
+        "--complete",
+        choices=("true", "false"),
+        default="true",
+        help="whether the release holds an index that lists every report file",
     )
     parser.add_argument("--dry-run", action="store_true")
 

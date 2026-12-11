@@ -6,7 +6,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from model_report_support import LATER, model_game, model_report, save_report
 from report_script_support import DAY, _calls, _env, _run, due_json
+
+from hockey_model.model_report_index import add_build, index_entry
 
 _TAG = f"model-reports-{DAY}"
 _QUEUED = (
@@ -48,16 +51,61 @@ def test_the_daily_release_does_not_count_as_a_model_report(fakes: Path, tmp_pat
     assert decided["reason"] == "due"
 
 
-@pytest.mark.parametrize(
-    ("releases", "expected"),
-    [(f"{_TAG}\n", (False, False, "all-started")), ("", (True, True, "late"))],
-)
-def test_after_the_last_puck_drop_only_a_first_report_publishes(
-    fakes: Path, tmp_path: Path, releases: str, expected: tuple[bool, bool, str]
+def test_after_the_last_puck_drop_a_first_report_publishes_late(
+    fakes: Path, tmp_path: Path
 ) -> None:
     due = due_json(last_puck_drop_passed=True)
-    decided = _decided(_gate(fakes, tmp_path, due=due, FAKE_RELEASES=releases))
+    decided = _decided(_gate(fakes, tmp_path, due=due))
+    assert (decided["due"], decided["publish"], decided["reason"]) == (True, True, "late")
+
+
+def _release_files(tmp_path: Path, *, with_index: bool, listed: bool = True) -> dict[str, str]:
+    """Return the environment of a release with one report file, and maybe its index."""
+    remote = tmp_path / "remote"
+    path = save_report(model_report(model_game()), remote)
+    names = [path.name]
+    if with_index:
+        index = add_build(None, DAY, index_entry(model_report(model_game()), path.read_bytes()))
+        if not listed:
+            index = add_build(None, DAY, index_entry(model_report(generated_at=LATER), b"x"))
+        (remote / f"index-{DAY}.json").write_text(json.dumps(index), encoding="utf-8")
+        names.append(f"index-{DAY}.json")
+    return {
+        "FAKE_RELEASES": f"{_TAG}\n",
+        "FAKE_ASSETS": "\n".join(names),
+        "FAKE_REMOTE_DIR": str(remote),
+    }
+
+
+@pytest.mark.parametrize(
+    ("with_index", "listed", "expected"),
+    [
+        (True, True, (False, False, "all-started")),
+        (False, True, (True, True, "repair")),
+        (True, False, (True, True, "repair")),
+    ],
+)
+def test_after_the_last_puck_drop_a_broken_release_is_due_again(
+    fakes: Path, tmp_path: Path, with_index: bool, listed: bool, expected: tuple[bool, bool, str]
+) -> None:
+    """A failed index upload leaves report files that no index lists, and no build repairs it."""
+    env = _release_files(tmp_path, with_index=with_index, listed=listed)
+    due = due_json(last_puck_drop_passed=True)
+    decided = _decided(_gate(fakes, tmp_path, due=due, **env))
     assert (decided["due"], decided["publish"], decided["reason"]) == expected
+
+
+def test_a_release_with_no_asset_is_due_again_after_the_last_puck_drop(
+    fakes: Path, tmp_path: Path
+) -> None:
+    due = due_json(last_puck_drop_passed=True)
+    decided = _decided(_gate(fakes, tmp_path, due=due, FAKE_RELEASES=f"{_TAG}\n"))
+    assert decided["reason"] == "repair"
+
+
+def test_the_gate_reads_no_asset_while_a_game_is_ahead(fakes: Path, tmp_path: Path) -> None:
+    _decided(_gate(fakes, tmp_path, FAKE_RELEASES=f"{_TAG}\n"))
+    assert not any("release view" in call for call in _calls(tmp_path))
 
 
 def test_a_dry_run_reads_no_release(fakes: Path, tmp_path: Path) -> None:

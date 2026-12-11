@@ -134,19 +134,14 @@ assets=""
 current=""
 repair=false
 if [[ "$answer" == "published" ]]; then
-  assets="$(GH_TOKEN="$read_token" model_asset_names "$tag")" || fail "the release read failed."
-  reports="$(model_report_names "$day" "$assets")" || fail "the release read failed."
-  unlisted="$reports"
-  if grep -qxF "$index_name" <<<"$assets"; then
-    GH_TOKEN="$read_token" model_download "$tag" "$index_name" "$remote_dir" ||
-      fail "the release read failed."
-    unlisted="$(model_unlisted "$reports" "$remote_dir/$index_name")" ||
-      fail "the index of $tag cannot be read."
-    [[ -n "$unlisted" ]] || current="$remote_dir/$index_name"
-  fi
+  GH_TOKEN="$read_token" model_read_release "$tag" "$day" "$remote_dir" ||
+    fail "the release read failed."
+  assets="$model_assets"
+  current="$model_index"
+  unlisted="$model_orphans"
   if [[ -z "$current" && -f "$report_dir/index-rebuilt.json" ]]; then
     require_summed index-rebuilt.json
-    unlisted="$(model_unlisted "$reports" "$report_dir/index-rebuilt.json")" ||
+    unlisted="$(model_unlisted "$model_reports" "$report_dir/index-rebuilt.json")" ||
       fail "index-rebuilt.json cannot be read."
     if [[ -z "$unlisted" ]]; then
       current="$report_dir/index-rebuilt.json"

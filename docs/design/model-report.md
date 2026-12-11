@@ -316,6 +316,8 @@ A goalie news item shortly before a start can therefore miss the last build.
 `start_probability` carries that doubt, and `read_at` shows since when the sources gave that status.
 
 The gate of the model report stays due until the last start of the day, not the first.
+A published release whose index does not list every report file stays due after the last start too, with the reason `repair`.
+No later trigger would repair it, and a failed index upload leaves such a release.
 
 The daily report skips a run whose own numbers did not change, and it publishes nothing after the first puck drop (`scripts/daily-report.sh`, `src/hockey_model/report_gate.py`).
 The model report therefore has its own gate output, its own change check, and its own completion marker.

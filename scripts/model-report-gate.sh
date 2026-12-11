@@ -94,6 +94,8 @@ done
 source "$(dirname "$0")/valid-day.sh"
 # shellcheck source=scripts/release-exists.sh
 source "$(dirname "$0")/release-exists.sh"
+# shellcheck source=scripts/model-release.sh
+source "$(dirname "$0")/model-release.sh"
 if [[ "$have_date" == true ]] && ! is_valid_day "$day"; then
   echo "model-report-gate: --date '$day' is not a real date YYYY-MM-DD; see --help" >&2
   exit 2
@@ -129,12 +131,13 @@ fi
 ahead="$(jq -r 'if .last_puck_drop_passed then "false" else "true" end' <<<"$status_json")"
 tag="model-reports-$day"
 
-# The decision is in report_gate.py. $1 says whether the day has a release.
+# The decision is in report_gate.py. $1 says whether the day has a release, and $2 whether the
+# release holds an index that lists every report file.
 decided() {
   local out flags=()
   [[ "$dry_run" == true ]] && flags=(--dry-run)
   if ! out="$(uv run hockey-model model-report-decide --games "$games" --ahead "$ahead" \
-    --published "$1" ${flags[@]+"${flags[@]}"})"; then
+    --published "$1" --complete "${2:-true}" ${flags[@]+"${flags[@]}"})"; then
     echo "model-report-gate: model-report-decide failed; its error is above" >&2
     return 1
   fi
@@ -166,6 +169,22 @@ if [[ "$(jq -r '.lookup_needed' <<<"$decision")" == "true" ]]; then
     ;;
   esac
   decision="$(decided "$published")" || exit 1
+  # After the last puck drop no build runs, so a release that lacks its index is repaired by a
+  # run of its own. The check reads the assets only when nothing else makes the run due.
+  if [[ "$published" == true && "$(jq -r '.reason' <<<"$decision")" == "all-started" ]]; then
+    check_dir="$(mktemp -d)"
+    if ! GH_TOKEN="$read_token" model_read_release "$tag" "$day" "$check_dir"; then
+      rm -rf "$check_dir"
+      echo "model-report-gate: cannot read the assets of $tag; its error is above" >&2
+      exit 1
+    fi
+    rm -rf "$check_dir"
+    if [[ -z "$model_index" ]]; then
+      echo "::warning::model-report-gate: $tag has no index that lists every report file, and" \
+        "every game started. This run repairs the index." >&2
+      decision="$(decided true false)" || exit 1
+    fi
+  fi
 fi
 
 due="$(jq -r '.due' <<<"$decision")"

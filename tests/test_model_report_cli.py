@@ -30,6 +30,14 @@ def test_decide_prints_the_gate_decision(capsys: pytest.CaptureFixture[str]) -> 
     assert _run(capsys, *past)["reason"] == "all-started"
 
 
+def test_decide_repairs_an_incomplete_release_after_the_last_puck_drop(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    args = ("model-report-decide", "--games", "3", "--ahead", "false", "--published", "true")
+    assert _run(capsys, *args, "--complete", "false")["reason"] == "repair"
+    assert _run(capsys, *args, "--complete", "true")["reason"] == "all-started"
+
+
 def test_reindex_writes_the_index_of_the_report_files(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

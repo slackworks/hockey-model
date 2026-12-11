@@ -52,6 +52,30 @@ def test_the_model_report_decision(
     assert not found.lookup_needed
 
 
+@pytest.mark.parametrize(
+    ("ahead", "published", "expected"),
+    [
+        # After the last puck drop no build runs, so an incomplete release needs its own run.
+        (False, True, (True, True, "repair")),
+        # Before it, the next build repairs the index, so the run is a replace.
+        (True, True, (True, True, "replace")),
+        (False, False, (True, True, "late")),
+    ],
+)
+def test_a_release_with_a_broken_index_is_due_after_the_last_puck_drop(
+    ahead: bool, published: bool, expected: tuple[bool, bool, str]
+) -> None:
+    found = decide_model_report(
+        ahead=ahead, dry_run=False, games=3, published=published, complete=False
+    )
+    assert (found.due, found.publish, found.reason) == expected
+
+
+def test_a_complete_release_is_the_default() -> None:
+    found = decide_model_report(ahead=False, dry_run=False, games=3, published=True)
+    assert found.reason == "all-started"
+
+
 def test_the_decision_asks_for_the_release_state() -> None:
     found = decide_model_report(ahead=True, dry_run=False, games=3, published=None)
     assert found.lookup_needed

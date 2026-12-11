@@ -144,7 +144,7 @@ fi
 # index does not list gets the index rebuilt from its files, so no started game is revised.
 prepare_args=()
 read_release() {
-  local tag="model-reports-$day" answer names reports unlisted="" name rebuilt
+  local tag="model-reports-$day" answer name rebuilt
   # The token reaches only the release calls of this function.
   local -x GH_TOKEN="$read_token"
   answer="$(release_status "$tag")"
@@ -156,25 +156,19 @@ read_release() {
     return 1
     ;;
   esac
-  names="$(model_asset_names "$tag")" || return 1
-  reports="$(model_report_names "$day" "$names")" || return 1
-  if grep -qxF "index-$day.json" <<<"$names"; then
-    model_download "$tag" "index-$day.json" "$work" || return 1
-    unlisted="$(model_unlisted "$reports" "$work/index-$day.json")" || return 1
-    if [[ -z "$unlisted" ]]; then
-      prepare_args=(--index "$work/index-$day.json")
-      return 0
-    fi
-  elif [[ -z "$reports" ]]; then
+  model_read_release "$tag" "$day" "$work" || return 1
+  if [[ -n "$model_index" ]]; then
+    prepare_args=(--index "$model_index")
     return 0
   fi
+  [[ -n "$model_reports" ]] || return 0
   echo "::warning::build-model-report: the index of $tag does not list every report file." \
     "It is rebuilt from the files." >&2
   mkdir -p "$work/files"
   while IFS= read -r name; do
     [[ -n "$name" ]] || continue
     model_download "$tag" "$name" "$work/files" || return 1
-  done <<<"$reports"
+  done <<<"$model_reports"
   # A package command needs no token.
   rebuilt="$(env -u GH_TOKEN uv run hockey-model model-report-reindex --date "$day" \
     --files-dir "$work/files" --out "$work/rebuilt.json")" || return 1
