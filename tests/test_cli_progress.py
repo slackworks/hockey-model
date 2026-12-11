@@ -90,4 +90,7 @@ def test_the_long_commands_are_commands_and_the_quiet_ones_are_named() -> None:
         "report-compare",
         "report-index",
         "report-summary",
+        "model-report-decide",
+        "model-report-prepare",
+        "model-report-reindex",
     }
