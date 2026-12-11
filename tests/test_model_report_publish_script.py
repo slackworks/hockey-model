@@ -276,6 +276,55 @@ def test_an_index_that_fails_the_schema_rules_stops_the_publish(
     assert _writes(tmp_path) == []
 
 
+def test_a_build_older_than_the_newest_on_the_release_is_not_published(
+    fakes: Path, tmp_path: Path
+) -> None:
+    """Another run published a newer build after this one was made."""
+    _handoff(tmp_path, model_report(model_game(1), model_game(3)))
+    env, _ = _release(tmp_path, model_report(model_game(1), model_game(2), generated_at=LATER))
+    result = _publish(fakes, tmp_path, **env)
+    assert result.returncode == 0, result.stderr
+    assert _writes(tmp_path) == []
+    assert "newer build" in result.stderr
+
+
+def _at(hour: int) -> str:
+    return f"2026-11-04T{hour:02d}:00:00.000000+00:00"
+
+
+def test_a_build_whose_entries_all_started_still_records_a_game_that_left(
+    fakes: Path, tmp_path: Path
+) -> None:
+    """The newest file would list a game that left, so an empty file says that it is gone."""
+    history = model_report(model_game(3), model_game(1), generated_at=_at(4))
+    other = model_report(model_game(1), model_game(4), generated_at=_at(2))
+    late = [model_game(i, start_utc=PAST, made_after_start=True) for i in (3, 4)]
+    candidate = model_report(*late, generated_at=_at(19))
+    _, before = _release(tmp_path / "before", history)
+    _handoff(tmp_path, candidate, before)
+    env, _ = _release(tmp_path, history, other)
+    result = _publish(fakes, tmp_path, **env)
+    assert result.returncode == 0, result.stderr
+    published = json.loads(_uploaded(tmp_path, _name(candidate)))
+    assert [game["game_id"] for game in published["games"]] == []
+
+
+def test_an_emptied_build_with_no_score_day_read_is_not_published(
+    fakes: Path, tmp_path: Path
+) -> None:
+    history = model_report(model_game(3), model_game(1), generated_at=_at(4))
+    other = model_report(model_game(1), model_game(4), generated_at=_at(2))
+    late = [model_game(i, start_utc=PAST, made_after_start=True) for i in (3, 4)]
+    candidate = model_report(*late, generated_at=_at(19), score_day=None)
+    _, before = _release(tmp_path / "before", history)
+    out = _handoff(tmp_path, candidate, before)
+    assert (out / "entry.json").exists()
+    env, _ = _release(tmp_path, history, other)
+    result = _publish(fakes, tmp_path, **env)
+    assert result.returncode == 0, result.stderr
+    assert _writes(tmp_path) == []
+
+
 def test_a_changed_byte_stops_the_publish(fakes: Path, tmp_path: Path) -> None:
     report = model_report(model_game())
     out = _handoff(tmp_path, report)

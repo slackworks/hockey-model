@@ -249,6 +249,13 @@ skip() {
 
 [[ -n "$report" ]] || skip "The build of $day adds nothing."
 
+# A newer file answers every lookup first, so an older build adds nothing to the release.
+if [[ -n "$current" ]]; then
+  built_at="$(jq -r '.generated_at' "$report")" || fail "cannot read the time of $name."
+  jq -e --arg at "$built_at" '(.builds | max_by(.generated_at) | .generated_at) > $at' \
+    "$current" >/dev/null && skip "The release holds a newer build than $name."
+fi
+
 # The instants of a report have one fixed shape, so they compare as text. The build compared
 # with its own clock (generated_at), and this job compares with the clock of the upload, because
 # time has passed. The two answers agree when no game starts in between, and then the job's
@@ -266,9 +273,17 @@ kept="$(jq -c --arg now "$now" --argjson published "$published_ids" '
     | .game_id]' "$report")" || fail "cannot read the games of $name."
 total="$(jq '.games | length' "$report")" || fail "cannot count the games of $name."
 count="$(jq 'length' <<<"$kept")" || fail "cannot count the kept games of $name."
+only_left=false
 if ((count < total)); then
   echo "publish-model-report: $((total - count)) game(s) of $name started or are already published; they are left out." >&2
-  ((count > 0)) || skip "Every game of $name started since the build."
+  if ((count == 0)); then
+    # No entry is left, so the file says only that a game left the day, when one did. That needs
+    # an index to compare with, and a read of the score day to be sure that the day is complete.
+    [[ -n "$current" ]] || skip "Every game of $name started since the build."
+    jq -e '.score_day != null' "$report" >/dev/null ||
+      skip "Every game of $name started since the build, and the report has no score_day read."
+    only_left=true
+  fi
   jq -S --argjson kept "$kept" '.games |= map(select(.game_id | IN($kept[])))' "$report" \
     >"$upload_dir/$name" || fail "cannot write $name without the started games."
 else
@@ -283,12 +298,15 @@ if [[ -n "$current" ]]; then
   # games of the whole build.
   built_ids="$(jq -c '[.games[].game_id]' "$report_dir/entry.json")" ||
     fail "cannot read the games of entry.json."
-  changed="$(jq --argjson entry "$entry" --argjson ids "$built_ids" --arg now "$now" '
+  changed="$(jq --argjson entry "$entry" --argjson ids "$built_ids" --arg now "$now" \
+    --argjson only_left "$only_left" '
     (.builds | max_by(.generated_at)) as $newest
     | [$newest.games[] | [.game_id, .content_sha256]] as $pairs
-    | $entry.header_sha256 != $newest.header_sha256
-      or any($entry.games[]; [.game_id, .content_sha256] as $pair | ($pairs | any(. == $pair)) | not)
-      or any($newest.games[]; .start_utc > $now and (.game_id | IN($ids[]) | not))' \
+    | any($newest.games[]; .start_utc > $now and (.game_id | IN($ids[]) | not))
+      or (($only_left | not)
+        and ($entry.header_sha256 != $newest.header_sha256
+          or any($entry.games[]; [.game_id, .content_sha256] as $pair
+            | ($pairs | any(. == $pair)) | not)))' \
     "$current")" || fail "cannot compare $name with the index of $tag."
   [[ "$changed" == "true" ]] || skip "$name holds the numbers of the newest build."
 fi

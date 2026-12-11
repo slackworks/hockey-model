@@ -136,6 +136,14 @@ def test_a_game_that_returns_after_it_left_publishes_again(tmp_path: Path) -> No
     assert (payload["publish"], payload["reason"]) == (True, "new-game")
 
 
+def test_a_build_older_than_the_newest_publishes_nothing(tmp_path: Path) -> None:
+    """A newer file always answers a lookup first, so an older file only adds noise."""
+    newest = _later(model_game(1), model_game(2))
+    older = model_report(model_game(1), model_game(3))
+    payload = _prepare(tmp_path, older, newest)
+    assert (payload["publish"], payload["reason"]) == (False, "unchanged")
+
+
 def test_a_started_game_with_an_entry_is_left_out(tmp_path: Path) -> None:
     """No build corrects a number after puck drop."""
     first = model_report(model_game(1, start_utc=PAST), model_game(2))

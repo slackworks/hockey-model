@@ -89,6 +89,9 @@ def _change(
     """Return why ``view`` is published, or ``None`` when it adds nothing to the release."""
     if index is None:
         return "first-build"
+    # A newer file answers every lookup first, so an older build adds nothing to the release.
+    if report["generated_at"] < newest_build(index)["generated_at"]:
+        return None
     if _game_left(report, index):
         return "game-left"
     # A build with every entry left out has no number to publish.

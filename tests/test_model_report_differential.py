@@ -17,6 +17,7 @@ from model_publish_support import handoff, publish, release, report_name, upload
 from model_report_support import AHEAD, PAST, model_game, model_report, save_report
 
 from hockey_model.model_report_publish import prepare_publish
+from hockey_model.types import HockeyModelError
 
 pytestmark = pytest.mark.filterwarnings("ignore")
 
@@ -73,7 +74,7 @@ def test_the_write_job_decides_as_the_build_does(
     later = [*earlier, _report(other, hours[3], levels[3])] if other is not None else earlier
     env, after = release(root / "after", *later)
     # The Python rules, over the file that the build wrote and the state that the job meets.
-    answer = prepare_publish(file, _index_file(root, after), root / "python", rebuilt=False)
+    answer = _python_answer(file, _index_file(root, after), root / "python")
     result = publish(fakes, root / "prepare", **env)
     assert result.returncode == 0, result.stderr
     published = writes(root / "prepare") != []
@@ -84,6 +85,15 @@ def test_the_write_job_decides_as_the_build_does(
         data = json.loads(uploaded(root / "prepare", report_name(candidate)))
         kept = [game["game_id"] for game in data["games"]]
         assert kept == [game["game_id"] for game in _view(root / "python", answer)]
+
+
+def _python_answer(file: Path, index: Path | None, out: Path) -> dict[str, Any]:
+    """Return the decision of the Python rules, where a refused build counts as not published."""
+    try:
+        return prepare_publish(file, index, out, rebuilt=False)
+    except HockeyModelError:
+        # The write job skips such a build, as the build job fails it.
+        return {"publish": False, "reason": "refused", "file": None}
 
 
 def _index_file(root: Path, index: dict[str, Any] | None) -> Path | None:
