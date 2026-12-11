@@ -2,7 +2,7 @@
 
 import re
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from hockey_model.game import GamePrediction, MissingInput, MissingKind, TrainingInfo
@@ -18,6 +18,14 @@ NO_GAMES_LINE = "No games start on this day."
 NO_SCORE_DAY_LINE = (
     "No good read of the score day worked before this build, so a game of this day may be missing."
 )
+
+
+def model_report_line(day: date) -> str:
+    """Return the daily report line that names the model report release of ``day`` (#453)."""
+    return (
+        f"Model report: the release `model-reports-{day.isoformat()}` holds the numbers of each "
+        "game as JSON, and it takes changes until the last puck drop."
+    )
 
 
 def skipped_reason(row: GameRow) -> str:

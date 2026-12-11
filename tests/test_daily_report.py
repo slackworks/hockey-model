@@ -63,6 +63,17 @@ def test_day_with_no_games_has_no_lines(store: sqlite3.Connection) -> None:
     assert report_json(report)["score_day"] == {"read_at": "2026-01-20T11:00:00.000000+00:00"}
 
 
+def test_a_day_with_games_names_the_model_report_release(store: sqlite3.Connection) -> None:
+    _seed_form(store)
+    add_game(store, 10, "2026-01-20T23:00", "TOR", "BOS", state="FUT")
+    markdown = report_markdown(build_report(store, _model(store), DAY, now=NOW))
+    assert "the release `model-reports-2026-01-20`" in markdown
+
+
+def test_a_day_with_no_games_names_no_model_report(store: sqlite3.Connection) -> None:
+    assert "model-reports-" not in report_markdown(build_report(store, _model(store), DAY, now=NOW))
+
+
 def test_a_day_with_no_good_score_read_says_so(store: sqlite3.Connection) -> None:
     report = build_report(store, _model(store), DAY, now=NOW)
     markdown = report_markdown(report)
