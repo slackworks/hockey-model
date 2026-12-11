@@ -6,6 +6,11 @@
 # published build adds its own report-DATE-HHMMSSZ files. After the puck drop, a run skips a
 # published day, and a run that finds no release publishes the first report of the day late.
 # The cron minute MUST match TRIGGER_MINUTE_UTC in report_trigger.py.
+#
+# The same run publishes the model report to the model-reports-DATE release. It has its own gate
+# output, which stays due until the last puck drop, its own change check, and its own publish job
+# (#453). A skip or a failure of the daily report does not skip it.
+# Design: docs/design/model-report.md.
 name: daily-report
 
 on:
@@ -18,7 +23,7 @@ on:
         type: boolean
         default: false
       dry_run:
-        description: "Build the report and upload it as an artifact, but do not publish a release. A published day is built again. The store cache is still saved."
+        description: "Build both reports and upload them as artifacts, but do not publish a release. A published day is built again. The store cache is still saved."
         type: boolean
         default: false
 
@@ -46,6 +51,9 @@ jobs:
       due: ${{ steps.gate.outputs.due }}
       publish: ${{ steps.gate.outputs.publish }}
       day: ${{ steps.gate.outputs.day }}
+      model_due: ${{ steps.model-gate.outputs.model_due }}
+      model_publish: ${{ steps.model-gate.outputs.model_publish }}
+      model_day: ${{ steps.model-gate.outputs.model_day }}
     steps:
       - name: Start the job timer
         run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
@@ -89,6 +97,35 @@ jobs:
           bash scripts/gate-outputs.sh gate.json >> "$GITHUB_OUTPUT"
           echo "Report gate for $(jq -r '.date' gate.json): $(jq -r '.reason' gate.json)" \
             >> "$GITHUB_STEP_SUMMARY"
+      # The model report stays due until the last puck drop. A failure of the daily gate above
+      # does not skip this step (#453).
+      - id: model-gate
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DISPATCH_FORCE: ${{ inputs.force }}
+          DISPATCH_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          args=()
+          if [[ "$DISPATCH_FORCE" == "true" ]]; then
+            args+=(--force)
+          fi
+          if [[ "$DISPATCH_DRY_RUN" == "true" ]]; then
+            args+=(--dry-run)
+          fi
+          if ! prep_ends="$(bash scripts/prep-running.sh --timeout skip=10 \
+            --timeout prepare=180)"; then
+            echo "::error::the prepare-run lookup failed, so this run cannot tell whether" \
+              "it would wait behind a prepare run" >&2
+            exit 1
+          fi
+          args+=(--prep-ends "$prep_ends")
+          args+=(--margin-seconds "$REPORT_BUDGET_S")
+          bash scripts/model-report-gate.sh "${args[@]}" > model-gate.json
+          cat model-gate.json
+          bash scripts/gate-outputs.sh model-gate.json --prefix model_ >> "$GITHUB_OUTPUT"
+          echo "Model report gate for $(jq -r '.date' model-gate.json): $(jq -r '.reason' model-gate.json)" \
+            >> "$GITHUB_STEP_SUMMARY"
       # The overhead of each job is measured here, so the trigger lead can be set from data.
       - if: always()
         name: Report the job time
@@ -96,7 +133,11 @@ jobs:
 
   build:
     needs: gate
-    if: needs.gate.outputs.due == 'true'
+    # Either report can be due alone. !cancelled() lets one report build when the gate step of
+    # the other failed.
+    if: >-
+      !cancelled() && (needs.gate.outputs.due == 'true'
+      || needs.gate.outputs.model_due == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 360
     # The same group as daily-prepare, so only one run writes the cached store at a time. The
@@ -108,8 +149,11 @@ jobs:
     env:
       DAY: ${{ needs.gate.outputs.day }}
       PUBLISH: ${{ needs.gate.outputs.publish }}
+      MODEL_DAY: ${{ needs.gate.outputs.model_day }}
+      MODEL_PUBLISH: ${{ needs.gate.outputs.model_publish }}
     outputs:
       report_complete: ${{ steps.state.outputs.report_complete }}
+      model_report_complete: ${{ steps.model_state.outputs.model_report_complete }}
     steps:
       - name: Start the job timer
         run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
@@ -132,9 +176,10 @@ jobs:
       # An empty matched key means nothing was restored.
       - if: steps.restore.outputs.cache-matched-key == ''
         run: |
-          echo "::error::No store cache found for this branch. Run daily-prepare on main for $DAY first." >&2
+          echo "::error::No store cache found for this branch. Run daily-prepare on main for ${DAY:-$MODEL_DAY} first." >&2
           exit 1
-      - env:
+      - if: needs.gate.outputs.due == 'true'
+        env:
           HOCKEY_MODEL_DB: ${{ runner.temp }}/hockey-model/store.db
           # daily-report.sh reads this token once and unsets it at the top, so only the gh
           # release calls of the compare step carry it. The feed reads and the packages never
@@ -151,7 +196,7 @@ jobs:
             args+=(--skip-unchanged)
           fi
           bash scripts/daily-report.sh --date "$DAY" --out-dir "$RUNNER_TEMP/report" \
-            ${args[@]+"${args[@]}"}
+            --refreshed-marker "$RUNNER_TEMP/refreshed" ${args[@]+"${args[@]}"}
       # The script writes the complete marker only after every output file is copied. The
       # publish job reads this output, so a report cut short by a crash is never published.
       - id: state
@@ -162,14 +207,47 @@ jobs:
           else
             echo "report_complete=false" >> "$GITHUB_OUTPUT"
           fi
+      # Runs when the daily report failed or was not due. It reads the store that the daily
+      # report refreshed, so both reports of the run give the same win chance (#453).
+      - if: >-
+          !cancelled() && needs.gate.outputs.model_due == 'true'
+          && steps.restore.outputs.cache-matched-key != ''
+        env:
+          HOCKEY_MODEL_DB: ${{ runner.temp }}/hockey-model/store.db
+          # The script reads this token once and unsets it, as daily-report.sh does.
+          REPORT_GH_TOKEN: ${{ github.token }}
+        timeout-minutes: 15
+        run: |
+          args=()
+          if [[ "$MODEL_PUBLISH" == "true" ]]; then
+            args+=(--publish)
+          fi
+          bash scripts/build-model-report.sh --date "$MODEL_DAY" \
+            --out-dir "$RUNNER_TEMP/model-report" \
+            --refreshed-marker "$RUNNER_TEMP/refreshed" ${args[@]+"${args[@]}"}
+      - id: model_state
+        if: always()
+        run: |
+          if [[ -f "$RUNNER_TEMP/model-report/complete" ]]; then
+            echo "model_report_complete=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "model_report_complete=false" >> "$GITHUB_OUTPUT"
+          fi
       # Runs even when the report step failed, so a report written before the budget check
       # is still uploaded. The publish job then fails at the download if nothing was written.
-      - if: always()
+      - if: always() && needs.gate.outputs.due == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: daily-report
           if-no-files-found: warn
           path: ${{ runner.temp }}/report
+      - if: always() && needs.gate.outputs.model_due == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: model-report
+          # An unchanged build writes no file.
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/model-report
       # A backup beside the store doubles the cache. After a failed upgrade it also stops the
       # next run at "backup ... already exists", because this save runs even on a failure. The
       # earlier cache entry holds the store that the backup copied.
@@ -230,3 +308,39 @@ jobs:
       - if: always()
         name: Report the job time
         run: echo "::notice::publish job took $(( $(date +%s) - JOB_START ))s"
+
+  # The one job of the model report that can write releases. It runs no package code and no
+  # uv sync: the build job checked the files, and this job checks their sums (#453).
+  publish-model-report:
+    needs: [gate, build]
+    if: >-
+      !cancelled() && needs.gate.outputs.model_publish == 'true'
+      && needs.build.outputs.model_report_complete == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # The index is a read, change, and write of one asset, so one publish runs at a time for a
+    # day. The group is not the daily publish group: GitHub keeps one waiting job per group, so
+    # a shared group would let one report cancel the publish of the other.
+    concurrency:
+      group: hockey-model-model-publish-${{ needs.gate.outputs.model_day }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    env:
+      DAY: ${{ needs.gate.outputs.model_day }}
+    steps:
+      - name: Start the job timer
+        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: model-report
+          path: ${{ runner.temp }}/model-report
+      - run: bash scripts/publish-model-report.sh --date "$DAY" --report-dir "$RUNNER_TEMP/model-report"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - if: always()
+        name: Report the job time
+        run: echo "::notice::publish-model-report job took $(( $(date +%s) - JOB_START ))s"

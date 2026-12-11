@@ -133,11 +133,11 @@ tag="model-reports-$day"
 decided() {
   local out flags=()
   [[ "$dry_run" == true ]] && flags=(--dry-run)
-  out="$(uv run hockey-model model-report-decide --games "$games" --ahead "$ahead" \
-    --published "$1" ${flags[@]+"${flags[@]}"})" || {
-      echo "model-report-gate: model-report-decide failed; its error is above" >&2
-      return 1
-    }
+  if ! out="$(uv run hockey-model model-report-decide --games "$games" --ahead "$ahead" \
+    --published "$1" ${flags[@]+"${flags[@]}"})"; then
+    echo "model-report-gate: model-report-decide failed; its error is above" >&2
+    return 1
+  fi
   local fields='(.due | type == "boolean") and (.publish | type == "boolean")'
   fields+=' and (.reason | type == "string") and (.lookup_needed | type == "boolean")'
   if ! jq -e "$fields" <<<"$out" >/dev/null 2>&1; then
