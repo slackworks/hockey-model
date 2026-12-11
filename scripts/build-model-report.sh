@@ -112,13 +112,32 @@ rm -f "$out_dir/complete" "$out_dir/SHA256SUMS" "$out_dir/entry.json" \
   "$out_dir/index-rebuilt.json" "$out_dir/model-report-$day-"*.json
 
 if [[ ! -f "$store_dir/prepared-$day" ]]; then
-  due_json="$(uv run hockey-model report-due --date "$day")" || {
+  if ! due_json="$(uv run hockey-model report-due --date "$day")"; then
     echo "build-model-report: report-due failed while checking the puck drop; its error is above" >&2
     exit 1
-  }
+  fi
+  # A string "false" must not skip, so the fields have to have their JSON types.
+  if ! jq -e '(.puck_drop_passed | type == "boolean") and (.games | type == "number")
+    and (.games_outside_window | type == "number")' <<<"$due_json" >/dev/null; then
+    echo "build-model-report: report-due payload lacks a boolean puck_drop_passed, games, or" \
+      "games_outside_window: $due_json" >&2
+    exit 1
+  fi
+  # A feed that lists the day under the wrong date drops every game, and a skip would hide that.
+  outside="$(jq -r '.games_outside_window' <<<"$due_json")"
+  if [[ "$outside" != "0" && "$(jq -r '.games' <<<"$due_json")" == "0" ]]; then
+    echo "build-model-report: $day has no game inside its window, and the feed lists $outside" \
+      "game(s) outside it. The feed date is probably wrong; check report-due's stderr for" \
+      "the game ids." >&2
+    exit 1
+  fi
   if [[ "$(jq -r '.puck_drop_passed' <<<"$due_json")" == "false" ]]; then
-    echo "::notice::build-model-report: no preparation for $day yet, and the first puck drop" \
-      "is still ahead. This run skips; the next hourly prepare can still finish it." >&2
+    notice="build-model-report: no preparation for $day yet, and the first puck drop is still"
+    notice+=" ahead. This run skips; the next hourly prepare can still finish it."
+    echo "::notice::$notice" >&2
+    if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+      echo "$notice" >>"$GITHUB_STEP_SUMMARY"
+    fi
     exit 0
   fi
   echo "build-model-report: no preparation for $day in $store_dir. Run the daily-prepare" \

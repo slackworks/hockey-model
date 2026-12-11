@@ -227,6 +227,61 @@ def test_an_unprepared_day_skips_only_before_the_first_puck_drop(
     assert _out(tmp_path) == []
 
 
+def test_an_unprepared_day_with_a_wrong_feed_date_fails(fakes: Path, tmp_path: Path) -> None:
+    """A feed that lists the day under another date drops every game, and a skip would hide it."""
+    result = _build(
+        fakes,
+        tmp_path,
+        model_report(model_game()),
+        "--publish",
+        HOCKEY_MODEL_DB=str(tmp_path / "empty" / "store.db"),
+        FAKE_DUE_JSON=due_json(puck_drop_passed=False, games=0, games_outside_window=2),
+    )
+    assert result.returncode == 1
+    assert "outside" in result.stderr
+    assert _out(tmp_path) == []
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"puck_drop_passed": "false"},
+        {"games": "0"},
+        {"games_outside_window": None},
+    ],
+)
+def test_an_unprepared_day_needs_a_typed_schedule_answer(
+    fakes: Path, tmp_path: Path, payload: dict[str, Any]
+) -> None:
+    result = _build(
+        fakes,
+        tmp_path,
+        model_report(model_game()),
+        "--publish",
+        HOCKEY_MODEL_DB=str(tmp_path / "empty" / "store.db"),
+        FAKE_DUE_JSON=due_json(**payload),
+    )
+    assert result.returncode == 1
+    assert "report-due payload" in result.stderr
+
+
+def test_the_skip_of_an_unprepared_day_goes_to_the_step_summary(
+    fakes: Path, tmp_path: Path
+) -> None:
+    summary = tmp_path / "summary.md"
+    result = _build(
+        fakes,
+        tmp_path,
+        model_report(model_game()),
+        "--publish",
+        HOCKEY_MODEL_DB=str(tmp_path / "empty" / "store.db"),
+        FAKE_DUE_JSON=due_json(puck_drop_passed=False),
+        GITHUB_STEP_SUMMARY=str(summary),
+    )
+    assert result.returncode == 0, result.stderr
+    assert "no preparation for" in summary.read_text(encoding="utf-8")
+
+
 @pytest.mark.parametrize("extra", [{"HOCKEY_MODEL_DB": ""}, {"REPORT_GH_TOKEN": ""}])
 def test_a_missing_setting_exits_2(fakes: Path, tmp_path: Path, extra: dict[str, str]) -> None:
     env = _env(fakes, tmp_path, HOCKEY_MODEL_DB=str(store_path(tmp_path)))
