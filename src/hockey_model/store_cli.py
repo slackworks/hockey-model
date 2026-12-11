@@ -31,6 +31,7 @@ from hockey_model.report_schema import write_index
 from hockey_model.report_summary import summarize_file
 from hockey_model.report_trigger import (
     first_puck_drop,
+    last_puck_drop,
     prep_blocks_report,
     puck_drop_ahead,
 )
@@ -274,12 +275,12 @@ def _report_index(args: argparse.Namespace) -> tuple[object, int]:
     return {"out": str(args.out), "builds": builds, "file": file_name}, 0
 
 
-def _prep_blocking(args: argparse.Namespace, first: datetime) -> bool:
-    """Return True when a prepare run that holds the store group now outlives the puck drop."""
+def _prep_blocking(args: argparse.Namespace, drop: datetime) -> bool:
+    """Return True when a prepare run that holds the store group now outlives ``drop``."""
     if not args.prep_ends:
         return False
     margin = timedelta(seconds=args.margin_seconds)
-    return prep_blocks_report(parse_iso_utc(args.prep_ends), first, margin)
+    return prep_blocks_report(parse_iso_utc(args.prep_ends), drop, margin)
 
 
 def _report_due(args: argparse.Namespace) -> tuple[object, int]:
@@ -287,7 +288,9 @@ def _report_due(args: argparse.Namespace) -> tuple[object, int]:
     day = args.date if args.date is not None else game_day_of(now)
     closes = game_day_window(day)[1]
     games, outside = _game_day_games(day, closes)
-    first = first_puck_drop(closes, [game.start for game in games])
+    starts = [game.start for game in games]
+    first = first_puck_drop(closes, starts)
+    last = last_puck_drop(closes, starts)
     return {
         "date": day.isoformat(),
         "tag": report_tag(day),
@@ -297,6 +300,9 @@ def _report_due(args: argparse.Namespace) -> tuple[object, int]:
         "puck_drop_passed": now >= first,
         "prep_blocks_report": _prep_blocking(args, first),
         "due": args.force or puck_drop_ahead(now, first, timedelta(seconds=args.margin_seconds)),
+        "last_puck_drop_utc": iso_utc(last),
+        "last_puck_drop_passed": now >= last,
+        "prep_blocks_model_report": _prep_blocking(args, last),
     }, 0
 
 

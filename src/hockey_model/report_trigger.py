@@ -31,6 +31,18 @@ def first_puck_drop(day_closes: datetime, starts: list[datetime]) -> datetime:
     return min(starts) if starts else day_closes
 
 
+def last_puck_drop(day_closes: datetime, starts: list[datetime]) -> datetime:
+    """Return the latest start, or ``day_closes`` when the game day has no games.
+
+    The model report publishes until this time, because a later game still has a forecast to
+    revise (#453).
+    """
+    require_utc(day_closes, "game day close")
+    for start in starts:
+        require_utc(start, "game start")
+    return max(starts) if starts else day_closes
+
+
 def puck_drop_ahead(now: datetime, first_start: datetime, margin: timedelta | None = None) -> bool:
     """Return True while a run that starts at ``now`` can publish before the puck drop.
 
