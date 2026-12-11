@@ -89,6 +89,8 @@ def due_json(**fields: object) -> str:
         "first_puck_drop_utc": "2026-11-04T23:00:00.000000+00:00",
         "puck_drop_passed": True,
         "prep_blocks_report": False,
+        "last_puck_drop_passed": False,
+        "prep_blocks_model_report": False,
     }
     payload.update(fields)
     return json.dumps(payload)
