@@ -6,11 +6,18 @@ The handoff comes from the real prepare code, and a fake `gh` stands for the rel
 import hashlib
 import json
 import shutil
-import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
+from model_publish_support import INDEX_NAME as _INDEX
+from model_publish_support import handoff as _handoff
+from model_publish_support import publish as _publish
+from model_publish_support import release as _release
+from model_publish_support import report_name as _name
+from model_publish_support import uploaded as _uploaded
+from model_publish_support import uploaded_index as _uploaded_index
+from model_publish_support import writes as _writes
 from model_report_support import (
     AHEAD,
     DAY,
@@ -19,83 +26,14 @@ from model_report_support import (
     TAG,
     model_game,
     model_report,
-    save_report,
 )
 from report_script_support import SHA, _calls, _env, _run
 
 from hockey_model.model_report import check_model_report, game_content_sha256
-from hockey_model.model_report_index import add_build, check_model_report_index, index_entry
-from hockey_model.model_report_publish import prepare_publish
+from hockey_model.model_report_index import add_build, index_entry
 
-_INDEX = f"index-{DAY}.json"
 _LATEST = "2026-11-04T22:20:13.000000+00:00"
 GENERATED_AT = "2026-11-04T20:20:13.000000+00:00"
-
-
-def _handoff(
-    tmp_path: Path,
-    report: dict[str, Any],
-    index: dict[str, Any] | None = None,
-    *,
-    rebuilt: bool = False,
-) -> Path:
-    built = save_report(report, tmp_path / "built")
-    index_path = None
-    if index is not None:
-        index_path = tmp_path / "built" / "index.json"
-        index_path.write_text(json.dumps(index), encoding="utf-8")
-    out = tmp_path / "handoff"
-    prepare_publish(built, index_path, out, rebuilt=rebuilt)
-    (out / "complete").touch()
-    return out
-
-
-def _release(
-    tmp_path: Path, *reports: dict[str, Any], with_index: bool = True
-) -> tuple[dict[str, str], dict[str, Any] | None]:
-    """Return the environment of a release that holds ``reports``, and its index."""
-    remote = tmp_path / "remote"
-    remote.mkdir(exist_ok=True)
-    index = None
-    names = []
-    for report in reports:
-        path = save_report(report, remote)
-        names.append(path.name)
-        index = add_build(index, DAY, index_entry(report, path.read_bytes()))
-    if with_index and index is not None:
-        (remote / _INDEX).write_text(json.dumps(index), encoding="utf-8")
-        names.append(_INDEX)
-    env = {
-        "FAKE_RELEASES": f"{TAG}\n",
-        "FAKE_ASSETS": "\n".join(names),
-        "FAKE_REMOTE_DIR": str(remote),
-    }
-    return env, index
-
-
-def _publish(fakes: Path, tmp_path: Path, **extra: str) -> subprocess.CompletedProcess[str]:
-    env = _env(fakes, tmp_path, **extra)
-    args = ("--date", DAY, "--report-dir", str(tmp_path / "handoff"))
-    return _run("publish-model-report.sh", env, *args)
-
-
-def _writes(tmp_path: Path) -> list[str]:
-    verbs = ("gh release upload", "gh release create", "gh release edit", "gh release delete")
-    return [c for c in _calls(tmp_path) if c.startswith(verbs)]
-
-
-def _uploaded(tmp_path: Path, name: str) -> bytes:
-    return (tmp_path / "handoff" / "upload" / name).read_bytes()
-
-
-def _uploaded_index(tmp_path: Path) -> dict[str, Any]:
-    index = json.loads(_uploaded(tmp_path, _INDEX))
-    check_model_report_index(index)
-    return index
-
-
-def _name(report: dict[str, Any]) -> str:
-    return f"model-report-{DAY}-{report['generated_at'][11:19].replace(':', '')}Z.json"
 
 
 def test_the_first_build_of_a_day_creates_the_release(fakes: Path, tmp_path: Path) -> None:
