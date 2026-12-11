@@ -296,7 +296,8 @@ A day has at most one build for each hourly run plus manual runs, far below the 
 
 1. A published model report file is never replaced and never deleted, except under "If the NHL objects".
 2. A build holds each game of the day that has not started at its build time, and each started game with no published entry.
-3. A build is published when a game has no published entry, when a `content_sha256` differs from the newest one of its game, when a game that has not started left the game list of the day, or when `header_sha256` differs.
+3. A build is published when a game has no published entry, when a `content_sha256` differs from the one in the newest build, when the newest build lacks a game of this build, when a game that has not started left the game list of the day, or when `header_sha256` differs.
+A game that left the day and came back is therefore new again, because the newest file says that it left.
 4. A revised number is a new file. The old file stays, and the index shows both hashes.
 5. A game that started gets no revised entry. No build corrects a number after puck drop.
 6. A game with no entry before its start can get one late entry with `made_after_start` true.

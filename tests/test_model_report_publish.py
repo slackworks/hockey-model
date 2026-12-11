@@ -124,6 +124,17 @@ def test_a_game_is_compared_with_its_newest_entry(tmp_path: Path) -> None:
     assert payload["reason"] == "unchanged"
 
 
+def test_a_game_that_returns_after_it_left_publishes_again(tmp_path: Path) -> None:
+    """The newest file without a game says that it left, even when an older file holds it."""
+    first = model_report(model_game(1), model_game(2))
+    left = _later(model_game(1))
+    built = model_report(
+        model_game(1), model_game(2), generated_at="2026-11-04T22:20:13.000000+00:00"
+    )
+    payload = _prepare(tmp_path, built, first, left)
+    assert (payload["publish"], payload["reason"]) == (True, "new-game")
+
+
 def test_a_started_game_with_an_entry_is_left_out(tmp_path: Path) -> None:
     """No build corrects a number after puck drop."""
     first = model_report(model_game(1, start_utc=PAST), model_game(2))

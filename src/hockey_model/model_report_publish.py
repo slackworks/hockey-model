@@ -68,11 +68,12 @@ def _game_left(report: Mapping[str, Any], index: Mapping[str, Any]) -> bool:
 
 
 def _game_change(view: Mapping[str, Any], index: Mapping[str, Any]) -> str | None:
-    """Return why a game of ``view`` differs from its newest published entry, or ``None``."""
-    newest: dict[int, str] = {}
-    # The builds are oldest first, so the last write of a game is its newest entry.
-    for build in index["builds"]:
-        newest.update({game["game_id"]: game["content_sha256"] for game in build["games"]})
+    """Return why a game of ``view`` differs from the newest published build, or ``None``.
+
+    The newest build holds every game that had not started, so a game that it lacks left the day
+    and is new again, even when an older build holds it with the same numbers.
+    """
+    newest = {game["game_id"]: game["content_sha256"] for game in newest_build(index)["games"]}
     for game in view["games"]:
         if game["game_id"] not in newest:
             return "new-game"
