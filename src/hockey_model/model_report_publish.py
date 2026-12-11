@@ -126,6 +126,13 @@ def prepare_publish(
     name = None
     if reason is not None:
         name = model_report_file(view)
+        if not view["games"] and report.get("score_day") is None:
+            # Without a read of the score day, a store that nobody read also shows no game.
+            raise HockeyModelError(
+                f"model-report-prepare: a game left the day, and no read of the score day proves "
+                f"that {name} is complete (score_day is null); the next refresh that reads the "
+                "score day lets the build publish"
+            )
         check_upload(view, name)
         data = _json_bytes(view)
         entry = index_entry(view, data)

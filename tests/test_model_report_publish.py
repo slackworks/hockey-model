@@ -172,6 +172,16 @@ def test_a_day_whose_last_game_left_publishes_an_empty_build(tmp_path: Path) -> 
     assert _published_ids(tmp_path, payload) == []
 
 
+def test_a_game_that_left_the_day_needs_a_score_day_read_to_be_recorded(tmp_path: Path) -> None:
+    """A store that nobody read shows no game, so a build must not say that a game left."""
+    first = model_report(model_game(1, start_utc=PAST), model_game(2))
+    started = model_game(1, start_utc=PAST, made_after_start=True)
+    built = _later(started, score_day=None)
+    with pytest.raises(HockeyModelError, match="a game left the day.*score_day"):
+        _prepare(tmp_path, built, first)
+    assert not (tmp_path / "out").exists()
+
+
 def test_an_empty_build_with_no_score_day_read_is_refused(tmp_path: Path) -> None:
     with pytest.raises(HockeyModelError, match="score_day"):
         _prepare(tmp_path, model_report(score_day=None))
