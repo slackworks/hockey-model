@@ -203,11 +203,33 @@ if [[ -n "$current" ]]; then
     fail "$current is not an index of $day that follows model_report_index.schema.json."
 fi
 
+# A create that fails can leave a draft under the tag, and the tags lookup does not show a draft.
+# The next run would then create the release again and fail. The run checked before the create
+# that no release had the tag, so a draft with the tag now is the one that the create left.
+clean_draft() {
+  local drafts
+  if ! drafts="$(GH_TOKEN="$read_token" gh release list --limit 1000 --json tagName,isDraft \
+    --jq '.[] | select(.isDraft) | .tagName')"; then
+    echo "publish-model-report: cannot list drafts; delete any draft of $tag by hand." >&2
+    return 0
+  fi
+  if grep -qxF "$tag" <<<"$drafts"; then
+    if GH_TOKEN="$read_token" gh release delete "$tag" --yes; then
+      echo "publish-model-report: deleted the draft of $tag that the failed create left." >&2
+    else
+      echo "publish-model-report: cannot delete the draft of $tag; delete it by hand." >&2
+    fi
+  fi
+}
+
 # Run one release write with the token. A failure stops the script and names the step.
 release_write() {
   local what="$1"
   shift
   if ! GH_TOKEN="$read_token" gh "$@"; then
+    if [[ "$1 $2" == "release create" ]]; then
+      clean_draft
+    fi
     echo "publish-model-report: $what failed on $tag; gh's error is above. The release may be partly updated. Run the workflow again; the next build repairs the index." >&2
     exit 1
   fi

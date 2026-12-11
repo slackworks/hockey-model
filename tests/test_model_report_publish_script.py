@@ -520,6 +520,53 @@ def test_a_failed_release_write_says_how_to_go_on(fakes: Path, tmp_path: Path, v
     assert "Run the workflow again" in result.stderr
 
 
+def _deletes(tmp_path: Path) -> list[str]:
+    return [c for c in _calls(tmp_path) if c.startswith("gh release delete")]
+
+
+def test_a_failed_create_deletes_the_draft_that_it_left(fakes: Path, tmp_path: Path) -> None:
+    """The tags lookup hides a draft, so the next run would create the release again and fail."""
+    _handoff(tmp_path, model_report(model_game()))
+    result = _publish(fakes, tmp_path, FAKE_WRITE_FAIL="create", FAKE_DRAFT_AFTER_CREATE=TAG)
+    assert result.returncode == 1
+    assert _deletes(tmp_path) == [f"gh release delete {TAG} --yes"]
+    assert "deleted the draft" in result.stderr
+
+
+def test_a_failed_create_with_no_draft_deletes_nothing(fakes: Path, tmp_path: Path) -> None:
+    _handoff(tmp_path, model_report(model_game()))
+    result = _publish(
+        fakes, tmp_path, FAKE_WRITE_FAIL="create", FAKE_DRAFT_AFTER_CREATE="model-reports-1999"
+    )
+    assert result.returncode == 1
+    assert _deletes(tmp_path) == []
+
+
+@pytest.mark.parametrize(
+    ("failure", "message"),
+    [
+        ({"FAKE_DELETE_FAIL": "1", "FAKE_DRAFT_AFTER_CREATE": TAG}, "delete it by hand"),
+        ({"FAKE_LIST_FAIL_AFTER_CREATE": "1"}, f"delete any draft of {TAG} by hand"),
+    ],
+)
+def test_a_draft_that_cannot_be_deleted_is_named(
+    fakes: Path, tmp_path: Path, failure: dict[str, str], message: str
+) -> None:
+    _handoff(tmp_path, model_report(model_game()))
+    result = _publish(fakes, tmp_path, FAKE_WRITE_FAIL="create", **failure)
+    assert result.returncode == 1
+    assert message in result.stderr
+
+
+def test_a_failed_upload_deletes_no_release(fakes: Path, tmp_path: Path) -> None:
+    env, index = _release(tmp_path, model_report(model_game()))
+    later = model_report(model_game(expected_goals=None), generated_at=LATER)
+    _handoff(tmp_path, later, index)
+    result = _publish(fakes, tmp_path, FAKE_WRITE_FAIL="upload", FAKE_DRAFT_AFTER_CREATE=TAG, **env)
+    assert result.returncode == 1
+    assert _deletes(tmp_path) == []
+
+
 @pytest.mark.parametrize("extra", [{"GH_TOKEN": ""}, {"GITHUB_SHA": ""}])
 def test_a_missing_setting_exits_2(fakes: Path, tmp_path: Path, extra: dict[str, str]) -> None:
     assert _publish(fakes, tmp_path, **extra).returncode == 2
