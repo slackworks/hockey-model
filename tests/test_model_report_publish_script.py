@@ -5,6 +5,7 @@ The handoff comes from the real prepare code, and a fake `gh` stands for the rel
 
 import hashlib
 import json
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -208,6 +209,39 @@ def test_a_game_that_started_early_did_not_leave_the_day(fakes: Path, tmp_path: 
     env, _ = _release(tmp_path, model_report(model_game(1), model_game(2), generated_at=LATER))
     result = _publish(fakes, tmp_path, **env)
     assert result.returncode == 0, result.stderr
+    assert _writes(tmp_path) == []
+
+
+@pytest.mark.parametrize(
+    "filter_text",
+    [
+        "[.builds[].games[].game_id] | unique",
+        ".games | length",
+        "length",
+        ".builds",
+    ],
+)
+def test_a_jq_failure_names_the_step_and_publishes_nothing(
+    fakes: Path, tmp_path: Path, filter_text: str
+) -> None:
+    """Under set -e a bare jq failure would stop the script with no word about the release."""
+    real = shutil.which("jq")
+    shim = fakes / "jq"
+    shim.write_text(
+        "#!/usr/bin/env bash\n"
+        'for arg in "$@"; do\n'
+        '  if [[ "$arg" == "$FAKE_JQ_FAIL" ]]; then echo "jq boom" >&2; exit 5; fi\n'
+        "done\n"
+        f'exec "{real}" "$@"\n',
+        encoding="utf-8",
+    )
+    shim.chmod(0o755)
+    env, index = _release(tmp_path, model_report(model_game()))
+    later = model_report(model_game(expected_goals=None), generated_at=LATER)
+    _handoff(tmp_path, later, index)
+    result = _publish(fakes, tmp_path, FAKE_JQ_FAIL=filter_text, **env)
+    assert result.returncode == 1
+    assert "Nothing was published" in result.stderr
     assert _writes(tmp_path) == []
 
 

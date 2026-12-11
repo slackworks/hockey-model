@@ -185,24 +185,25 @@ skip() {
 now="$(date -u +%Y-%m-%dT%H:%M:%S.000000+00:00)"
 published_ids='[]'
 if [[ -n "$current" ]]; then
-  published_ids="$(jq -c '[.builds[].games[].game_id] | unique' "$current")"
+  published_ids="$(jq -c '[.builds[].games[].game_id] | unique' "$current")" ||
+    fail "cannot read the games of the index of $tag."
 fi
 kept="$(jq -c --arg now "$now" --argjson published "$published_ids" '
   [.games[]
     | select(.made_after_start or .start_utc > $now)
     | select((.made_after_start and (.game_id | IN($published[]))) | not)
     | .game_id]' "$report")" || fail "cannot read the games of $name."
-total="$(jq '.games | length' "$report")"
-count="$(jq 'length' <<<"$kept")"
+total="$(jq '.games | length' "$report")" || fail "cannot count the games of $name."
+count="$(jq 'length' <<<"$kept")" || fail "cannot count the kept games of $name."
 if ((count < total)); then
   echo "publish-model-report: $((total - count)) game(s) of $name started or are already published; they are left out." >&2
   ((count > 0)) || skip "Every game of $name started since the build."
   jq -S --argjson kept "$kept" '.games |= map(select(.game_id | IN($kept[])))' "$report" \
-    >"$upload_dir/$name"
+    >"$upload_dir/$name" || fail "cannot write $name without the started games."
 else
   cp "$report" "$upload_dir/$name"
 fi
-sha="$(sha256sum "$upload_dir/$name" | cut -d ' ' -f 1)"
+sha="$(sha256sum "$upload_dir/$name" | cut -d ' ' -f 1)" || fail "cannot hash $name."
 entry="$(jq -c --arg sha "$sha" --argjson kept "$kept" \
   '.sha256 = $sha | .games |= map(select(.game_id | IN($kept[])))' "$report_dir/entry.json")" ||
   fail "cannot write the index entry of $name."
@@ -221,7 +222,7 @@ if [[ -n "$current" ]]; then
       or any($newest.games[]; .start_utc > $now and (.game_id | IN($ids[]) | not))' \
     "$current")" || fail "cannot compare $name with the index of $tag."
   [[ "$changed" == "true" ]] || skip "$name holds the numbers of the newest build."
-  builds="$(jq -c '.builds' "$current")"
+  builds="$(jq -c '.builds' "$current")" || fail "cannot read the builds of the index of $tag."
 else
   builds='[]'
 fi
