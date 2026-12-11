@@ -40,8 +40,7 @@ def score_day_json(read_at: datetime | None) -> dict[str, Any] | None:
     """Return the ``score_day`` block of a report, or ``None`` when no good read covered it.
 
     A report with no game reads the same day in ``daily`` and in ``model-report``, so the block
-    is one shape in both. The publish step of #453 refuses an empty build unless this block is
-    present, which is why the block is written now and the step is not.
+    is one shape in both. The model report publish refuses an empty build with no block (#453).
     """
     return None if read_at is None else {"read_at": iso_utc(read_at)}
 

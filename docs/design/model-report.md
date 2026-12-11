@@ -2,8 +2,8 @@
 
 Issue #443: "Publish a per-game model report (win, goalie, player) for many consumers".
 
-Status: proposed.
-The owner approves this design before any code starts.
+Status: approved by the owner on 2026-12-04.
+#452 builds version 1, and #453 publishes it.
 
 ## Problem
 
@@ -181,7 +181,7 @@ A new player model therefore does not change `models.win.version`, which a consu
 `score_day` names the newest good read of the score day before the build, or null when no read of it worked.
 A build of a day that nobody read has no game, and without this block it looks like a day with no game (#473).
 The daily report writes the same block, so one rule serves both.
-The publish step of #453 refuses an empty build unless the block is present.
+The publish refuses an empty build unless the block is present.
 
 ### Later blocks: team context
 
@@ -280,7 +280,11 @@ The daily report gives a person the win chances of one day, and the model report
 
 An index entry holds `file`, `sha256`, `generated_at`, `schema_version`, `code_sha`, `header_sha256`, and a `games` list.
 `header_sha256` is the hash of the file without `games` and `generated_at`, so it covers `models`, `level`, `credits`, `limitations`, and `training_gaps`.
-Each item of that list holds `game_id`, `content_sha256`, `as_of`, and `made_after_start`.
+It covers `score_day` only as present or null, because the read time moves on every refresh and would publish a build each hour.
+Each item of that list holds `game_id`, `content_sha256`, `as_of`, `made_after_start`, and `start_utc`.
+The write job reads `start_utc` to tell whether a game that left the day had started.
+The index schema is [model_report_index.schema.json](../../src/hockey_model/model_report_index.schema.json).
+A release is not marked as the latest release of the repository.
 
 No alias file with a fixed name exists.
 A consumer therefore always names the build that it used.
@@ -298,7 +302,8 @@ A day has at most one build for each hourly run plus manual runs, far below the 
 6. A game with no entry before its start can get one late entry with `made_after_start` true.
 7. A postponed game has a `skipped` note and a null `win`. When it gets a new date, it appears in the release of that date. #446 checks that the code can see a postponement.
 
-A release that exists with no index, or that holds a report file that the index does not list, stops the publish. The index is then rebuilt from the files before the next build, so rules 5 and 6 read a complete record.
+A release that exists with no index, or that holds a report file that the index does not list, stops the publish of a build that did not see it.
+The next build rebuilds the index from the files, so rules 5 and 6 read a complete record, and the write job uploads the rebuilt index.
 
 Rule 5 means that an error found after puck drop stays in the record.
 A corrected view is a restatement, and it does not go into a model report release (`docs/design/artifact-provenance.md`, "Modes").
@@ -319,7 +324,8 @@ A publish that waits and is replaced loses nothing, because the next run compare
 ### The workflow and its token
 
 The model report build runs in the `build` job of `daily-report.yml`, which already holds the store.
-The model report publish runs in its `publish` job.
+It runs after the daily report and reads the store as the daily report refreshed it.
+The model report publish runs in its own `publish-model-report` job.
 
 The publish uses the built-in `github.token` with `contents: write` on one job only, as the daily report publish does (`.github/workflows/daily-report.yml:206-207`, `:225-227`).
 That job is the boundary of the token, so it runs no package code and no `uv sync`.
@@ -330,7 +336,9 @@ No `PBP_RELEASE_TOKEN` secret and no other new secret is needed.
 No reason for a separate token was found, because the releases are in the same repository and nothing has to start from a release event.
 
 Its script reads the token once, unsets it, and gives it to the release calls only, as `scripts/publish-daily-report.sh:26-35` does.
-The index is a read, change, and write of one asset, so one publish runs at a time for each day, in the `hockey-model-publish-DAY` group.
+The index is a read, change, and write of one asset, so one publish runs at a time for each day, in the `hockey-model-model-publish-DAY` group.
+The group is not the one of the daily report publish.
+GitHub keeps one waiting job for a group, so a shared group would let one publish cancel the other.
 
 ### Checks before an upload
 
@@ -340,11 +348,12 @@ The index is a read, change, and write of one asset, so one publish runs at a ti
 4. The numbers agree with each other. `home` and `away` of `win` sum to 1, and each interval holds its value. The regulation results sum to 1. A count has no negative `min` or `mean`, except `plus_minus` and a margin. Each `game_id` appears once, and `date` matches the file name.
 5. Each block has its model: `score` needs `models.score`, a goalie `forecast` needs `models.goalie`, and `skaters` needs `models.player`.
 6. No name or note holds a control character or a text direction character.
-7. Just before the upload, the write job removes each entry with `made_after_start` false whose game has started, and publishes the rest.
+7. Just before the upload, the write job removes each entry with `made_after_start` false whose game has started, and publishes the rest. It also removes a late entry of a game that the index already lists, which two builds can make when one publishes between them.
 
 The removal changes the file hash and the `games` list of the index entry, and the write job computes both again with `jq`.
 The other entries keep their `content_sha256`, and `header_sha256` does not cover `games`.
 A file with no entry left is not published.
+A build that holds no entry because the last game left the day is different: it is published when it carries `score_day`, so the lookup rule sees that the game left.
 The write job then applies rule 3 to what is left, with a `jq` compare against the newest index entry.
 It publishes only when a remaining `game_id` and `content_sha256` pair is new, when `header_sha256` differs, or when a game of that entry that has not started is not in the build.
 The lookup rule does not change, because a removed game started before the file exists.
@@ -353,6 +362,7 @@ A removed game with no earlier entry gets its one late entry under rule 6.
 ### The daily report
 
 The daily report stays as it is, because a consumer reads it.
+Its Markdown copy names the `model-reports-DATE` release on a day with games.
 For one build run, `home_win` of the daily report and `win.home` of the model report are equal.
 `AGENTS.md` requires that the daily report grows with each new output, so each model report step adds its line there.
 `AGENTS.md` also holds data that no model feature reads out of the daily report until a feature reads it.
