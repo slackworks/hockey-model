@@ -147,6 +147,25 @@ if [[ -f "$report_dir/entry.json" ]]; then
     fail "entry.json does not describe $name; it must hold exactly the file, hash, time, commit, and games of the report."
 fi
 
+# The build job made the rebuilt index, so each entry is made again from the release file that it
+# names. Only the header hash comes from the index, because jq cannot compute it.
+verify_rebuilt() {
+  local index="$1" files file sha header derived
+  files="$(jq -r '.builds[].file' "$index")" || fail "cannot read the builds of $index."
+  while IFS= read -r file; do
+    [[ -n "$file" ]] || continue
+    GH_TOKEN="$read_token" model_download "$tag" "$file" "$remote_dir" ||
+      fail "the release read failed."
+    sha="$(sha256sum "$remote_dir/$file" | cut -d ' ' -f 1)" || fail "cannot hash $file."
+    header="$(jq -r --arg file "$file" '.builds[] | select(.file == $file) | .header_sha256' \
+      "$index")" || fail "cannot read the header hash of $file in $index."
+    derived="$(entry_of "$remote_dir/$file" "$sha" "$header")" || fail "cannot read $file."
+    jq -e --arg file "$file" --argjson derived "$derived" \
+      '.builds[] | select(.file == $file) | . == $derived' "$index" >/dev/null ||
+      fail "the rebuilt index does not match the release file $file."
+  done <<<"$files"
+}
+
 # Read the release: set answer, assets, current (the index to add to, or empty), and repair.
 answer="$(GH_TOKEN="$read_token" release_status "$tag")"
 case "$answer" in
@@ -167,6 +186,7 @@ if [[ "$answer" == "published" ]]; then
     unlisted="$(model_unlisted "$model_reports" "$report_dir/index-rebuilt.json")" ||
       fail "index-rebuilt.json cannot be read."
     if [[ -z "$unlisted" ]]; then
+      verify_rebuilt "$report_dir/index-rebuilt.json"
       current="$report_dir/index-rebuilt.json"
       repair=true
     fi

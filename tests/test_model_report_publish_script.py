@@ -422,6 +422,37 @@ def test_a_rebuilt_index_repairs_the_release(fakes: Path, tmp_path: Path) -> Non
     assert _uploaded_index(tmp_path) == index
 
 
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"sha256": "f" * 64},
+        {"games": []},
+        {"generated_at": "2026-11-04T23:59:59.000000+00:00"},
+        {"code_sha": "0" * 40},
+    ],
+)
+def test_a_rebuilt_index_that_contradicts_a_release_file_is_refused(
+    fakes: Path, tmp_path: Path, change: dict[str, Any]
+) -> None:
+    """The build job made the index, so the write job checks it against the files it replaces."""
+    first = model_report(model_game())
+    env, index = _release(tmp_path, first, with_index=False)
+    assert index is not None
+    out = _handoff(tmp_path, model_report(model_game(), generated_at=LATER), index, rebuilt=True)
+    rebuilt = json.loads((out / "index-rebuilt.json").read_text(encoding="utf-8"))
+    rebuilt["builds"][0] = {**rebuilt["builds"][0], **change}
+    (out / "index-rebuilt.json").write_text(json.dumps(rebuilt), encoding="utf-8")
+    sums = [
+        f"{hashlib.sha256((out / n).read_bytes()).hexdigest()}  {n}\n"
+        for n in ["index-rebuilt.json"]
+    ]
+    (out / "SHA256SUMS").write_text("".join(sums), encoding="utf-8")
+    result = _publish(fakes, tmp_path, **env)
+    assert result.returncode == 1
+    assert "does not match" in result.stderr
+    assert _writes(tmp_path) == []
+
+
 def test_a_rebuilt_index_takes_the_new_build_too(fakes: Path, tmp_path: Path) -> None:
     first = model_report(model_game())
     env, index = _release(tmp_path, first, with_index=False)
