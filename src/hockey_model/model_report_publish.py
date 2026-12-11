@@ -17,6 +17,7 @@ from hockey_model.json_schema import read_json_object
 from hockey_model.model_report import model_report_file
 from hockey_model.model_report_checks import check_upload
 from hockey_model.model_report_index import (
+    add_build,
     check_model_report_index,
     header_sha256,
     index_entry,
@@ -127,7 +128,10 @@ def prepare_publish(
         name = model_report_file(view)
         check_upload(view, name)
         data = _json_bytes(view)
-        files = {name: data, ENTRY_FILE: _json_bytes(index_entry(view, data))}
+        entry = index_entry(view, data)
+        # Check 2: the index that the write job builds from this entry must pass its schema.
+        add_build(index, report["date"], entry)
+        files = {name: data, ENTRY_FILE: _json_bytes(entry)}
     if rebuilt and index is not None:
         files[REBUILT_INDEX_FILE] = _json_bytes(index)
     out_dir.mkdir(parents=True, exist_ok=True)

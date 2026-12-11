@@ -21,6 +21,7 @@ from model_report_support import (
     save_report,
 )
 
+from hockey_model import model_report_publish as publish
 from hockey_model.model_report_index import add_build, check_model_report_index, index_entry
 from hockey_model.model_report_publish import prepare_publish
 from hockey_model.types import HockeyModelError
@@ -179,6 +180,21 @@ def test_an_empty_build_with_no_score_day_read_is_refused(tmp_path: Path) -> Non
 def test_a_build_that_fails_a_check_writes_nothing(tmp_path: Path) -> None:
     with pytest.raises(HockeyModelError, match="appears twice"):
         _prepare(tmp_path, model_report(model_game(1), model_game(1)))
+    assert not (tmp_path / "out").exists()
+
+
+def test_an_entry_that_fails_the_index_schema_writes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The report schema and the index schema are two files, and check 2 holds them together."""
+    good = publish.index_entry
+
+    def bad(report: dict[str, Any], data: bytes) -> dict[str, Any]:
+        return {**good(report, data), "code_sha": "not a commit"}
+
+    monkeypatch.setattr(publish, "index_entry", bad)
+    with pytest.raises(HockeyModelError, match="model_report_index.schema.json"):
+        _prepare(tmp_path, model_report(model_game()))
     assert not (tmp_path / "out").exists()
 
 
