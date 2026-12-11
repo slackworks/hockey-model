@@ -340,6 +340,7 @@ No reason for a separate token was found, because the releases are in the same r
 
 Its script reads the token once, unsets it, and gives it to the release calls only, as `scripts/publish-daily-report.sh:26-35` does.
 The index is a read, change, and write of one asset, so one publish runs at a time for each day, in the `hockey-model-model-publish-DAY` group.
+The publish job runs only for the default branch, because a published file stays: a manual run of a feature branch builds with unreviewed code and can still write a dry run artifact.
 The group is not the one of the daily report publish.
 GitHub keeps one waiting job for a group, so a shared group would let one publish cancel the other.
 

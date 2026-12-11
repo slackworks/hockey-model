@@ -80,8 +80,15 @@ def test_the_model_report_has_its_own_completion_marker() -> None:
     condition = job_condition(WORKFLOW.read_text(encoding="utf-8"), "publish-model-report")
     assert condition == (
         "!cancelled() && needs.gate.outputs.model_publish == 'true' "
-        "&& needs.build.outputs.model_report_complete == 'true'"
+        "&& needs.build.outputs.model_report_complete == 'true' "
+        "&& github.ref == 'refs/heads/main'"
     )
+
+
+def test_only_a_run_on_the_default_branch_publishes_the_model_report() -> None:
+    """A manual run of a feature branch builds with unreviewed code, and a published file stays."""
+    condition = job_condition(WORKFLOW.read_text(encoding="utf-8"), "publish-model-report")
+    assert "github.ref == 'refs/heads/main'" in condition
 
 
 def test_the_daily_publish_does_not_wait_for_the_model_report() -> None:

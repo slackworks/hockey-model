@@ -316,6 +316,7 @@ jobs:
     if: >-
       !cancelled() && needs.gate.outputs.model_publish == 'true'
       && needs.build.outputs.model_report_complete == 'true'
+      && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # The index is a read, change, and write of one asset, so one publish runs at a time for a
