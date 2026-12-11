@@ -38,7 +38,7 @@ def release(
 ) -> tuple[dict[str, str], dict[str, Any] | None]:
     """Return the environment of a release that holds ``reports``, and its index."""
     remote = tmp_path / "remote"
-    remote.mkdir(exist_ok=True)
+    remote.mkdir(parents=True, exist_ok=True)
     index = None
     names = []
     for report in reports:
