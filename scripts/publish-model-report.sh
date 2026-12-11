@@ -1,0 +1,259 @@
+#!/usr/bin/env bash
+# Publish one build of the model report to the model-reports-DATE release.
+#
+# Usage: publish-model-report.sh --date YYYY-MM-DD --report-dir DIR [--help]
+#   --date        Eastern game day of the report.
+#   --report-dir  Directory that build-model-report.sh wrote.
+#
+# This script holds the write token, so it runs no package code: only bash, jq, gh, and
+# sha256sum. It reads GH_TOKEN once, unsets it, and gives it to the release calls only.
+# Needs GITHUB_SHA, the commit that built the first report of the day.
+#
+# Steps:
+#   1. Check each file against SHA256SUMS.
+#   2. Read the index of the release. A release that holds a report file that its index does
+#      not list stops the run, unless the build sent a rebuilt index that lists every file.
+#   3. Remove each entry whose game started since the build, and each late entry of a game that
+#      the release already holds. A file with no entry left is not published.
+#   4. Publish only when a game is new or changed, a game that is ahead left the day, or the
+#      header changed.
+#   5. Upload the report file, then the index. A published report file is never replaced.
+#
+# Exit 0 when the release is current, also when nothing was uploaded. Exit 1 when a check or a
+# release call fails. Exit 2 for a bad argument or a missing setting.
+set -euo pipefail
+
+read_token="${GH_TOKEN:-}"
+unset GH_TOKEN
+
+day=""
+report_dir=""
+here="$(dirname "$0")"
+# shellcheck source=scripts/usage.sh
+source "$here/usage.sh"
+
+while (($# > 0)); do
+  case "$1" in
+  --date)
+    if (($# < 2)); then
+      echo "publish-model-report: --date needs a value YYYY-MM-DD; see --help" >&2
+      exit 2
+    fi
+    day="$2"
+    shift 2
+    ;;
+  --report-dir)
+    if (($# < 2)); then
+      echo "publish-model-report: --report-dir needs a directory; see --help" >&2
+      exit 2
+    fi
+    report_dir="$2"
+    shift 2
+    ;;
+  -h | --help)
+    usage
+    exit 0
+    ;;
+  *)
+    echo "publish-model-report: unknown argument '$1'; see --help" >&2
+    exit 2
+    ;;
+  esac
+done
+
+if [[ -z "$day" || -z "$report_dir" ]]; then
+  echo "publish-model-report: --date and --report-dir are required; see --help" >&2
+  exit 2
+fi
+# shellcheck source=scripts/valid-day.sh
+source "$here/valid-day.sh"
+# shellcheck source=scripts/release-exists.sh
+source "$here/release-exists.sh"
+# shellcheck source=scripts/model-release.sh
+source "$here/model-release.sh"
+if ! is_valid_day "$day"; then
+  echo "publish-model-report: --date '$day' is not a real date YYYY-MM-DD; see --help" >&2
+  exit 2
+fi
+# An empty token makes gh fall back to the stored login, so a local run would publish as a person.
+if [[ -z "$read_token" ]]; then
+  echo "publish-model-report: GH_TOKEN is empty. Set it to the release token." >&2
+  exit 2
+fi
+if [[ -z "${GITHUB_SHA:-}" ]]; then
+  echo "publish-model-report: GITHUB_SHA must name the commit that built the report" >&2
+  exit 2
+fi
+
+fail() {
+  echo "publish-model-report: $* Nothing was published." >&2
+  exit 1
+}
+
+tag="model-reports-$day"
+index_name="index-$day.json"
+upload_dir="$report_dir/upload"
+remote_dir="$report_dir/published-check"
+
+[[ -f "$report_dir/complete" ]] || fail "$report_dir has no complete marker, so the build did not finish."
+[[ -f "$report_dir/SHA256SUMS" ]] || fail "$report_dir has no SHA256SUMS file."
+(cd "$report_dir" && sha256sum --check --strict --quiet SHA256SUMS >&2) ||
+  fail "a file of $report_dir does not match its SHA-256."
+summed="$(sed -n 's/^[0-9a-f]\{64\}  //p' "$report_dir/SHA256SUMS")"
+# A file that the list does not name was never checked.
+require_summed() {
+  grep -qxF -- "$1" <<<"$summed" || fail "SHA256SUMS does not list $1."
+}
+rm -rf "$upload_dir" "$remote_dir"
+mkdir -p "$upload_dir" "$remote_dir"
+
+# The entry and the report. Both are absent when the build only repairs the index.
+report=""
+name=""
+if [[ -f "$report_dir/entry.json" ]]; then
+  require_summed entry.json
+  name="$(jq -er '.file | select(type == "string")' "$report_dir/entry.json")" ||
+    fail "entry.json names no file."
+  [[ "$name" =~ ^model-report-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6}Z\.json$ && "$name" == "model-report-$day-"* ]] ||
+    fail "entry.json names '$name', which is not a model report file of $day."
+  require_summed "$name"
+  report="$report_dir/$name"
+  jq -e --arg day "$day" '.date == $day and (.games | type == "array")' "$report" >/dev/null ||
+    fail "$name is not a model report of $day."
+  jq -e '(.games | length) > 0 or .score_day != null' "$report" >/dev/null ||
+    fail "$name holds no game and no score_day read, so the games of the day may be missing."
+fi
+
+# Read the release: set answer, assets, current (the index to add to, or empty), and repair.
+answer="$(GH_TOKEN="$read_token" release_status "$tag")"
+case "$answer" in
+published | missing) ;;
+*) fail "the release lookup for $tag failed: ${answer#failed: }" ;;
+esac
+assets=""
+current=""
+repair=false
+if [[ "$answer" == "published" ]]; then
+  assets="$(GH_TOKEN="$read_token" model_asset_names "$tag")" || fail "the release read failed."
+  reports="$(model_report_names "$day" "$assets")" || fail "the release read failed."
+  unlisted="$reports"
+  if grep -qxF "$index_name" <<<"$assets"; then
+    GH_TOKEN="$read_token" model_download "$tag" "$index_name" "$remote_dir" ||
+      fail "the release read failed."
+    unlisted="$(model_unlisted "$reports" "$remote_dir/$index_name")" ||
+      fail "the index of $tag cannot be read."
+    [[ -n "$unlisted" ]] || current="$remote_dir/$index_name"
+  fi
+  if [[ -z "$current" && -f "$report_dir/index-rebuilt.json" ]]; then
+    require_summed index-rebuilt.json
+    unlisted="$(model_unlisted "$reports" "$report_dir/index-rebuilt.json")" ||
+      fail "index-rebuilt.json cannot be read."
+    if [[ -z "$unlisted" ]]; then
+      current="$report_dir/index-rebuilt.json"
+      repair=true
+    fi
+  fi
+  if [[ -z "$current" && -n "$unlisted" ]]; then
+    fail "$tag holds report files that its index does not list: ${unlisted//$'\n'/ }. Run the workflow again; the build rebuilds the index."
+  fi
+fi
+if [[ -n "$current" ]]; then
+  jq -e --arg day "$day" '.date == $day and (.builds | type == "array" and length > 0)' \
+    "$current" >/dev/null || fail "$current is not an index of $day."
+fi
+
+# Run one release write with the token. A failure stops the script and names the step.
+release_write() {
+  local what="$1"
+  shift
+  if ! GH_TOKEN="$read_token" gh "$@"; then
+    echo "publish-model-report: $what failed on $tag; gh's error is above. The release may be partly updated. Run the workflow again; the next build repairs the index." >&2
+    exit 1
+  fi
+}
+
+# Stop with exit code 0 and no new build. A rebuilt index is still uploaded.
+skip() {
+  if [[ "$repair" == true ]]; then
+    cp "$current" "$upload_dir/$index_name"
+    release_write "the upload of the rebuilt index" release upload "$tag" \
+      "$upload_dir/$index_name" --clobber
+    echo "publish-model-report: uploaded the rebuilt index of $tag." >&2
+  fi
+  echo "::notice::publish-model-report: $1 No new build was published." >&2
+  exit 0
+}
+
+[[ -n "$report" ]] || skip "The build of $day adds nothing."
+
+# The instants of a report have one fixed shape, so they compare as text.
+now="$(date -u +%Y-%m-%dT%H:%M:%S.000000+00:00)"
+published_ids='[]'
+if [[ -n "$current" ]]; then
+  published_ids="$(jq -c '[.builds[].games[].game_id] | unique' "$current")"
+fi
+kept="$(jq -c --arg now "$now" --argjson published "$published_ids" '
+  [.games[]
+    | select(.made_after_start or .start_utc > $now)
+    | select((.made_after_start and (.game_id | IN($published[]))) | not)
+    | .game_id]' "$report")" || fail "cannot read the games of $name."
+total="$(jq '.games | length' "$report")"
+count="$(jq 'length' <<<"$kept")"
+if ((count < total)); then
+  echo "publish-model-report: $((total - count)) game(s) of $name started or are already published; they are left out." >&2
+  ((count > 0)) || skip "Every game of $name started since the build."
+  jq -S --argjson kept "$kept" '.games |= map(select(.game_id | IN($kept[])))' "$report" \
+    >"$upload_dir/$name"
+else
+  cp "$report" "$upload_dir/$name"
+fi
+sha="$(sha256sum "$upload_dir/$name" | cut -d ' ' -f 1)"
+entry="$(jq -c --arg sha "$sha" --argjson kept "$kept" \
+  '.sha256 = $sha | .games |= map(select(.game_id | IN($kept[])))' "$report_dir/entry.json")" ||
+  fail "cannot write the index entry of $name."
+
+# Compare with the newest build once more: another run can publish after this build compared.
+if [[ -n "$current" ]]; then
+  changed="$(jq --argjson entry "$entry" --arg now "$now" '
+    (.builds | max_by(.generated_at)) as $newest
+    | [$newest.games[] | [.game_id, .content_sha256]] as $pairs
+    | [$entry.games[].game_id] as $ids
+    | $entry.header_sha256 != $newest.header_sha256
+      or any($entry.games[]; [.game_id, .content_sha256] as $pair | ($pairs | any(. == $pair)) | not)
+      or any($newest.games[]; .start_utc > $now and (.game_id | IN($ids[]) | not))' \
+    "$current")" || fail "cannot compare $name with the index of $tag."
+  [[ "$changed" == "true" ]] || skip "$name holds the numbers of the newest build."
+  builds="$(jq -c '.builds' "$current")"
+else
+  builds='[]'
+fi
+
+jq -nS --arg day "$day" --argjson entry "$entry" --argjson builds "$builds" '{
+  schema_version: 1,
+  date: $day,
+  builds: ([$builds[] | select(.file != $entry.file)] + [$entry] | sort_by(.generated_at, .file))
+}' >"$upload_dir/$index_name" || fail "cannot add $name to the index."
+
+# A name that the release holds with the same bytes is a retry. Other bytes stop the run.
+on_release=false
+if grep -qxF "$name" <<<"$assets"; then
+  GH_TOKEN="$read_token" model_download "$tag" "$name" "$remote_dir" ||
+    fail "cannot compare $name with the release."
+  cmp -s "$upload_dir/$name" "$remote_dir/$name" ||
+    fail "$name is already on $tag with other bytes; a published file is never replaced. Run the workflow again."
+  on_release=true
+fi
+
+if [[ "$answer" == "missing" ]]; then
+  notes="Every build of the model report of $day. $index_name lists them, oldest first. docs/design/model-report.md says how to read the one that was current at a given time."
+  release_write "the creation of the release" release create "$tag" \
+    "$upload_dir/$name" "$upload_dir/$index_name" \
+    --target "$GITHUB_SHA" --title "NHL model reports $day" --notes "$notes" --latest=false
+else
+  if [[ "$on_release" == false ]]; then
+    release_write "the upload of $name" release upload "$tag" "$upload_dir/$name"
+  fi
+  # The index is last, so it never names a file that is not there.
+  release_write "the upload of $index_name" release upload "$tag" "$upload_dir/$index_name" --clobber
+fi
+echo "publish-model-report: published $name to $tag." >&2

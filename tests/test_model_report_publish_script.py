@@ -1,0 +1,370 @@
+"""Tests for publish-model-report.sh, the step that holds the write token (#453).
+
+The handoff comes from the real prepare code, and a fake `gh` stands for the release.
+"""
+
+import hashlib
+import json
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import pytest
+from model_report_support import (
+    DAY,
+    LATER,
+    PAST,
+    TAG,
+    model_game,
+    model_report,
+    save_report,
+)
+from report_script_support import SHA, _calls, _env, _run
+
+from hockey_model.model_report import check_model_report, game_content_sha256
+from hockey_model.model_report_index import add_build, check_model_report_index, index_entry
+from hockey_model.model_report_publish import prepare_publish
+
+_INDEX = f"index-{DAY}.json"
+_LATEST = "2026-11-04T22:20:13.000000+00:00"
+
+
+def _handoff(
+    tmp_path: Path,
+    report: dict[str, Any],
+    index: dict[str, Any] | None = None,
+    *,
+    rebuilt: bool = False,
+) -> Path:
+    built = save_report(report, tmp_path / "built")
+    index_path = None
+    if index is not None:
+        index_path = tmp_path / "built" / "index.json"
+        index_path.write_text(json.dumps(index), encoding="utf-8")
+    out = tmp_path / "handoff"
+    prepare_publish(built, index_path, out, rebuilt=rebuilt)
+    (out / "complete").touch()
+    return out
+
+
+def _release(
+    tmp_path: Path, *reports: dict[str, Any], with_index: bool = True
+) -> tuple[dict[str, str], dict[str, Any] | None]:
+    """Return the environment of a release that holds ``reports``, and its index."""
+    remote = tmp_path / "remote"
+    remote.mkdir(exist_ok=True)
+    index = None
+    names = []
+    for report in reports:
+        path = save_report(report, remote)
+        names.append(path.name)
+        index = add_build(index, DAY, index_entry(report, path.read_bytes()))
+    if with_index and index is not None:
+        (remote / _INDEX).write_text(json.dumps(index), encoding="utf-8")
+        names.append(_INDEX)
+    env = {
+        "FAKE_RELEASES": f"{TAG}\n",
+        "FAKE_ASSETS": "\n".join(names),
+        "FAKE_REMOTE_DIR": str(remote),
+    }
+    return env, index
+
+
+def _publish(fakes: Path, tmp_path: Path, **extra: str) -> subprocess.CompletedProcess[str]:
+    env = _env(fakes, tmp_path, **extra)
+    args = ("--date", DAY, "--report-dir", str(tmp_path / "handoff"))
+    return _run("publish-model-report.sh", env, *args)
+
+
+def _writes(tmp_path: Path) -> list[str]:
+    verbs = ("gh release upload", "gh release create", "gh release edit", "gh release delete")
+    return [c for c in _calls(tmp_path) if c.startswith(verbs)]
+
+
+def _uploaded(tmp_path: Path, name: str) -> bytes:
+    return (tmp_path / "handoff" / "upload" / name).read_bytes()
+
+
+def _uploaded_index(tmp_path: Path) -> dict[str, Any]:
+    index = json.loads(_uploaded(tmp_path, _INDEX))
+    check_model_report_index(index)
+    return index
+
+
+def _name(report: dict[str, Any]) -> str:
+    return f"model-report-{DAY}-{report['generated_at'][11:19].replace(':', '')}Z.json"
+
+
+def test_the_first_build_of_a_day_creates_the_release(fakes: Path, tmp_path: Path) -> None:
+    report = model_report(model_game())
+    _handoff(tmp_path, report)
+    result = _publish(fakes, tmp_path)
+    assert result.returncode == 0, result.stderr
+    (create,) = _writes(tmp_path)
+    assert create.startswith(f"gh release create {TAG} ")
+    assert _name(report) in create and _INDEX in create
+    assert f"--target {SHA}" in create
+    # The daily report keeps the "Latest" badge of the repository.
+    assert "--latest=false" in create
+    entry = _uploaded_index(tmp_path)["builds"]
+    assert entry == [index_entry(report, _uploaded(tmp_path, _name(report)))]
+
+
+def test_a_later_build_adds_its_file_and_then_the_index(fakes: Path, tmp_path: Path) -> None:
+    first = model_report(model_game())
+    env, index = _release(tmp_path, first)
+    later = model_report(model_game(expected_goals=None), generated_at=LATER)
+    _handoff(tmp_path, later, index)
+    result = _publish(fakes, tmp_path, **env)
+    assert result.returncode == 0, result.stderr
+    report_upload, index_upload = _writes(tmp_path)
+    assert report_upload.endswith(_name(later))
+    assert "--clobber" not in report_upload
+    assert _INDEX in index_upload and "--clobber" in index_upload
+    assert [b["file"] for b in _uploaded_index(tmp_path)["builds"]] == [
+        _name(first),
+        _name(later),
+    ]
+
+
+def test_the_publish_runs_no_package_code(fakes: Path, tmp_path: Path) -> None:
+    _handoff(tmp_path, model_report(model_game()))
+    assert _publish(fakes, tmp_path).returncode == 0
+    assert not [c for c in _calls(tmp_path) if c.startswith("uv ")]
+
+
+def test_a_game_that_started_since_the_build_is_removed(fakes: Path, tmp_path: Path) -> None:
+    started = model_game(1, start_utc=PAST)
+    ahead = model_game(2, expected_goals={"home": 3.0, "away": 1e-7, "basis": "recent_form"})
+    report = model_report(started, ahead)
+    _handoff(tmp_path, report)
+    result = _publish(fakes, tmp_path)
+    assert result.returncode == 0, result.stderr
+    data = _uploaded(tmp_path, _name(report))
+    published = json.loads(data)
+    check_model_report(published)
+    assert [g["game_id"] for g in published["games"]] == [2]
+    # jq wrote the file again. A changed number would change the hash of the game.
+    assert game_content_sha256(published["games"][0]) == ahead["content_sha256"]
+    assert _uploaded_index(tmp_path)["builds"] == [index_entry(published, data)]
+    assert _uploaded_index(tmp_path)["builds"][0]["sha256"] == hashlib.sha256(data).hexdigest()
+
+
+def test_a_build_with_no_game_left_publishes_nothing(fakes: Path, tmp_path: Path) -> None:
+    _handoff(tmp_path, model_report(model_game(start_utc=PAST)))
+    result = _publish(fakes, tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert _writes(tmp_path) == []
+    assert "::notice::" in result.stderr
+
+
+def test_a_late_entry_that_another_run_published_is_removed(fakes: Path, tmp_path: Path) -> None:
+    """A game gets one late entry, even when two builds saw it with none."""
+    late = model_game(1, start_utc=PAST, made_after_start=True)
+    report = model_report(late, model_game(2), generated_at=_LATEST)
+    _handoff(tmp_path, report)
+    env, _ = _release(tmp_path, model_report(late, generated_at=LATER))
+    result = _publish(fakes, tmp_path, **env)
+    assert result.returncode == 0, result.stderr
+    published = json.loads(_uploaded(tmp_path, _name(report)))
+    assert [g["game_id"] for g in published["games"]] == [2]
+
+
+def test_a_late_entry_with_no_earlier_entry_is_published(fakes: Path, tmp_path: Path) -> None:
+    report = model_report(model_game(1, start_utc=PAST, made_after_start=True))
+    _handoff(tmp_path, report)
+    assert _publish(fakes, tmp_path).returncode == 0
+    assert len(_uploaded_index(tmp_path)["builds"][0]["games"]) == 1
+
+
+@pytest.mark.parametrize(
+    ("newest", "published"),
+    [
+        # Another run published the same numbers after this build compared.
+        (model_report(model_game(1), generated_at=LATER), False),
+        (model_report(model_game(1, expected_goals=None), generated_at=LATER), True),
+        (model_report(model_game(1), generated_at=LATER, level=0.9), True),
+        # Game 2 is ahead, and this build no longer lists it.
+        (model_report(model_game(1), model_game(2), generated_at=LATER), True),
+        # Game 2 started, so a build without it says nothing new.
+        (model_report(model_game(1), model_game(2, start_utc=PAST), generated_at=LATER), False),
+    ],
+)
+def test_the_build_is_compared_with_the_release_again(
+    fakes: Path, tmp_path: Path, newest: dict[str, Any], published: bool
+) -> None:
+    _handoff(tmp_path, model_report(model_game(1), generated_at=_LATEST))
+    env, _ = _release(tmp_path, newest)
+    result = _publish(fakes, tmp_path, **env)
+    assert result.returncode == 0, result.stderr
+    assert bool(_writes(tmp_path)) is published
+
+
+def test_a_changed_byte_stops_the_publish(fakes: Path, tmp_path: Path) -> None:
+    report = model_report(model_game())
+    out = _handoff(tmp_path, report)
+    with (out / _name(report)).open("a", encoding="utf-8") as stream:
+        stream.write(" ")
+    result = _publish(fakes, tmp_path)
+    assert result.returncode == 1
+    assert _writes(tmp_path) == []
+
+
+@pytest.mark.parametrize("name", ["entry.json", "report"])
+def test_a_file_that_the_sums_do_not_list_stops_the_publish(
+    fakes: Path, tmp_path: Path, name: str
+) -> None:
+    report = model_report(model_game())
+    sums = _handoff(tmp_path, report) / "SHA256SUMS"
+    target = _name(report) if name == "report" else name
+    lines = sums.read_text(encoding="utf-8").splitlines()
+    sums.write_text(
+        "".join(f"{line}\n" for line in lines if not line.endswith(f"  {target}")),
+        encoding="utf-8",
+    )
+    result = _publish(fakes, tmp_path)
+    assert result.returncode == 1
+    assert target in result.stderr
+    assert _writes(tmp_path) == []
+
+
+@pytest.mark.parametrize(("same", "code"), [(True, 0), (False, 1)])
+def test_a_file_name_that_the_release_holds_is_never_replaced(
+    fakes: Path, tmp_path: Path, same: bool, code: int
+) -> None:
+    report = model_report(model_game())
+    out = _handoff(tmp_path, report)
+    remote = tmp_path / "remote"
+    remote.mkdir()
+    data = (out / _name(report)).read_bytes() if same else b"other bytes"
+    (remote / _name(report)).write_bytes(data)
+    # The index lists the name with other numbers, so the build still differs from it.
+    other = model_report(model_game(expected_goals=None))
+    index = add_build(None, DAY, index_entry(other, data))
+    (remote / _INDEX).write_text(json.dumps(index), encoding="utf-8")
+    result = _publish(
+        fakes,
+        tmp_path,
+        FAKE_RELEASES=f"{TAG}\n",
+        FAKE_ASSETS=f"{_name(report)}\n{_INDEX}",
+        FAKE_REMOTE_DIR=str(remote),
+    )
+    assert result.returncode == code, result.stderr
+    if same:
+        (upload,) = _writes(tmp_path)
+        assert _INDEX in upload
+    else:
+        assert _writes(tmp_path) == []
+        assert "never replaced" in result.stderr
+
+
+@pytest.mark.parametrize("with_index", [True, False])
+def test_a_report_file_outside_the_index_stops_the_publish(
+    fakes: Path, tmp_path: Path, with_index: bool
+) -> None:
+    env, _ = _release(tmp_path, model_report(model_game()), with_index=with_index)
+    orphan = _name(model_report(generated_at=LATER))
+    env["FAKE_ASSETS"] += f"\n{orphan}"
+    _handoff(tmp_path, model_report(model_game(), generated_at=_LATEST))
+    result = _publish(fakes, tmp_path, **env)
+    assert result.returncode == 1
+    assert "does not list" in result.stderr
+    assert _writes(tmp_path) == []
+
+
+def test_a_rebuilt_index_repairs_the_release(fakes: Path, tmp_path: Path) -> None:
+    first = model_report(model_game())
+    env, index = _release(tmp_path, first, with_index=False)
+    # The build adds nothing, so the repair is the only upload.
+    _handoff(tmp_path, model_report(model_game(), generated_at=LATER), index, rebuilt=True)
+    result = _publish(fakes, tmp_path, **env)
+    assert result.returncode == 0, result.stderr
+    (upload,) = _writes(tmp_path)
+    assert _INDEX in upload and "--clobber" in upload
+    assert _uploaded_index(tmp_path) == index
+
+
+def test_a_rebuilt_index_takes_the_new_build_too(fakes: Path, tmp_path: Path) -> None:
+    first = model_report(model_game())
+    env, index = _release(tmp_path, first, with_index=False)
+    later = model_report(model_game(expected_goals=None), generated_at=LATER)
+    _handoff(tmp_path, later, index, rebuilt=True)
+    assert _publish(fakes, tmp_path, **env).returncode == 0
+    assert [b["file"] for b in _uploaded_index(tmp_path)["builds"]] == [
+        _name(first),
+        _name(later),
+    ]
+
+
+def test_an_empty_build_with_no_score_day_read_is_refused(fakes: Path, tmp_path: Path) -> None:
+    report = model_report()
+    out = _handoff(tmp_path, report)
+    path = out / _name(report)
+    path.write_text(json.dumps({**report, "score_day": None}), encoding="utf-8")
+    sums = [
+        f"{hashlib.sha256((out / n).read_bytes()).hexdigest()}  {n}\n"
+        for n in (path.name, "entry.json")
+    ]
+    (out / "SHA256SUMS").write_text("".join(sums), encoding="utf-8")
+    result = _publish(fakes, tmp_path)
+    assert result.returncode == 1
+    assert "score_day" in result.stderr
+    assert _writes(tmp_path) == []
+
+
+def test_an_empty_build_with_a_score_day_read_is_published(fakes: Path, tmp_path: Path) -> None:
+    _handoff(tmp_path, model_report())
+    assert _publish(fakes, tmp_path).returncode == 0
+    assert _uploaded_index(tmp_path)["builds"][0]["games"] == []
+
+
+def test_a_handoff_with_no_complete_marker_publishes_nothing(fakes: Path, tmp_path: Path) -> None:
+    (_handoff(tmp_path, model_report(model_game())) / "complete").unlink()
+    result = _publish(fakes, tmp_path)
+    assert result.returncode == 1
+    assert _writes(tmp_path) == []
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [{"FAKE_GH_FAIL": "1"}, {"FAKE_DOWNLOAD_FAIL": "1"}, {"FAKE_DOWNLOAD_EMPTY": "1"}],
+)
+def test_a_failed_release_read_publishes_nothing(
+    fakes: Path, tmp_path: Path, failure: dict[str, str]
+) -> None:
+    env, index = _release(tmp_path, model_report(model_game()))
+    _handoff(tmp_path, model_report(model_game(expected_goals=None), generated_at=LATER), index)
+    result = _publish(fakes, tmp_path, **env, **failure)
+    assert result.returncode == 1
+    assert _writes(tmp_path) == []
+
+
+@pytest.mark.parametrize("verb", ["create", "upload"])
+def test_a_failed_release_write_says_how_to_go_on(fakes: Path, tmp_path: Path, verb: str) -> None:
+    env: dict[str, str] = {}
+    index = None
+    if verb == "upload":
+        env, index = _release(tmp_path, model_report(model_game()))
+    _handoff(tmp_path, model_report(model_game(expected_goals=None), generated_at=LATER), index)
+    result = _publish(fakes, tmp_path, FAKE_WRITE_FAIL=verb, **env)
+    assert result.returncode == 1
+    assert "Run the workflow again" in result.stderr
+
+
+@pytest.mark.parametrize("extra", [{"GH_TOKEN": ""}, {"GITHUB_SHA": ""}])
+def test_a_missing_setting_exits_2(fakes: Path, tmp_path: Path, extra: dict[str, str]) -> None:
+    assert _publish(fakes, tmp_path, **extra).returncode == 2
+
+
+@pytest.mark.parametrize(
+    "args",
+    [("--nope",), ("--date", "2026-02-30", "--report-dir", "x"), ("--date", DAY), ()],
+)
+def test_a_bad_argument_exits_2(fakes: Path, tmp_path: Path, args: tuple[str, ...]) -> None:
+    assert _run("publish-model-report.sh", _env(fakes, tmp_path), *args).returncode == 2
+
+
+def test_help_prints_the_usage(fakes: Path, tmp_path: Path) -> None:
+    result = _run("publish-model-report.sh", _env(fakes, tmp_path), "--help")
+    assert result.returncode == 0
+    assert "Usage: publish-model-report.sh" in result.stdout
