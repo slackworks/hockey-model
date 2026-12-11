@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from model_report_support import DAY, LATER, TAG, model_game, model_report, save_report
+from model_report_support import DAY, LATER, PAST, TAG, model_game, model_report, save_report
 from report_script_support import _calls, _env, _run, due_json, store_path
 
 from hockey_model.model_report_index import add_build, index_entry
@@ -153,6 +153,49 @@ def test_a_release_with_no_asset_builds_a_first_report(fakes: Path, tmp_path: Pa
     result = _build(fakes, tmp_path, report, "--publish", FAKE_RELEASES=f"{TAG}\n")
     assert result.returncode == 0, result.stderr
     assert _out(tmp_path) == ["SHA256SUMS", "complete", "entry.json", _name(report)]
+
+
+def test_a_prepare_that_says_publish_but_writes_nothing_fails(fakes: Path, tmp_path: Path) -> None:
+    """No sums with publish true is a lost report, and an unchanged build must not hide it."""
+    payload = json.dumps({"publish": True, "reason": "new-game", "file": "x"})
+    result = _build(
+        fakes, tmp_path, model_report(model_game()), "--publish", FAKE_PREPARE_PAYLOAD=payload
+    )
+    assert result.returncode == 1
+    assert "SHA256SUMS" in result.stderr
+    assert _out(tmp_path) == []
+
+
+def test_a_prepare_that_says_unchanged_writes_no_marker(fakes: Path, tmp_path: Path) -> None:
+    payload = json.dumps({"publish": False, "reason": "unchanged", "file": None})
+    result = _build(
+        fakes, tmp_path, model_report(model_game()), "--publish", FAKE_PREPARE_PAYLOAD=payload
+    )
+    assert result.returncode == 0, result.stderr
+    assert _out(tmp_path) == []
+
+
+@pytest.mark.parametrize("payload", ["{}", '{"publish": "true", "reason": "x"}', "not json"])
+def test_a_prepare_answer_without_a_boolean_publish_fails(
+    fakes: Path, tmp_path: Path, payload: str
+) -> None:
+    result = _build(
+        fakes, tmp_path, model_report(model_game()), "--publish", FAKE_PREPARE_PAYLOAD=payload
+    )
+    assert result.returncode == 1
+    assert "model-report-prepare" in result.stderr
+
+
+def test_the_log_counts_the_games_of_the_build_and_those_left_out(
+    fakes: Path, tmp_path: Path
+) -> None:
+    first = model_report(model_game(1, start_utc=PAST), model_game(2))
+    release = _release(tmp_path, first)
+    started = model_game(1, start_utc=PAST, made_after_start=True, expected_goals=None)
+    later = model_report(started, model_game(2, expected_goals=None), generated_at=LATER)
+    result = _build(fakes, tmp_path, later, "--publish", **release)
+    assert result.returncode == 0, result.stderr
+    assert "1 game(s), 1 left out" in result.stderr
 
 
 def test_a_dry_run_builds_without_a_release_call(fakes: Path, tmp_path: Path) -> None:

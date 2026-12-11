@@ -220,6 +220,11 @@ def fakes(tmp_path: Path) -> Path:
         "  esac\n"
         '  exec "$FAKE_REAL_UV" "$@"\n'
         "fi\n"
+        # FAKE_PREPARE_PAYLOAD stands for an answer of model-report-prepare that a test forges.
+        'if [[ "$*" == "run hockey-model model-report-prepare"* '
+        '&& -n "${FAKE_PREPARE_PAYLOAD:-}" ]]; then\n'
+        '  printf "%s" "$FAKE_PREPARE_PAYLOAD"; exit 0\n'
+        "fi\n"
         # The model report publish steps are the real commands: they hold the rules that the
         # scripts act on.
         'if [[ "$*" == "run hockey-model model-report-"* ]]; then\n'

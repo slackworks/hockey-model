@@ -202,8 +202,20 @@ fi
 
 run_step prepare uv run hockey-model model-report-prepare --report "$report" \
   --out-dir "$out_dir" ${prepare_args[@]+"${prepare_args[@]}"} >"$work/prepared.json"
-if ! reason="$(jq -er '.reason | select(type == "string")' "$work/prepared.json")"; then
-  echo "build-model-report: model-report-prepare printed no reason: $(cat "$work/prepared.json")" >&2
+if ! jq -e '(.publish | type == "boolean") and (.reason | type == "string")' \
+  "$work/prepared.json" >/dev/null 2>&1; then
+  echo "build-model-report: model-report-prepare printed no boolean publish and string reason:" \
+    "$(cat "$work/prepared.json")" >&2
+  exit 1
+fi
+publishes="$(jq -r '.publish' "$work/prepared.json")"
+reason="$(jq -r '.reason' "$work/prepared.json")"
+games="$(jq -r '.games // 0' "$work/prepared.json")"
+left_out="$(jq -r '.left_out // 0' "$work/prepared.json")"
+# A build that publishes must have written its sums, or the report would be lost.
+if [[ "$publishes" == "true" && ! -f "$out_dir/SHA256SUMS" ]]; then
+  echo "build-model-report: model-report-prepare says the build publishes ($reason), but it" \
+    "wrote no SHA256SUMS to $out_dir" >&2
   exit 1
 fi
 if [[ ! -f "$out_dir/SHA256SUMS" ]]; then
@@ -216,4 +228,4 @@ if [[ ! -f "$out_dir/SHA256SUMS" ]]; then
   exit 0
 fi
 touch "$out_dir/complete"
-echo "build-model-report: wrote the files of $day ($reason)" >&2
+echo "build-model-report: wrote the files of $day ($reason, $games game(s), $left_out left out)" >&2
