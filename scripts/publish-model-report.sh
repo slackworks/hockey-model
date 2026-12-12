@@ -147,6 +147,17 @@ if [[ -f "$report_dir/entry.json" ]]; then
     fail "entry.json does not describe $name; it must hold exactly the file, hash, time, commit, and games of the report."
 fi
 
+# model-index-valid.jq holds the rules of model_report_index.schema.json. A file name of an index
+# is a download pattern, so an index from the build job passes this check before a name reaches
+# a download.
+check_index() {
+  local index="$1"
+  jq -e --arg day "$day" '.date == $day' "$index" >/dev/null ||
+    fail "$index is not an index of $day."
+  jq -e -f "$here/model-index-valid.jq" "$index" >/dev/null ||
+    fail "$index is not an index of $day that follows model_report_index.schema.json."
+}
+
 # The build job made the rebuilt index, so each entry is made again from the release file that it
 # names. Only the header hash comes from the index, because jq cannot compute it.
 verify_rebuilt() {
@@ -186,6 +197,7 @@ if [[ "$answer" == "published" ]]; then
     unlisted="$(model_unlisted "$model_reports" "$report_dir/index-rebuilt.json")" ||
       fail "index-rebuilt.json cannot be read."
     if [[ -z "$unlisted" ]]; then
+      check_index "$report_dir/index-rebuilt.json"
       verify_rebuilt "$report_dir/index-rebuilt.json"
       current="$report_dir/index-rebuilt.json"
       repair=true
@@ -195,12 +207,8 @@ if [[ "$answer" == "published" ]]; then
     fail "$tag holds report files that its index does not list: ${unlisted//$'\n'/ }. Run the workflow again; the build rebuilds the index."
   fi
 fi
-# model-index-valid.jq holds the rules of model_report_index.schema.json.
 if [[ -n "$current" ]]; then
-  jq -e --arg day "$day" '.date == $day' "$current" >/dev/null ||
-    fail "$current is not an index of $day."
-  jq -e -f "$here/model-index-valid.jq" "$current" >/dev/null ||
-    fail "$current is not an index of $day that follows model_report_index.schema.json."
+  check_index "$current"
 fi
 
 # A create that fails can leave a draft under the tag, and the tags lookup does not show a draft.

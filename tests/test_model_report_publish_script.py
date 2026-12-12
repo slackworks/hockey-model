@@ -440,6 +440,25 @@ def test_a_rebuilt_index_that_contradicts_a_release_file_is_refused(
     assert _writes(tmp_path) == []
 
 
+def test_a_rebuilt_index_is_checked_against_the_schema_before_a_name_reaches_a_download(
+    fakes: Path, tmp_path: Path
+) -> None:
+    """A file name in the rebuilt index is a download pattern, so the name rules come first."""
+    first = model_report(model_game())
+    env, index = _release(tmp_path, first, with_index=False)
+    assert index is not None
+    out = _handoff(tmp_path, model_report(model_game(), generated_at=LATER), index, rebuilt=True)
+    rebuilt = json.loads((out / "index-rebuilt.json").read_text(encoding="utf-8"))
+    rebuilt["builds"].append({**rebuilt["builds"][0], "file": "model-report-*"})
+    (out / "index-rebuilt.json").write_text(json.dumps(rebuilt), encoding="utf-8")
+    digest = hashlib.sha256((out / "index-rebuilt.json").read_bytes()).hexdigest()
+    (out / "SHA256SUMS").write_text(f"{digest}  index-rebuilt.json\n", encoding="utf-8")
+    result = _publish(fakes, tmp_path, **env)
+    assert result.returncode == 1
+    assert "follows model_report_index.schema.json" in result.stderr
+    assert _writes(tmp_path) == []
+
+
 def test_a_rebuilt_index_takes_the_new_build_too(fakes: Path, tmp_path: Path) -> None:
     first = model_report(model_game())
     env, index = _release(tmp_path, first, with_index=False)
