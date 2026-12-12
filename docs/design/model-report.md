@@ -332,6 +332,11 @@ The next hourly run compares with the real newest build and publishes the differ
 
 The model report build runs in the `build` job of `daily-report.yml`, which already holds the store.
 It runs after the daily report and reads the store as the daily report refreshed it.
+The daily report publish needs the `build` job, so it waits for the model build and its artifact upload.
+`REPORT_BUDGET_S` does not count the model build, and the model step has its own limit of 15 minutes.
+A dry run on 2026-12-11 (4 games) took 3 seconds for the model step, against 16 seconds for the daily report step (#466).
+At that cost the wait is small, so the model build stays in the `build` job.
+The model build moves to its own job, after `build`, when a measured build takes more than a minute, such as after the `skaters` block.
 The model report publish runs in its own `publish-model-report` job.
 
 The publish uses the built-in `github.token` with `contents: write` on one job only, as the daily report publish does (`.github/workflows/daily-report.yml:206-207`, `:225-227`).
