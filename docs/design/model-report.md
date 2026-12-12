@@ -414,7 +414,7 @@ A reader MUST also allow for these differences:
 6. A later build does not hold a started game that an earlier build holds, so the newest file of a day is not a list of all its games.
 7. A change of `state` alone adds no build, so `state` is the state at the time of that build.
 8. After the first puck drop of the day, the daily report drops a build with new numbers, and the model report still publishes one until the last puck drop.
-9. When the last game leaves a published day, the model report publishes a build with an empty `games` list, and the daily report publishes nothing. An empty list is therefore not a bad download.
+9. When a game leaves the day and no game that has not started is left, the model report can publish a build with an empty `games` list, and the daily report publishes nothing. An empty list is therefore not a bad download.
 
 A missing `model-reports-DATE` release does not show that the day had no game.
 For a date before the first model report, a reader reads the daily release.
