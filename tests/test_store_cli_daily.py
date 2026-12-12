@@ -88,6 +88,9 @@ def test_report_due_prints_only_the_gate_fields(
         "puck_drop_passed",
         "prep_blocks_report",
         "due",
+        "last_puck_drop_utc",
+        "last_puck_drop_passed",
+        "prep_blocks_model_report",
     }
     assert payload["games_outside_window"] == 0
 
@@ -202,3 +205,40 @@ def test_report_due_counts_the_report_budget_after_the_prepare(
     assert json.loads(capsys.readouterr().out)["prep_blocks_report"] is False
     assert main([*base, "--margin-seconds", "600"]) == 0
     assert json.loads(capsys.readouterr().out)["prep_blocks_report"] is True
+
+
+def _two_starts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Serve the Nov 4 slate with games at 7 pm and 10 pm EST."""
+    rows = [_row(2, "2026-11-05T03:00"), _row(1, "2026-11-05T00:00")]
+    _feed(monkeypatch, {date(2026, 11, 4): rows})
+
+
+def test_report_due_names_the_last_puck_drop(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _two_starts(monkeypatch)
+    assert main(["report-due", "--date", "2026-11-04"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["last_puck_drop_utc"] == "2026-11-05T03:00:00.000000+00:00"
+
+
+@pytest.mark.parametrize(("day", "passed"), [("2000-01-01", True), ("2099-01-01", False)])
+def test_report_due_says_whether_the_last_puck_drop_passed(
+    day: str, passed: bool, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _feed(monkeypatch, {})
+    assert main(["report-due", "--date", day]) == 0
+    assert json.loads(capsys.readouterr().out)["last_puck_drop_passed"] is passed
+
+
+def test_report_due_holds_the_model_report_for_a_prepare_past_the_last_start(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A prepare that ends between two starts blocks the daily report only."""
+    _two_starts(monkeypatch)
+    base = ["report-due", "--date", "2026-11-04", "--prep-ends"]
+    assert main([*base, "2026-11-05T01:00:00Z"]) == 0
+    between = json.loads(capsys.readouterr().out)
+    assert (between["prep_blocks_report"], between["prep_blocks_model_report"]) == (True, False)
+    assert main([*base, "2026-11-05T04:00:00Z"]) == 0
+    assert json.loads(capsys.readouterr().out)["prep_blocks_model_report"] is True

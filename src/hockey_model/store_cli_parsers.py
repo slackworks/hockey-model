@@ -6,6 +6,7 @@ from datetime import date
 from pathlib import Path
 
 from hockey_model.store_cli_forecast import add_forecast_commands
+from hockey_model.store_cli_model_report import add_model_report_commands
 from hockey_model.store_group import add_store_group
 
 
@@ -256,12 +257,7 @@ def add_store_commands(add_parser: Callable[..., argparse.ArgumentParser]) -> No
         "daily", help="predict every game of one Eastern game day; write Markdown and JSON"
     )
     _add_daily(daily)
-    _add_daily(
-        add_parser(
-            "model-report",
-            help="write the model report of one Eastern game day, as one JSON file",
-        )
-    )
+    add_model_report_commands(add_parser)
     _add_report_due(
         add_parser("report-due", help="say whether this trigger publishes the daily report")
     )

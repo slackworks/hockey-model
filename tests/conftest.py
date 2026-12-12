@@ -220,6 +220,24 @@ def fakes(tmp_path: Path) -> Path:
         "  esac\n"
         '  exec "$FAKE_REAL_UV" "$@"\n'
         "fi\n"
+        # FAKE_PREPARE_PAYLOAD stands for an answer of model-report-prepare that a test forges.
+        'if [[ "$*" == "run hockey-model model-report-prepare"* '
+        '&& -n "${FAKE_PREPARE_PAYLOAD:-}" ]]; then\n'
+        '  printf "%s" "$FAKE_PREPARE_PAYLOAD"; exit 0\n'
+        "fi\n"
+        # The model report publish steps are the real commands: they hold the rules that the
+        # scripts act on.
+        'if [[ "$*" == "run hockey-model model-report-"* ]]; then\n'
+        '  exec "$FAKE_REAL_UV" "$@"\n'
+        "fi\n"
+        # The model-report command copies the report that a test names in
+        # FAKE_MODEL_REPORT into its --out-dir.
+        'if [[ "$*" == "run hockey-model model-report "* ]]; then\n'
+        '  if [[ -n "${FAKE_BUILD_FAIL:-}" ]]; then echo "build boom" >&2; exit 7; fi\n'
+        '  mkdir -p "$7"\n'
+        '  cp "$FAKE_MODEL_REPORT" "$7/"\n'
+        '  printf "{\\"file\\": \\"%s\\"}" "$7/${FAKE_MODEL_REPORT##*/}"\n'
+        "fi\n"
         # The daily command writes the report JSON that a test names in FAKE_BUILT_REPORT.
         'if [[ "$*" == "run hockey-model daily "* && -n "${FAKE_BUILT_REPORT:-}" ]]; then\n'
         '  printf "%s\\n" "$FAKE_BUILT_REPORT" > "$7/report-$5.json"\n'

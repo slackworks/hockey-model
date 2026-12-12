@@ -196,12 +196,15 @@ Then `success` is false, `live_features` is empty, the interval is `null`, and `
 It also carries `version`, the model version: a 16-digit hex digest of the fit features and the specification constants.
 A routine refit keeps the version, and a feature change or a specification change gives a new one.
 Example: `"model": {"features": ["xg_form", "rest"], "fit_sha256": "<64 hex>", "code_sha": "<commit>", "version": "0d733ccdc663fc33"}`.
-- `model-report [--date YYYY-MM-DD] --out-dir DIR [--level L]` writes the model report of one game day as one file, `model-report-DATE-HHMMSSZ.json`, named by its build time. It never replaces a file. It uses the live fit and the same inputs as `daily`. The command prints `date`, `games`, and `file`, such as `{"date": "2026-01-20", "games": 7, "file": "out/model-report-2026-01-20-150000Z.json"}`. The report has `schema_version`, `date`, `generated_at`, `level`, `models.win`, `credits`, `limitations`, `training_gaps`, and `games`. Each game has `game_id`, `season`, `game_type`, `away`, `home`, `start_utc`, `state`, `skipped`, `as_of`, `made_after_start`, `content_sha256`, `win` (with `interval`), `expected_goals`, `inputs`, `goalies`, `missing`, `degraded_inputs`, and `training`. `start_probability` and `team_win_if_starts` are null in version 1. The schema is `src/hockey_model/model_report.schema.json`, and the meaning of each field is in [docs/design/model-report.md](docs/design/model-report.md). No workflow publishes it yet (#453).
-- `report-due [--date YYYY-MM-DD] [--force] [--prep-ends ISO]` prints whether the first puck drop of the game day is still ahead of the run, plus `--margin-seconds`, so the current run may publish the day's report. Every trigger that starts before the first puck drop is due. The first run that publishes creates the release. Later runs before the first puck drop add a new build, and only when the inputs differ from the newest published report (`inputs_sha256` in the report JSON), so a reader can see the release change until then. After the puck drop, runs skip the day. A run that starts after the puck drop publishes the first report of the day late, with a warning. A game day with no games publishes nothing. The output also says `puck_drop_passed`, so a run that finds no prep marker skips before the first puck drop and fails after it. `--prep-ends` names the end of the window of the `daily-prepare` job that holds the store group, which `scripts/prep-running.sh` reads from the job list, and `prep_blocks_report` says that the end plus the report budget reaches the puck drop, so the gate skips the run with reason `prepare-wait`. The prepare is two jobs: a `skip` job with a 10-minute timeout ends a prepared day in minutes, and a `prepare` job with a 180-minute timeout runs the rebuild (#311). A run that would only replace a published day also stands aside while a manual `daily-prepare` run waits or runs, with reason `manual-wait`, because its build would take the one waiting slot of the store group. Each build keeps its own `report-DATE-HHMMSSZ` files, so no published version is replaced. The report runs at minute `TRIGGER_MINUTE_UTC` of every hour, and the cron in `.github/workflows/daily-report.yml` MUST list the same minute. The prepare runs at minute 14 of every hour. The design is in [docs/design/daily-report-triggers.md](docs/design/daily-report-triggers.md).
+- `model-report [--date YYYY-MM-DD] --out-dir DIR [--level L]` writes the model report of one game day as one file, `model-report-DATE-HHMMSSZ.json`, named by its build time. It never replaces a file. It uses the live fit and the same inputs as `daily`. The command prints `date`, `games`, and `file`, such as `{"date": "2026-01-20", "games": 7, "file": "out/model-report-2026-01-20-150000Z.json"}`. The report has `schema_version`, `date`, `generated_at`, `level`, `models.win`, `credits`, `limitations`, `training_gaps`, `score_day`, and `games`. Each game has `game_id`, `season`, `game_type`, `away`, `home`, `start_utc`, `state`, `skipped`, `as_of`, `made_after_start`, `content_sha256`, `win` (with `interval`), `expected_goals`, `inputs`, `goalies`, `missing`, `degraded_inputs`, and `training`. `start_probability` and `team_win_if_starts` are null in version 1. The schema is `src/hockey_model/model_report.schema.json`, and the meaning of each field is in [docs/design/model-report.md](docs/design/model-report.md). The `daily-report` workflow publishes it. See [The published model report](#the-published-model-report).
+- `model-report-prepare --report PATH [--index PATH] [--rebuilt] --out-dir DIR` checks a built model report and writes what its release gets: the report without each started game that the index already lists, `entry.json` (its index entry), and `SHA256SUMS`. It writes nothing for a build that adds nothing. `--rebuilt` also writes the index as `index-rebuilt.json`. It prints `publish`, `reason` (`first-build`, `new-game`, `changed-game`, `game-left`, `header-changed`, or `unchanged`), `file`, `games`, and `left_out`, such as `{"publish": true, "reason": "changed-game", "file": "model-report-2026-01-20-150000Z.json", "games": 6, "left_out": 1}`.
+- `model-report-reindex --date YYYY-MM-DD --files-dir DIR --out PATH` rebuilds the index of a day from its report files. It prints `date`, `builds` (the count), and `out`, which is null when the directory holds no report file, such as `{"date": "2026-01-20", "builds": 2, "out": "index.json"}`.
+- `model-report-decide --games N --ahead true|false [--published true|false|unknown] [--complete true|false] [--dry-run]` prints the publish step of the model report for one trigger: `due`, `publish`, `reason`, and `lookup_needed`, such as `{"due": true, "publish": true, "reason": "replace", "lookup_needed": false}`.
+- `report-due [--date YYYY-MM-DD] [--force] [--prep-ends ISO]` prints whether the first puck drop of the game day is still ahead of the run, plus `--margin-seconds`, so the current run may publish the day's report. Every trigger that starts before the first puck drop is due. The first run that publishes creates the release. Later runs before the first puck drop add a new build, and only when the inputs differ from the newest published report (`inputs_sha256` in the report JSON), so a reader can see the release change until then. After the puck drop, runs skip the day. A run that starts after the puck drop publishes the first report of the day late, with a warning. A game day with no games publishes nothing. The output also says `puck_drop_passed`, so a run that finds no prep marker skips before the first puck drop and fails after it. For the model report it says `last_puck_drop_utc`, `last_puck_drop_passed`, and `prep_blocks_model_report`. `--prep-ends` names the end of the window of the `daily-prepare` job that holds the store group, which `scripts/prep-running.sh` reads from the job list, and `prep_blocks_report` says that the end plus the report budget reaches the puck drop, so the gate skips the run with reason `prepare-wait`. The prepare is two jobs: a `skip` job with a 10-minute timeout ends a prepared day in minutes, and a `prepare` job with a 180-minute timeout runs the rebuild (#311). A run that would only replace a published day also stands aside while a manual `daily-prepare` run waits or runs, with reason `manual-wait`, because its build would take the one waiting slot of the store group. Each build keeps its own `report-DATE-HHMMSSZ` files, so no published version is replaced. The report runs at minute `TRIGGER_MINUTE_UTC` of every hour, and the cron in `.github/workflows/daily-report.yml` MUST list the same minute. The prepare runs at minute 14 of every hour. The design is in [docs/design/daily-report-triggers.md](docs/design/daily-report-triggers.md).
 - `report-compare --built PATH --published PATH` prints whether a built report JSON has the `inputs_sha256` of the newest published report. The answer has `unchanged`, `baseline`, and `reason` (`unchanged` or `replace`). `scripts/daily-report.sh --skip-unchanged` runs it before a publish.
 - `report-summary --report PATH` checks a report against its schema and prints `summary`, the lines that open the release notes. A header line names the level and says that the ranges are model uncertainty only. Then one line names each game in start order, with the favorite, its win chance in whole percent, and the range, such as `TOR at MTL: TOR 58% (52–64%)`. A game with no prediction says why. A fit with no range says `no interval: Elo only`, or says to fit again. A day with no games says so. `scripts/publish-daily-report.sh` puts these lines before the build note, and a failed summary stops the script before any upload.
 - `report-decide` prints the publish step of one trigger from the facts that `scripts/report-gate.sh` read: `--due`, `--games`, `--date`, `--force`, `--dry-run`, and `--published`. With `--published unknown` it prints `lookup_needed`. When that is true, read the release and ask again with `--published true` or `false`. It prints `due`, `publish`, `reason`, `lookup_needed`, and `warning`.
-- To test the report by hand, run `gh workflow run daily-report -f force=true -f dry_run=true`. The run builds the report for the current game day, skips the trigger slot and the published-release check, and uploads the report as an artifact. It publishes no release.
+- To test the report by hand, run `gh workflow run daily-report -f force=true -f dry_run=true`. The run builds the report for the current game day, skips the trigger slot and the published-release check, and uploads the report as an artifact. It publishes no release. The run also builds the model report and uploads it as the `model-report` artifact.
 - `fit` without `--through-season` fits through the newest season that holds a final game in the store, and records that season.
 An explicit `--through-season` newer than the newest stored final game is refused, so the saved cutoff never names a season that trained nothing.
 
@@ -319,6 +322,64 @@ The index of one day:
 
 `report-index --report PATH --date YYYY-MM-DD [--existing PATH] --out PATH` checks a report against its schema and writes the index with that build added. It refuses a report of another day. It prints `out`, `builds` (the count), and `file` (the name of the added build, `report-DATE-HHMMSSZ.json`, from `generated_at`).
 A day published before the index existed has no entry for its older builds.
+
+### The published model report
+
+A program reads the release assets of `model-reports-DATE`, one release for each Eastern game day.
+The `daily-report` workflow publishes it in the same hourly run as the daily report, and it keeps
+publishing until the last puck drop of the day.
+`src/hockey_model/model_report.schema.json` and `src/hockey_model/model_report_index.schema.json`
+are the JSON Schemas of the two assets, and both ship in the wheel.
+
+| Asset | What it holds |
+| --- | --- |
+| `model-report-DATE-HHMMSSZ.json` | One build, named by its `generated_at` time (UTC). It is never replaced. |
+| `index-DATE.json` | One entry for each build, oldest first. |
+
+No file with a fixed name exists for the newest build, so a consumer always names the build that it used.
+A build holds each game that has not started, and each started game that no earlier build holds.
+A run publishes only when a game is new or its numbers changed, a game left the day, or the model or another report field changed.
+[docs/design/model-report.md](docs/design/model-report.md) says how to find what the model said before a puck drop.
+
+An index entry holds `file`, `sha256`, `generated_at`, `schema_version`, `code_sha`, `header_sha256`, and `games`.
+Each item of `games` holds `game_id`, `content_sha256`, `as_of`, `made_after_start`, and `start_utc`.
+
+```json
+{
+  "schema_version": 1,
+  "date": "2026-11-04",
+  "builds": [
+    {
+      "file": "model-report-2026-11-04-202013Z.json",
+      "sha256": "9f2c4b6e0a1d3f58c7e2a4b6d8f0123456789abcdef0123456789abcdef01234",
+      "generated_at": "2026-11-04T20:20:13.000000+00:00",
+      "schema_version": 1,
+      "code_sha": "0123456789abcdef0123456789abcdef01234567",
+      "header_sha256": "b1d5c3e7f9a2b4d6e8f0a1c3e5d7f9b2a4c6e8d0f1b3d5e7a9c1b3d5f7e9a0c2",
+      "games": [
+        {
+          "game_id": 2026020201,
+          "content_sha256": "c3e7f9a2b4d6e8f0a1c3e5d7f9b2a4c6e8d0f1b3d5e7a9c1b3d5f7e9a0c2b1d5",
+          "as_of": "2026-11-04T20:20:13.000000+00:00",
+          "made_after_start": false,
+          "start_utc": "2026-11-05T00:00:00.000000+00:00"
+        }
+      ]
+    }
+  ]
+}
+```
+
+Three scripts run the publish:
+
+1. `scripts/model-report-gate.sh` decides in the `gate` job. The model report is due until the last puck drop.
+2. `scripts/build-model-report.sh` runs in the `build` job, which can only read releases. It builds the report, drops what the release already settles, and runs the checks.
+3. `scripts/publish-model-report.sh` runs in the `publish-model-report` job, which can write releases and runs no package code. It checks the file sums, leaves out each game that started since the build, and uploads the report and the index.
+
+A release that holds a report file that its index does not list gets the index rebuilt from the files at the next run.
+After the last puck drop, such a release is due with the reason `repair`, so a failed index upload does not stay.
+The write job makes the index entry from the report file and checks the new index with `scripts/model-index-valid.jq`, which holds the rules of the index schema.
+Only the `main` branch publishes: a manual run of another branch builds the report and uploads it as an artifact.
 
 ### The published backtest files
 

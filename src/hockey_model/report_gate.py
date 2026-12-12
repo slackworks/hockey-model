@@ -19,6 +19,8 @@ REASON_UNCHANGED = "unchanged"
 REASON_ALREADY_PUBLISHED = "already-published"
 REASON_DUE = "due"
 REASON_LATE = "late"
+REASON_ALL_STARTED = "all-started"
+REASON_REPAIR = "repair"
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,6 +57,33 @@ def decide(
         return GateDecision(True, True, REASON_DUE)
     # The day has no release, and this run cannot beat the puck drop. The games that have not
     # started still need a report, so the first report of a day always publishes.
+    return GateDecision(True, True, REASON_LATE)
+
+
+def decide_model_report(
+    *, ahead: bool, dry_run: bool, games: int, published: bool | None, complete: bool = True
+) -> GateDecision:
+    """Return the decision of one trigger for the model report (#453).
+
+    ``ahead`` says that the last puck drop of the day is still to come. The model report stays
+    due until then, and a day with no release also publishes late. ``published`` is None until
+    the caller reads the release. A published day stays due with no games, because a build
+    must say that each game left the day. ``complete`` says that the release holds an index
+    that lists every report file. After the last puck drop an incomplete release is due, so
+    the next build can repair it, because no later trigger would (#453).
+    """
+    if dry_run:
+        return GateDecision(True, False, REASON_DRY_RUN)
+    if published is None:
+        return GateDecision(ahead, False, REASON_DUE, lookup_needed=True)
+    if games == 0 and not published:
+        return GateDecision(False, False, REASON_NO_GAMES)
+    if ahead:
+        return GateDecision(True, True, REASON_REPLACE if published else REASON_DUE)
+    if published and not complete:
+        return GateDecision(True, True, REASON_REPAIR)
+    if published:
+        return GateDecision(False, False, REASON_ALL_STARTED)
     return GateDecision(True, True, REASON_LATE)
 
 

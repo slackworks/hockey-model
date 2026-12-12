@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
 # Write the daily report for one game day: refresh the starters, then predict.
 #
-# Usage: daily-report.sh --date YYYY-MM-DD --out-dir DIR [--skip-unchanged] [--help]
+# Usage: daily-report.sh --date YYYY-MM-DD --out-dir DIR [--skip-unchanged]
+#                        [--refreshed-marker PATH] [--help]
 #   --date            Eastern game day to predict.
 #   --out-dir         Directory for the report and backtest files. Created when missing.
+#   --refreshed-marker PATH
+#                     Touch this file after the store is upgraded and the starters are read, so
+#                     the model report build of the same job reads the same store (#453). A
+#                     file left from an earlier run is removed first.
 #   --skip-unchanged  After the prediction, read the release of the day. When it is complete
 #                     for its newest build (the index, report-DATE.json, and the notes all
 #                     name that build) and the inputs_sha256 of that build equals the one of
@@ -33,6 +38,7 @@ set -euo pipefail
 day=""
 out_dir=""
 skip_unchanged=0
+refreshed_marker=""
 # The release calls need a token, and nothing else does. read_token holds the value for the
 # function that re-exports it, and the export goes away here, so no other command sees it.
 read_token="${REPORT_GH_TOKEN:-}"
@@ -62,6 +68,14 @@ while (($# > 0)); do
       exit 2
     fi
     out_dir="$2"
+    shift 2
+    ;;
+  --refreshed-marker)
+    if (($# < 2)); then
+      echo "daily-report: --refreshed-marker needs a path; see --help" >&2
+      exit 2
+    fi
+    refreshed_marker="$2"
     shift 2
     ;;
   --skip-unchanged)
@@ -108,6 +122,9 @@ store_dir="$(dirname "$HOCKEY_MODEL_DB")"
 mkdir -p "$out_dir"
 # A marker or a report from an earlier run in this directory must not stand for this run.
 rm -f "$out_dir/complete" "$out_dir/report-$day.json"
+if [[ -n "$refreshed_marker" ]]; then
+  rm -f "$refreshed_marker"
+fi
 # The prepare runs every hour. Before the first puck drop it can still fix a missing marker
 # or refused backtest files, so the run exits 0 here. After the puck drop the function
 # returns, and the caller fails. $1 says what is wrong.
@@ -185,12 +202,12 @@ skip_if_unchanged() {
     return 0
   fi
   newest_build="$(jq -r "$newest_build_filter | .file" "$compare_dir/index-$day.json")"
-  answer="$(env -u GH_TOKEN uv run hockey-model report-compare \
-    --built "$out_dir/report-$day.json" --published "$compare_dir/report-$day.json")" || {
+  if ! answer="$(env -u GH_TOKEN uv run hockey-model report-compare \
+    --built "$out_dir/report-$day.json" --published "$compare_dir/report-$day.json")"; then
     echo "daily-report: report-compare failed; its error is above" >&2
     rm -rf "$compare_dir"
     exit 1
-  }
+  fi
   rm -rf "$compare_dir"
   if ! reason="$(jq -er '.reason | select(type == "string")' <<<"$answer")"; then
     echo "daily-report: report-compare payload lacks a reason string: $answer" >&2
@@ -237,6 +254,9 @@ case "$check_rc" in
 esac
 
 run_step refresh uv run hockey-model refresh --starters-only
+if [[ -n "$refreshed_marker" ]]; then
+  touch "$refreshed_marker"
+fi
 run_step predict uv run hockey-model daily --date "$day" --out-dir "$out_dir"
 if ((skip_unchanged == 1)); then
   skip_if_unchanged

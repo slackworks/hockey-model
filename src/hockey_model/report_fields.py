@@ -2,7 +2,7 @@
 
 import re
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from hockey_model.game import GamePrediction, MissingInput, MissingKind, TrainingInfo
@@ -20,6 +20,14 @@ NO_SCORE_DAY_LINE = (
 )
 
 
+def model_report_line(day: date) -> str:
+    """Return the daily report line that names the model report release of ``day`` (#453)."""
+    return (
+        f"Model report: the release `model-reports-{day.isoformat()}` holds the numbers of each "
+        "game as JSON, and it takes changes until the last puck drop."
+    )
+
+
 def skipped_reason(row: GameRow) -> str:
     """Return why a report makes no prediction for ``row``, or an empty string."""
     # A postponed game has no puck drop yet.
@@ -32,8 +40,7 @@ def score_day_json(read_at: datetime | None) -> dict[str, Any] | None:
     """Return the ``score_day`` block of a report, or ``None`` when no good read covered it.
 
     A report with no game reads the same day in ``daily`` and in ``model-report``, so the block
-    is one shape in both. The publish step of #453 refuses an empty build unless this block is
-    present, which is why the block is written now and the step is not.
+    is one shape in both. The model report publish refuses an empty build with no block (#453).
     """
     return None if read_at is None else {"read_at": iso_utc(read_at)}
 

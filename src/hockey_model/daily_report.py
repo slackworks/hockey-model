@@ -30,6 +30,7 @@ from hockey_model.report_fields import (
     NO_SCORE_DAY_LINE,
     degraded_json,
     missing_json,
+    model_report_line,
     score_day_json,
     skipped_reason,
     training_json,
@@ -343,6 +344,7 @@ def report_markdown(report: DailyReport) -> str:
                 f" | {win_cell(p.home_win if p else None, p.home_win_interval if p else None)}"
                 f" | {win_cell(p.away_win if p else None, away_interval(p))} | {_notes(line)} |"
             )
+        out.extend(["", model_report_line(report.day)])
     out.append("")
     predictions = [line.prediction for line in report.lines if line.prediction is not None]
     for note in interval_notes(predictions, report.level):

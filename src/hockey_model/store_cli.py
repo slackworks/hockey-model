@@ -25,12 +25,12 @@ from hockey_model.game_model.training import (
     last_trained_season,
     last_trained_start,
 )
-from hockey_model.model_report import build_model_report, write_model_report
 from hockey_model.report_gate import compare_inputs, decide, warning
 from hockey_model.report_schema import write_index
 from hockey_model.report_summary import summarize_file
 from hockey_model.report_trigger import (
     first_puck_drop,
+    last_puck_drop,
     prep_blocks_report,
     puck_drop_ahead,
 )
@@ -46,6 +46,7 @@ from hockey_model.store_cli_forecast import (
     forecast_command,
     replay_command,
 )
+from hockey_model.store_cli_model_report import MODEL_REPORT_HANDLERS
 from hockey_model.store_cli_refresh import refresh_command
 from hockey_model.store_group import run_store_group
 from hockey_model.types import HockeyModelError
@@ -59,7 +60,7 @@ STORE_COMMANDS = frozenset(
         "backtest-check",
         "experiments",
         "daily",
-        "model-report",
+        *MODEL_REPORT_HANDLERS,
         "report-due",
         "report-decide",
         "report-compare",
@@ -207,21 +208,6 @@ def _daily(args: argparse.Namespace) -> tuple[object, int]:
     }, 0
 
 
-def _model_report(args: argparse.Namespace) -> tuple[object, int]:
-    now = datetime.now(UTC)
-    day = args.date if args.date is not None else game_day_of(now)
-    conn = connect(db_path_from_env(os.environ))
-    try:
-        model = NhlGameModel(conn, load_fit(conn, _live_ref()))
-        # Actions sets GITHUB_SHA. A local run has no commit to name.
-        code = os.environ.get("GITHUB_SHA")
-        report = build_model_report(model, day, now=now, code_sha=code, level=args.level)
-    finally:
-        conn.close()
-    path = write_model_report(report, args.out_dir)
-    return {"date": day.isoformat(), "games": len(report["games"]), "file": str(path)}, 0
-
-
 def _game_day_games(day: date, closes: datetime) -> tuple[list[GameRow], int]:
     """Return the games of the Eastern game ``day`` from its score feed, and the drop count.
 
@@ -274,12 +260,12 @@ def _report_index(args: argparse.Namespace) -> tuple[object, int]:
     return {"out": str(args.out), "builds": builds, "file": file_name}, 0
 
 
-def _prep_blocking(args: argparse.Namespace, first: datetime) -> bool:
-    """Return True when a prepare run that holds the store group now outlives the puck drop."""
+def _prep_blocking(args: argparse.Namespace, drop: datetime) -> bool:
+    """Return True when a prepare run that holds the store group now outlives ``drop``."""
     if not args.prep_ends:
         return False
     margin = timedelta(seconds=args.margin_seconds)
-    return prep_blocks_report(parse_iso_utc(args.prep_ends), first, margin)
+    return prep_blocks_report(parse_iso_utc(args.prep_ends), drop, margin)
 
 
 def _report_due(args: argparse.Namespace) -> tuple[object, int]:
@@ -287,7 +273,9 @@ def _report_due(args: argparse.Namespace) -> tuple[object, int]:
     day = args.date if args.date is not None else game_day_of(now)
     closes = game_day_window(day)[1]
     games, outside = _game_day_games(day, closes)
-    first = first_puck_drop(closes, [game.start for game in games])
+    starts = [game.start for game in games]
+    first = first_puck_drop(closes, starts)
+    last = last_puck_drop(closes, starts)
     return {
         "date": day.isoformat(),
         "tag": report_tag(day),
@@ -297,6 +285,9 @@ def _report_due(args: argparse.Namespace) -> tuple[object, int]:
         "puck_drop_passed": now >= first,
         "prep_blocks_report": _prep_blocking(args, first),
         "due": args.force or puck_drop_ahead(now, first, timedelta(seconds=args.margin_seconds)),
+        "last_puck_drop_utc": iso_utc(last),
+        "last_puck_drop_passed": now >= last,
+        "prep_blocks_model_report": _prep_blocking(args, last),
     }, 0
 
 
@@ -338,7 +329,7 @@ _HANDLERS = {
     "backtest-check": _backtest_check,
     "experiments": _experiments,
     "daily": _daily,
-    "model-report": _model_report,
+    **MODEL_REPORT_HANDLERS,
     "report-due": _report_due,
     "report-decide": _report_decide,
     "report-compare": _report_compare,
