@@ -37,7 +37,11 @@ from hockey_model.game import (
 )
 from hockey_model.game_model.features import GoalieMode
 from hockey_model.game_model.logistic import ELO_ONLY, FitDiagnostics, LogisticFit
-from hockey_model.game_model.nhl_model import LEAGUE_GOALS, NhlGameModel
+from hockey_model.game_model.nhl_model import (
+    LEAGUE_DEFAULT_NOTE,
+    LEAGUE_GOALS,
+    NhlGameModel,
+)
 from hockey_model.json_hash import json_sha256
 from hockey_model.json_schema import packaged_schema
 from hockey_model.model_report import (
@@ -167,13 +171,20 @@ _SAME_GAME = (
 _NO_WIN = {"home": None, "away": None, "interval": None}
 
 
+def _as_daily_note(note: dict[str, Any]) -> dict[str, Any] | None:
+    """Return the daily report form of a note, or None when the daily report has no such note."""
+    # ``league_default`` marks two notes, and the daily report has the expected-goals one.
+    if note["note"] == LEAGUE_DEFAULT_NOTE:
+        return {**note, "kind": MissingKind.XG_FORM.value}
+    return None if note["kind"] in {kind.value for kind in ReportNoteKind} else note
+
+
 def _as_daily_game(game: dict[str, Any]) -> dict[str, Any]:
     """Return the daily report entry that a reader makes from a model report entry."""
     win = game["win"] or _NO_WIN
-    model_only = {kind.value for kind in ReportNoteKind}
     return {
         **{name: game[name] for name in _SAME_GAME},
-        "missing": [n for n in game["missing"] if n["kind"] not in model_only],
+        "missing": list(filter(None, map(_as_daily_note, game["missing"]))),
         # The daily report predicts no skipped game, so it never calls one late.
         "made_after_start": game["made_after_start"] and game["skipped"] is None,
         "home_win": win["home"],
@@ -189,6 +200,8 @@ def test_a_daily_report_reader_finds_each_field_in_the_model_report(
 ) -> None:
     _seed(store)
     add_game(store, 11, START, "MTL", "NYR", state="PPD")
+    # Neither team has an earlier game, so the league average stands in for its form.
+    add_game(store, 12, START, "VAN", "SEA", state="FUT")
     model = NhlGameModel(store, artifact(fit))
     identity = model_identity(model.artifact.fit, "abc", model.artifact)
     daily = report_json(replace(build_report(store, model, DAY, now=now), model=identity))
