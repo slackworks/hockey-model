@@ -391,7 +391,7 @@ The daily report does not change, so a reader can read both while it moves.
 | --- | --- |
 | Release `reports-DATE` | Release `model-reports-DATE`, for the same game day |
 | `report-DATE-HHMMSSZ.json` | `model-report-DATE-HHMMSSZ.json` |
-| `report-DATE.json` | None. Choose a build with the rule in "What did the model say before puck drop?" |
+| `report-DATE.json` | None. "A whole day" below gives the same list of games |
 | `index-DATE.json` | `index-DATE.json`, with the shape of `model_report_index.schema.json` |
 | `daily_report.schema.json` | `model_report.schema.json`, which has its own `schema_version` |
 | `schema_version`, `date`, `generated_at`, `level`, `credits`, `training_gaps`, `limitations`, `score_day` | The same names |
@@ -415,6 +415,18 @@ A reader MUST also allow for these differences:
 8. The model report takes new builds until the last puck drop of the day, and the daily report stops at the first.
 
 A date with no `model-reports-DATE` release has only its daily report, so a reader keeps the daily reports that it saved.
+
+### A whole day
+
+The daily `report-DATE.json` lists every game of the day.
+To get the same list from a model report release:
+
+1. Read every build of the release.
+2. For each `game_id`, take the entry of the newest build that holds it, by `generated_at`. A late entry counts.
+3. Remove a game that the newest build does not hold, when its `start_utc` is after the `created_at` of that build's asset. It left the day.
+
+This list serves a reader of the current numbers.
+The question of what the model said before a puck drop has its own rule, in the next section.
 
 ## "What did the model say before puck drop?"
 
