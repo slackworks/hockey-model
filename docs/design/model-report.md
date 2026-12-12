@@ -389,10 +389,11 @@ The daily report does not change, so a reader can read both while it moves.
 
 | Daily report | Model report |
 | --- | --- |
-| Release `reports-DATE` | Release `model-reports-DATE`, for the same game day |
-| `report-DATE-HHMMSSZ.json` | `model-report-DATE-HHMMSSZ.json` |
+| Release `reports-DATE` | Release `model-reports-DATE`, for the same game day. It is never the latest release of the repository |
+| `report-DATE-HHMMSSZ.json` | `model-report-DATE-HHMMSSZ.json`. The two times differ, and no field pairs a daily build with a model build |
 | `report-DATE.json` | None. "A whole day" below gives the same list of games |
-| `index-DATE.json` | `index-DATE.json`, with the shape of `model_report_index.schema.json` |
+| `report-DATE.md`, `report-DATE-HHMMSSZ.md`, `backtest-DATE.json`, `backtest-games-DATE.csv`, and the favorite of each game in the release notes | None |
+| `index-DATE.json` | `index-DATE.json`, with the shape of `model_report_index.schema.json`. Its builds have no `fit_sha256`, `inputs_sha256`, or `model_version`. The report file has `models.win.fit_sha256` and `models.win.version` |
 | `daily_report.schema.json` | `model_report.schema.json`, which has its own `schema_version` |
 | `schema_version`, `date`, `generated_at`, `level`, `credits`, `training_gaps`, `limitations`, `score_day` | The same names |
 | `model` | `models.win`, without `provenance` |
