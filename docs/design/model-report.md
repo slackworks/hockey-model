@@ -391,7 +391,7 @@ The daily report does not change, so a reader can read both while it moves.
 | --- | --- |
 | Release `reports-DATE` | Release `model-reports-DATE`, for the same game day. It is never the latest release of the repository |
 | `report-DATE-HHMMSSZ.json` | `model-report-DATE-HHMMSSZ.json`. The two times differ, and no field pairs a daily build with a model build |
-| `report-DATE.json` | None. "A whole day" below gives the same list of games |
+| `report-DATE.json` | None. "A whole day" below builds the model report's own list of the day |
 | `report-DATE.md`, `report-DATE-HHMMSSZ.md`, `backtest-DATE.json`, `backtest-games-DATE.csv`, and the favorite of each game in the release notes | None |
 | `index-DATE.json` | `index-DATE.json`, with the shape of `model_report_index.schema.json`. Its builds have no `fit_sha256`, `inputs_sha256`, or `model_version`. The report file has `models.win.fit_sha256` and `models.win.version` |
 | `daily_report.schema.json` | `model_report.schema.json`, which has its own `schema_version` |
@@ -421,8 +421,10 @@ For a date before the first model report, a reader reads the daily release.
 
 ### A whole day
 
-The daily `report-DATE.json` lists every game of the day.
-To get the same list from a model report release:
+No build of the model report lists every game of the day, as the daily `report-DATE.json` does.
+A release still gives its own list of the day.
+It is not a copy of `report-DATE.json`: a game that leaves or joins the day after the first puck drop is in only one of the two, and the numbers differ.
+To build the list:
 
 1. Read every build of the release.
 2. For each `game_id`, take the entry of the newest build that holds it, by `generated_at`. A late entry counts.
