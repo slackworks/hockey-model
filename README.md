@@ -340,6 +340,7 @@ No file with a fixed name exists for the newest build, so a consumer always name
 A build holds each game that has not started, and each started game that no earlier build holds.
 A run publishes only when a game is new or its numbers changed, a game left the day, or the model or another report field changed.
 [docs/design/model-report.md](docs/design/model-report.md) says how to find what the model said before a puck drop.
+A reader of the daily report finds its fields with [the field map](docs/design/model-report.md#move-a-reader-from-the-daily-report).
 
 An index entry holds `file`, `sha256`, `generated_at`, `schema_version`, `code_sha`, `header_sha256`, and `games`.
 Each item of `games` holds `game_id`, `content_sha256`, `as_of`, `made_after_start`, and `start_utc`.

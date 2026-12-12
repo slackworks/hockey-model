@@ -382,6 +382,40 @@ For one build run, `home_win` of the daily report and `win.home` of the model re
 A `team_context` field therefore joins the daily report only then, and the model report publishes it from the start, by the publish rule above.
 The end of the daily report is a later decision.
 
+## Move a reader from the daily report
+
+A reader of the daily report finds its numbers in the model report under the names below (#454).
+The daily report does not change, so a reader can read both while it moves.
+
+| Daily report | Model report |
+| --- | --- |
+| Release `reports-DATE` | Release `model-reports-DATE`, for the same game day |
+| `report-DATE-HHMMSSZ.json` | `model-report-DATE-HHMMSSZ.json` |
+| `report-DATE.json` | None. Choose a build with the rule in "What did the model say before puck drop?" |
+| `index-DATE.json` | `index-DATE.json`, with the shape of `model_report_index.schema.json` |
+| `daily_report.schema.json` | `model_report.schema.json`, which has its own `schema_version` |
+| `schema_version`, `date`, `generated_at`, `level`, `credits`, `training_gaps`, `limitations`, `score_day` | The same names |
+| `model` | `models.win`, without `provenance` |
+| `inputs_sha256` | None. Each game has a `content_sha256`, and each index entry has a `header_sha256` |
+| `game_id`, `home`, `away`, `start_utc`, `state`, `skipped`, `made_after_start`, `missing`, `degraded_inputs`, `training` of a game | The same names |
+| `home_win`, `away_win` | `win.home`, `win.away` |
+| `win_interval` | `win.interval`, with the same four fields |
+
+The test `test_a_daily_report_reader_finds_each_field_in_the_model_report` holds the two builders to the fields of this table.
+
+A reader MUST also allow for these differences:
+
+1. A skipped game has a null `win`, and not two null chances.
+2. A skipped game that was built at or after its old start has `made_after_start` true. The daily report makes no prediction for it, so it says false.
+3. `missing` has the kinds `no_nhl_id`, `league_default`, and `block_unavailable`.
+4. A league average in the expected goals has the kind `league_default`. The daily report gives the same note the kind `xg_form`.
+5. A starter that a source no longer gives adds a `goalie_conflict` note, and a note longer than 500 characters is cut.
+6. A later build does not hold a game that started, so the newest file of a day is not a list of all its games.
+7. A change of `state` alone adds no build, so `state` is the state at the time of that build.
+8. The model report takes new builds until the last puck drop of the day, and the daily report stops at the first.
+
+A date with no `model-reports-DATE` release has only its daily report, so a reader keeps the daily reports that it saved.
+
 ## "What did the model say before puck drop?"
 
 To get the answer for game `G` at a cutoff `T`, where `T` is before the start of `G`:
