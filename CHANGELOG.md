@@ -88,6 +88,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Make the release workflow fail unless the newest push run of `ci.yml` for the tagged commit succeeded, through `scripts/check-commit-ci.sh`. A tag on a commit with a red or a missing push run publishes nothing, and a pull request run does not count. [feat:ci]
 - Add `renovate.json` for Renovate, with a `minimumReleaseAge` hold, strict internal checks, digest pins for actions, and no automerge until #104 shows the required checks. Dependabot stays on for alerts only. See `docs/design/dependency-updates.md`. [feat:ci]
 - Add `model.version` to the daily report, and `model_version` to each index entry. It is a 16-digit hex digest of the fit features and the specification constants. A refit keeps the version, and a feature change gives a new one. The field is optional in the schema, so `schema_version` stays 1, and `report-index` refuses a build without it (#331). [feat:report]
+- Add a field map for a reader that moves from the daily report to the model report, in `docs/design/model-report.md` (#454). The daily report doesn't change. [docs:model-report]
 
 ### Changed
 

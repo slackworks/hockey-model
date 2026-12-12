@@ -3,6 +3,7 @@
 import json
 import sqlite3
 from copy import deepcopy
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -21,7 +22,12 @@ from seeding import (
 )
 
 from hockey_model import cli
-from hockey_model.daily_report import build_report, inputs_sha256, report_json
+from hockey_model.daily_report import (
+    build_report,
+    inputs_sha256,
+    model_identity,
+    report_json,
+)
 from hockey_model.game import (
     GoalieStart,
     MissingKind,
@@ -31,7 +37,11 @@ from hockey_model.game import (
 )
 from hockey_model.game_model.features import GoalieMode
 from hockey_model.game_model.logistic import ELO_ONLY, FitDiagnostics, LogisticFit
-from hockey_model.game_model.nhl_model import LEAGUE_GOALS, NhlGameModel
+from hockey_model.game_model.nhl_model import (
+    LEAGUE_DEFAULT_NOTE,
+    LEAGUE_GOALS,
+    NhlGameModel,
+)
 from hockey_model.json_hash import json_sha256
 from hockey_model.json_schema import packaged_schema
 from hockey_model.model_report import (
@@ -135,14 +145,84 @@ def test_report_holds_the_numbers_of_each_block(store: sqlite3.Connection) -> No
         assert later_block not in game
 
 
-def test_win_equals_the_daily_report_of_the_same_run(store: sqlite3.Connection) -> None:
+# docs/design/model-report.md, "Move a reader from the daily report", holds the same field map.
+_SAME_TOP = (
+    "schema_version",
+    "date",
+    "generated_at",
+    "level",
+    "credits",
+    "training_gaps",
+    "limitations",
+    "score_day",
+)
+_SAME_GAME = (
+    "game_id",
+    "home",
+    "away",
+    "start_utc",
+    "state",
+    "skipped",
+    "made_after_start",
+    "missing",
+    "degraded_inputs",
+    "training",
+)
+
+
+_CODE_SHA = "a" * 40
+
+
+def _as_daily_note(note: dict[str, Any]) -> dict[str, Any] | None:
+    """Return the daily report form of a note, or None when the daily report has no such note."""
+    # ``league_default`` marks two notes, and the daily report has the expected-goals one.
+    if note["note"] == LEAGUE_DEFAULT_NOTE:
+        return {**note, "kind": MissingKind.XG_FORM.value}
+    return None if note["kind"] in {kind.value for kind in ReportNoteKind} else note
+
+
+def _as_daily_game(game: dict[str, Any]) -> dict[str, Any]:
+    """Return the daily report entry that a reader makes from a model report entry."""
+    # The schema gives a game all three fields of ``win``, or a null ``win``.
+    win = game["win"] or {"home": None, "away": None, "interval": None}
+    return {
+        **{name: game[name] for name in _SAME_GAME},
+        "missing": list(filter(None, map(_as_daily_note, game["missing"]))),
+        # The daily report predicts no skipped game, so it never calls one late.
+        "made_after_start": game["made_after_start"] and game["skipped"] is None,
+        "home_win": win["home"],
+        "away_win": win["away"],
+        "win_interval": win["interval"],
+    }
+
+
+@pytest.mark.parametrize("fit", [REST_FIT, _covariant_fit()], ids=["no_interval", "interval"])
+@pytest.mark.parametrize("now", [NOW, utc("2026-01-21T01:00")], ids=["pregame", "late"])
+def test_a_daily_report_reader_finds_each_field_in_the_model_report(
+    store: sqlite3.Connection, fit: LogisticFit, now: datetime
+) -> None:
     _seed(store)
-    model = NhlGameModel(store, artifact(REST_FIT))
-    daily = report_json(build_report(store, model, DAY, now=NOW))["games"][0]
-    game = _only_game(build_model_report(model, DAY, now=NOW, code_sha=None))
-    assert game["win"]["home"] == daily["home_win"]
-    assert game["win"]["away"] == daily["away_win"]
-    assert game["degraded_inputs"] == daily["degraded_inputs"]
+    add_game(store, 11, START, "MTL", "NYR", state="PPD")
+    # Neither team has an earlier game, so the league average stands in for its form.
+    add_game(store, 12, START, "VAN", "SEA", state="FUT")
+    record_read(store, SCORES, score_day_url(DAY), utc("2026-01-20T11:00"))
+    model = NhlGameModel(store, artifact(fit))
+    identity = model_identity(model.artifact.fit, _CODE_SHA, model.artifact)
+    daily = report_json(replace(build_report(store, model, DAY, now=now), model=identity))
+    report = build_model_report(model, DAY, now=now, code_sha=_CODE_SHA)
+
+    check_model_report(report)
+    # The store reaches these fields, so an equal empty value cannot pass the comparison.
+    assert daily["score_day"] is not None
+    assert bool(daily["games"][-1]["degraded_inputs"]) == bool(fit.features)
+
+    # The two daily fields with no counterpart in the model report.
+    del daily["inputs_sha256"], daily["model"]["provenance"]
+    assert {
+        **{name: report[name] for name in _SAME_TOP},
+        "model": report["models"]["win"],
+        "games": [_as_daily_game(game) for game in report["games"]],
+    } == daily
 
 
 def test_inputs_hold_only_the_features_that_the_fit_reads(store: sqlite3.Connection) -> None:
