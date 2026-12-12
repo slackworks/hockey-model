@@ -402,7 +402,7 @@ The daily report does not change, so a reader can read both while it moves.
 | `home_win`, `away_win` | `win.home`, `win.away` |
 | `win_interval` | `win.interval`, with the same four fields |
 
-The test `test_a_daily_report_reader_finds_each_field_in_the_model_report` holds the two builders to the fields of this table.
+The test `test_a_daily_report_reader_finds_each_field_in_the_model_report` compares the report fields of the two builders for a seeded day.
 
 A reader MUST also allow for these differences:
 
