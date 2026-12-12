@@ -168,7 +168,9 @@ _SAME_GAME = (
     "degraded_inputs",
     "training",
 )
-_NO_WIN = {"home": None, "away": None, "interval": None}
+
+
+_CODE_SHA = "a" * 40
 
 
 def _as_daily_note(note: dict[str, Any]) -> dict[str, Any] | None:
@@ -181,7 +183,8 @@ def _as_daily_note(note: dict[str, Any]) -> dict[str, Any] | None:
 
 def _as_daily_game(game: dict[str, Any]) -> dict[str, Any]:
     """Return the daily report entry that a reader makes from a model report entry."""
-    win = game["win"] or _NO_WIN
+    # The schema gives a game all three fields of ``win``, or a null ``win``.
+    win = game["win"] or {"home": None, "away": None, "interval": None}
     return {
         **{name: game[name] for name in _SAME_GAME},
         "missing": list(filter(None, map(_as_daily_note, game["missing"]))),
@@ -202,10 +205,16 @@ def test_a_daily_report_reader_finds_each_field_in_the_model_report(
     add_game(store, 11, START, "MTL", "NYR", state="PPD")
     # Neither team has an earlier game, so the league average stands in for its form.
     add_game(store, 12, START, "VAN", "SEA", state="FUT")
+    record_read(store, SCORES, score_day_url(DAY), utc("2026-01-20T11:00"))
     model = NhlGameModel(store, artifact(fit))
-    identity = model_identity(model.artifact.fit, "abc", model.artifact)
+    identity = model_identity(model.artifact.fit, _CODE_SHA, model.artifact)
     daily = report_json(replace(build_report(store, model, DAY, now=now), model=identity))
-    report = build_model_report(model, DAY, now=now, code_sha="abc")
+    report = build_model_report(model, DAY, now=now, code_sha=_CODE_SHA)
+
+    check_model_report(report)
+    # The store reaches these fields, so an equal empty value cannot pass the comparison.
+    assert daily["score_day"] is not None
+    assert bool(daily["games"][-1]["degraded_inputs"]) == bool(fit.features)
 
     # The two daily fields with no counterpart in the model report.
     del daily["inputs_sha256"], daily["model"]["provenance"]
