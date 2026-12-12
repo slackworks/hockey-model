@@ -426,7 +426,14 @@ To get the same list from a model report release:
 
 1. Read every build of the release.
 2. For each `game_id`, take the entry of the newest build that holds it, by `generated_at`. A late entry counts.
-3. Remove a game that the newest build does not hold, when its `start_utc` is after the `created_at` of that build's asset. It left the day.
+3. For each game, let L be the newest build that holds it, and N the build after L by `generated_at`. Remove the game when N exists and its `start_utc` in L is after the `created_at` of the asset of N. It left the day.
+
+A game with no N stays.
+A game whose `start_utc` is at or before the `generated_at` of N had started, so it stays.
+Between those two times the release does not say what happened.
+The publish job drops a game that started after the build, and a game that left the day in that interval looks the same.
+A reader keeps such a game, because a start during a publish is the usual case.
+A game that leaves the day after its start gets no new build, so the list keeps it.
 
 This list serves a reader of the current numbers.
 The question of what the model said before a puck drop has its own rule, in the next section.
