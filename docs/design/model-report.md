@@ -411,11 +411,13 @@ A reader MUST also allow for these differences:
 3. `missing` has the kinds `no_nhl_id`, `league_default`, and `block_unavailable`.
 4. The kind `league_default` marks two notes. The note "no games before this game; 3.0 goals is used" is the `xg_form` note of the daily report. A note that starts with `inputs.elo_logit:` is new, and it says nothing about expected goals.
 5. A starter that a source no longer gives adds a `goalie_conflict` note, and a note longer than 500 characters is cut.
-6. A later build does not hold a game that started, so the newest file of a day is not a list of all its games.
+6. A later build does not hold a started game that an earlier build holds, so the newest file of a day is not a list of all its games.
 7. A change of `state` alone adds no build, so `state` is the state at the time of that build.
-8. The model report takes new builds until the last puck drop of the day, and the daily report stops at the first.
+8. After the first puck drop of the day, the daily report drops a build with new numbers, and the model report still publishes one until the last puck drop.
+9. When the last game leaves a published day, the model report publishes a build with an empty `games` list, and the daily report publishes nothing. An empty list is therefore not a bad download.
 
-A date with no `model-reports-DATE` release has only its daily report, so a reader keeps the daily reports that it saved.
+A missing `model-reports-DATE` release does not show that the day had no game.
+For a date before the first model report, a reader reads the daily release.
 
 ### A whole day
 
