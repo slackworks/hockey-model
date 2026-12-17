@@ -14,8 +14,6 @@
 name: daily-report
 
 on:
-  schedule:
-    - cron: "44 * * * *"
   workflow_dispatch:
     inputs:
       force:

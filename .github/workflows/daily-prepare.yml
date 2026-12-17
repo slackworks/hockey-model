@@ -7,8 +7,6 @@
 name: daily-prepare
 
 on:
-  schedule:
-    - cron: "14 * * * *"
   workflow_dispatch:
     inputs:
       date:

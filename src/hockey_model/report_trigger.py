@@ -1,6 +1,6 @@
-"""Decide whether one scheduled trigger publishes the daily report.
+"""Decide whether one trigger publishes the daily report.
 
-The scheduler fires at minute ``TRIGGER_MINUTE_UTC`` of every hour. Every trigger that fires
+The trigger fires at minute ``TRIGGER_MINUTE_UTC`` of every hour. Every trigger that fires
 before the first puck drop of a game day is due. The gate then skips a day that already has a
 release, so the first run that starts before the puck drop publishes. A day with no release
 also publishes late, because the games that have not started still need a report (see
@@ -18,8 +18,7 @@ from datetime import datetime, timedelta
 from hockey_model.types import HockeyModelError
 from hockey_model.utc import require_utc
 
-# GitHub delays and drops scheduled runs most at the top of the hour, and many workflows also
-# use :15, :30, and :45. :44 avoids those times.
+# Many workflows use :15, :30, and :45. :44 avoids those times.
 TRIGGER_MINUTE_UTC = 44
 
 

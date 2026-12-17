@@ -1,4 +1,4 @@
-"""Tests for the daily-prepare workflow: its schedule, its cache, and its force input."""
+"""Tests for the daily-prepare workflow: its cache and its force input."""
 
 import re
 from pathlib import Path
@@ -11,12 +11,6 @@ ROOT = Path(__file__).resolve().parents[1]
 PREPARE = require_path(ROOT / ".github" / "workflows" / "daily-prepare.yml")
 STAND_ASIDE = require_path(ROOT / "scripts" / "prepare-stand-aside.sh")
 REPORT = require_path(ROOT / ".github" / "workflows" / "daily-report.yml")
-_CRON = re.compile(r'cron: "[0-9]{1,2} \* \* \* \*"')
-
-
-def test_prepare_has_one_hourly_cron() -> None:
-    text = PREPARE.read_text(encoding="utf-8")
-    assert len(_CRON.findall(text)) == 1, "daily-prepare must have a single hourly cron"
 
 
 @pytest.mark.parametrize("workflow", [PREPARE, REPORT])

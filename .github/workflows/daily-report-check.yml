@@ -8,8 +8,6 @@
 name: daily-report-check
 
 on:
-  schedule:
-    - cron: "30 12 * * *"
   workflow_dispatch:
     inputs:
       date:

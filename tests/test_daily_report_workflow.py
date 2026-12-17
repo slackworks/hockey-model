@@ -1,33 +1,13 @@
 """Tests that the daily-report workflow agrees with the trigger code."""
 
-import re
 from pathlib import Path
 
 from mutation_copy import require_path
 from workflow_support import job_condition, job_env, job_text
 
-from hockey_model.report_trigger import TRIGGER_MINUTE_UTC
-
 WORKFLOW = require_path(
     Path(__file__).resolve().parents[1] / ".github" / "workflows" / "daily-report.yml"
 )
-_CRON = re.compile(r'cron: "([0-9]{1,2}) \* \* \* \*"')
-
-
-def _minute(workflow: Path) -> int:
-    match = _CRON.search(workflow.read_text(encoding="utf-8"))
-    assert match is not None, f"{workflow.name} must have an hourly cron such as '44 * * * *'"
-    return int(match.group(1))
-
-
-def test_the_report_runs_every_hour_at_the_trigger_minute() -> None:
-    assert _minute(WORKFLOW) == TRIGGER_MINUTE_UTC
-
-
-def test_prepare_runs_every_hour_in_the_gap_between_two_reports() -> None:
-    prepare = require_path(WORKFLOW.with_name("daily-prepare.yml"))
-    gap = (TRIGGER_MINUTE_UTC - _minute(prepare)) % 60
-    assert 15 <= gap <= 45, "the prepare should sit in the middle of the report gap"
 
 
 def test_a_build_that_will_publish_compares_its_inputs_with_the_release() -> None:
