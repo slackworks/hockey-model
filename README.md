@@ -590,5 +590,5 @@ Release in this order:
 
 The jobs and the checks of each job are in `.github/workflows/release.yml`. It refuses a tag on a commit that is not on `main`, and a commit with no successful push run of `ci.yml` (`scripts/check-commit-ci.sh`).
 Re-run only the failed jobs after a failure, because a run of all jobs builds the files again, and a file with other bytes stops the publish.
-A pre-release version, such as `0.2.0rc1`, makes a pre-release.
+A pre-release version, such as `1.1.0rc1`, makes a pre-release.
 The workflow publishes to no package index.
