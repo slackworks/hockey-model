@@ -5,7 +5,7 @@ from pathlib import Path
 
 import hockey_model
 
-PYPROJECT = Path(__file__).parents[1] / "pyproject.toml"
+PYPROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
 
 
 def _project_version() -> str:
