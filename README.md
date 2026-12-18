@@ -645,12 +645,12 @@ The workflow publishes only after the gate passes.
 Release in this order:
 
 1. Rename the `## [Unreleased]` section of `CHANGELOG.md` to `## [X.Y.Z] - YYYY-MM-DD`, and add a new `## [Unreleased]` section above it.
-2. Set `project.version` in `pyproject.toml` to `X.Y.Z`.
-3. Merge both changes to `main`.
+2. Check that `project.version` in `pyproject.toml` already reads `X.Y.Z`. Every change PR bumps the version (see `AGENTS.md`), so the release PR does not change it.
+3. Merge the change to `main`.
 4. Run `uv run python3 scripts/check_release.py --tag vX.Y.Z` on `main`. It prints the version and says if it is a pre-release.
 5. Tag the merge commit `vX.Y.Z`, and push the tag.
 
 The jobs and the checks of each job are in `.github/workflows/release.yml`. It refuses a tag on a commit that is not on `main`, and a commit with no successful push run of `ci.yml` (`scripts/check-commit-ci.sh`).
 Re-run only the failed jobs after a failure, because a run of all jobs builds the files again, and a file with other bytes stops the publish.
-A pre-release version, such as `0.2.0rc1`, makes a pre-release.
+A pre-release version, such as `1.1.0rc1`, makes a pre-release.
 The workflow publishes to no package index.
