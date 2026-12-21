@@ -12,7 +12,7 @@ The checks, in order:
 1. The tag is "v" followed by project.version, character for character.
 2. project.version is a normal PEP 440 version, in its normal form.
 It has no local part and no development release.
-A pre-release such as 0.2.0rc1 is allowed, and the output marks it.
+A pre-release such as 1.1.0rc1 is allowed, and the output marks it.
 3. CHANGELOG.md has a release heading "## [VERSION]", with an optional " - YYYY-MM-DD" date.
 The section holds text. "## [Unreleased]" does not count.
 4. With --dist, DIR holds one wheel and one source archive, and both name this version.
@@ -66,13 +66,13 @@ def read_version(pyproject: Path) -> Version:
     project = data.get("project")
     text = project.get("version") if isinstance(project, dict) else None
     if not isinstance(text, str):
-        raise ReleaseError(f"{pyproject} has no string project.version; set one, such as 0.1.0")
+        raise ReleaseError(f"{pyproject} has no string project.version; set one, such as 1.0.0")
     try:
         version = Version(text)
     except InvalidVersion as exc:
         raise ReleaseError(
             f"project.version {text!r} is not a PEP 440 version; "
-            "use a form such as 0.1.0 or 0.2.0rc1"
+            "use a form such as 1.0.0 or 1.1.0rc1"
         ) from exc
     if str(version) != text:
         raise ReleaseError(
