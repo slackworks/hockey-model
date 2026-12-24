@@ -60,9 +60,9 @@ The model then scales each strength state over the roster, so that its sum equal
 `all` is the sum of the three states, so the roster sums to the total of the three targets.
 The `pp` and `sh` targets come from the games with a strength split.
 The `ev` target is the mean summed skater seconds of every training team game, minus those two.
-Overtime games often have no split (#403), so the games with a split hold less time than the average game.
+Some overtime games have no split (#513), so the games with a split can hold less time than the average game.
 This `ev` rule was added after the first report run. It changes the `scaled` score only, and no headline score or verdict.
-The cost is that the `ev` target keeps the special-teams time of an overtime game, which the stints of that game do not give.
+The cost is that the `ev` target keeps the special-teams time of a game with no split, which the stints of that game do not give.
 Exposure by strength from a source that covers every game, such as the MoneyPuck situations of [moneypuck-situations.md](moneypuck-situations.md), removes that limit.
 When the training seasons hold no strength split, the model scales `all` only.
 A call for one player does no team scaling.

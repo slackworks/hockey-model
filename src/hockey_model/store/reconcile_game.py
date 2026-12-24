@@ -119,9 +119,11 @@ def _player_check(conn: sqlite3.Connection, inputs: GameInputs) -> CheckResult:
 
 
 def _situation_check(conn: sqlite3.Connection, built: GameStints) -> CheckResult:
+    # The code of an end event can count the goalies as skaters, so check 5 trusts none (#403).
     rows = conn.execute(
         "SELECT event_id, period, game_second, situation_code FROM pbp_events"
-        " WHERE obs_id = ? AND game_second IS NOT NULL ORDER BY sort_order",
+        " WHERE obs_id = ? AND game_second IS NOT NULL"
+        " AND type NOT IN ('game-end', 'period-end') ORDER BY sort_order",
         (built.inputs.pbp_obs,),
     ).fetchall()
     events = [SituationEvent(*row) for row in rows]
