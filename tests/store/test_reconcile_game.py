@@ -480,7 +480,6 @@ def _store_recoded(conn: sqlite3.Connection, event_id: int, kind: str) -> None:
 def test_the_code_of_an_end_event_does_not_reach_the_situation_check(
     conn: sqlite3.Connection, kind: str
 ) -> None:
-    """The NHL counts the goalies as skaters in the code of an end event (#403)."""
     _boxscore(conn)
     _store_recoded(conn, 418, kind)
     result = reconcile_game(conn, GAME, LATE)
