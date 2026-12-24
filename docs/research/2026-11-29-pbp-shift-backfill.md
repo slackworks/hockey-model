@@ -135,7 +135,7 @@ The four failed checks have two causes, and neither cause is a fault in a check:
    The defect is tracked in #386.
 2. One game fails `situation` at two events.
    At event 572, the game-end event of overtime, the code `0550` says 5-on-5 and the shift chart shows 4-on-4.
-   At event 1147, a stoppage, the code `0531` says 5-on-3 and the shift chart shows 4-on-4 with both goalies on the ice.
+   At event 1147, a stoppage, the code `0531` says 5-on-3 and the shift chart shows 4-on-3 with only the home goalie on the ice.
    A game-end event has 2,163 of 4,548 rows with a zero goalie digit, so its code describes the strength at the last whistle and not the players at the last second.
    Check 5 keeps the rule of the design, and the game stays `provisional`.
 
