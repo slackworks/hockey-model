@@ -222,8 +222,8 @@ def _targets(games: Sequence[SkaterGame]) -> dict[Series, float]:
         series: math.fsum(found.values()) / len(found) for series, found in sums.items() if found
     }
     if Series.EV in targets:
-        # Some overtime games have no usable stints (#513), so the games with a split can run
-        # short. Even strength takes the rest of the time of every game.
+        # The stints are often unusable for an overtime game (#403), so the games with a split
+        # run short. Even strength takes the rest of the time of every game.
         special = targets[Series.PP] + targets[Series.SH]
         targets[Series.EV] = max(targets[Series.ALL] - special, 0.0)
     return targets
