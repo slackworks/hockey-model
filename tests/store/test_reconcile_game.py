@@ -467,7 +467,7 @@ def test_a_play_by_play_that_is_still_live_fails_the_game_state_check(
 
 
 def _store_recoded(conn: sqlite3.Connection, event_id: int, kind: str) -> None:
-    """Store the game with code 0440 on one event, which more skaters than 3-on-3 play needs."""
+    """Store the game with code 0440 on one event. It needs more away skaters than are on ice."""
     events = parse_pbp(_json("nhl/pbp_2025020709.json"), GAME).events
     recoded = tuple(
         replace(e, type=kind, situation_code="0440") if e.event_id == event_id else e
