@@ -466,6 +466,38 @@ def test_a_play_by_play_that_is_still_live_fails_the_game_state_check(
     assert _checks(conn)["game_state"] is False
 
 
+def _store_recoded(conn: sqlite3.Connection, event_id: int, kind: str) -> None:
+    """Store the game with code 0440 on one event, which more skaters than 3-on-3 play needs."""
+    events = parse_pbp(_json("nhl/pbp_2025020709.json"), GAME).events
+    recoded = tuple(
+        replace(e, type=kind, situation_code="0440") if e.event_id == event_id else e
+        for e in events
+    )
+    _store(conn, LATE, events=recoded)
+
+
+@pytest.mark.parametrize("kind", ["period-end", "game-end"])
+def test_the_code_of_an_end_event_does_not_reach_the_situation_check(
+    conn: sqlite3.Connection, kind: str
+) -> None:
+    """The NHL counts the goalies as skaters in the code of an end event (#403)."""
+    _boxscore(conn)
+    _store_recoded(conn, 418, kind)
+    result = reconcile_game(conn, GAME, LATE)
+    assert result is not None
+    assert result.status == "reconciled"
+    assert _checks(conn)["situation"] is True
+
+
+def test_the_same_code_on_a_stoppage_fails_the_situation_check(conn: sqlite3.Connection) -> None:
+    _boxscore(conn)
+    _store_recoded(conn, 417, "stoppage")
+    result = reconcile_game(conn, GAME, LATE)
+    assert result is not None
+    assert result.status == "incomplete"
+    assert _checks(conn)["situation"] is False
+
+
 def _served(conn: sqlite3.Connection) -> tuple[int, int]:
     stints = conn.execute("SELECT COUNT(*) FROM latest_stints").fetchone()[0]
     return stints, conn.execute("SELECT COUNT(*) FROM latest_event_status").fetchone()[0]

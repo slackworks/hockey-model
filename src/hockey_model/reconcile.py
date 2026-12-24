@@ -153,7 +153,8 @@ def check_situation(events: Sequence[SituationEvent], stints: Sequence[Stint]) -
     """No event has fewer skaters on the ice than its situation code gives.
 
     The stint that owns an event, or the stint that starts at its second, may satisfy the code.
-    A shootout event is not in the input, and an event with no code is not checked.
+    A shootout event and an end event are not in the input, and an event with no code is not
+    checked.
     """
     coded = [e for e in events if e.code is not None]
     if not coded:
