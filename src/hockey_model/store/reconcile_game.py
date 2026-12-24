@@ -119,7 +119,7 @@ def _player_check(conn: sqlite3.Connection, inputs: GameInputs) -> CheckResult:
 
 
 def _situation_check(conn: sqlite3.Connection, built: GameStints) -> CheckResult:
-    # The code of an end event counts the goalies as skaters, so it names no players (#403).
+    # The code of an end event can count the goalies as skaters, so check 5 trusts none (#403).
     rows = conn.execute(
         "SELECT event_id, period, game_second, situation_code FROM pbp_events"
         " WHERE obs_id = ? AND game_second IS NOT NULL"
