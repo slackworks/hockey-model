@@ -12,3 +12,5 @@ lcov.info
 # mutmut
 mutants/
 mutation-results.txt
+
+.DS_Store
